@@ -379,7 +379,7 @@ function updateChrome(now){wfUtil();wfChrome();document.querySelectorAll('#modes
  const m=App.rack[App.sel];if(UI.perf==='seq'&&m&&m.seqType===0&&isRunning()){const pat=m.pats[m.cur];const idx=UI.step%pat.len;if(UI._ph!==idx){UI._ph=idx;document.querySelectorAll('#surf .cell.ph').forEach(e=>e.classList.remove('ph'));document.querySelectorAll(`#surf [data-st="${idx}"]`).forEach(e=>e.classList.add('ph'));}}
  if(UI.perf==='pads'||UI.perf==='keys'||UI.perf==='launch'||UI.perf==='factory'){document.querySelectorAll('#surf [data-n]').forEach(el=>{if(el._held)return;const f=UI.flash[+el.dataset.n];el.classList.toggle('on',!!(f&&now-f<110)||(UI.lat.has(+el.dataset.n)));});}
  if(UI.perf==='seq'&&m&&m.seqType===6)document.querySelectorAll('#surf [data-n]').forEach(el=>el.classList.toggle('on',m.sq.hold.has(+el.dataset.n)));
- const sc=$('scv');if(sc&&m)drawSeqCanvas(sc,m);}
+ const sc=$('scv');if(sc&&m)drawSeqCanvas(sc,m);if(UI.perf==='audio')ainTick();}
 
 /* ---------- knob feedback: the screen answers the knob ---------- */
 const KFX={adsr:/^(a|d|s|r|fa|fd|fs|fr|aa|ad|as|ar|atk|dec|sus|rel)$/,filt:/^(cut|res|cutoff|reso|lp|hp|hc|lc|tone|fc|freq|flt)/,rate:/(rate|lfo|vib|speed|spd|wow|flut|lr|ar$)/,wave:/^(o1pw|o2pw|pw|pwm|wav|o1w|o2w|wave|shape)/,pan:/^(pan|spr|width|wid)/,tune:/(tune|semi|o2s|o2f|shift|trans|oct|ta|tb)/};

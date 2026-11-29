@@ -8,7 +8,7 @@ async def main():
         pg=await b.new_page(viewport={'width':1133,'height':744},device_scale_factor=2,has_touch=True)
         errs=[];pg.on('pageerror',lambda e:errs.append(str(e)));pg.on('console',lambda m:errs.append(m.text) if m.type=='error' and '404' not in m.text else None)
         await pg.goto(BASE+'/index.html');await pg.wait_for_timeout(2600);await pg.mouse.click(1060,300);await pg.wait_for_timeout(200)
-        await pg.click('.slot[data-slot="4"]');await pg.click('[data-a="grp:make"]');await pg.wait_for_timeout(300)
+        await pg.click('.slot[data-slot="4"]');await pg.click('[data-a="grp:fun"]');await pg.evaluate("perfAction('tab:factory')");await pg.wait_for_timeout(300)
         await pg.click('[data-a="gplay"]');await pg.wait_for_timeout(300)
         r=await pg.evaluate("(()=>{const c=document.getElementById('fcv').getBoundingClientRect();return[c.left,c.top,c.width,c.height]})()")
         for i in range(10):
@@ -21,7 +21,7 @@ async def main():
             n=await pg.evaluate("gmP().st.slice(0,gmP().len).reduce((a,s)=>a+s.n.length,0)")
             print(i,await pg.evaluate("GMS[GM.i].id"),'notes',n)
         # long press picker
-        await pg.click('[data-a="grp:seq"]');await pg.wait_for_timeout(200)
+        await pg.click('[data-a="grp:pad"]');await pg.click('[data-a="tab:seq"]');await pg.wait_for_timeout(200)
         bb=await (await pg.query_selector('[data-a="stype"]')).bounding_box()
         await pg.mouse.move(bb['x']+10,bb['y']+10);await pg.mouse.down();await pg.wait_for_timeout(600);await pg.mouse.up();await pg.wait_for_timeout(100)
         print('pick open',await pg.evaluate("getComputedStyle(document.getElementById('pick')).display"))

@@ -173,3 +173,6 @@ html,body{margin:0;height:100%;background:#b9b7b1;overflow:hidden;font-family:va
 #dev.fold,#dev.fold.fac{grid-template-rows:minmax(0,1fr) 11.2vh auto;}
 #dev.fold #surf{display:none;}
 #dev.fold #perf{grid-template-rows:auto;}
+.ab{position:absolute;border-radius:var(--r);background:var(--key);box-shadow:0 2px 0 var(--keyb),inset 0 1px 0 #fff;display:flex;flex-direction:column;justify-content:space-between;padding:10px 12px;overflow:hidden;cursor:pointer;}
+.ab b{font-weight:400;font-size:var(--f14);} .ab span{font-size:var(--f9);color:var(--g5);line-height:1.3;}
+.ab.on{background:var(--dk);color:#f2f2f0;box-shadow:0 2px 0 #000;} .ab.on span{color:#9a9894;}

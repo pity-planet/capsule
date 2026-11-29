@@ -9,7 +9,7 @@ async def main():
         errs=[]; pg.on('pageerror', lambda e: errs.append(str(e))); pg.on('console', lambda m: errs.append(m.text) if m.type=='error' and '404' not in m.text else None)
         await pg.goto(BASE+'/index.html'); await pg.mouse.click(1060,410); await pg.wait_for_timeout(2300)
         # seq on via UI button should auto-run
-        await pg.click('.slot[data-slot="0"]'); await pg.click('[data-a="grp:seq"]'); await pg.wait_for_timeout(100)
+        await pg.click('.slot[data-slot="0"]'); await pg.click('[data-a="grp:pad"]');await pg.click('[data-a="tab:seq"]'); await pg.wait_for_timeout(100)
         await pg.click('[data-a="seqon"]'); await pg.wait_for_timeout(1200)
         print('seq auto-run', await pg.evaluate("[T.free, App.rack[0].level>0.01, UI.step]"))
         await pg.click('[data-a="seqon"]'); await pg.wait_for_timeout(300)
