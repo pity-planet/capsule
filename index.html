@@ -1273,6 +1273,78 @@ function fzZ(a){for(let i=0;i<a.length;i++)if(Math.abs(a[i])<1e-15)a[i]=0;}
 /* 게인 감소량을 화면으로 보내는 도우미 (fx.js의 WKGR이 받아서 gr.reduction에 넣는다) */
 function fzGR(o,db){o._gc=(o._gc||0)+1;if(o._gc>=12&&o.port){o._gc=0;o.port.postMessage({t:'gr',v:db});}}
 
+/* ===== 딜레이: 테이프 에코, BBD 아날로그, 스테레오·핑퐁 디지털, 멀티탭 =====
+ 시간 값은 화면 쪽에서 초 단위로 넘긴다 (템포 동기는 fx.js syncT가 계산) */
+/* BBD(버킷 브리게이드) 클록 영역 모델
+ 클록이 한 번 칠 때마다 입력을 표본화해 N칸 시프트 레지스터에 넣고, N틱 전 값을 다음 틱까지 붙잡아 내보낸다.
+ 지연 = N/ft. 클록(ft)을 바꾸면 실제 BBD처럼 지연과 함께 대역폭, 앨리어싱이 같이 바뀐다.
+ C. Raffel, J. Smith, "Practical modeling of bucket-brigade device circuits", DAFx-10
+ M. Holters, J. Parker, "A combined model for a bucket brigade device and its input and output filters", DAFx-18
+ 틱 사이 입력은 선형 보간으로 구하고, 전하 누설·클록 누화는 넣지 않은 근사 */
+class FzBBD{constructor(N){this.N=N;this.b=new Float32Array(N);this.w=0;this.a=0;this.xp=0;this.y=0;}
+ run(x,ft){let inc=ft*ISR;if(inc>40)inc=40;const a0=this.a;let a=a0+inc;let k=Math.floor(a0)+1;
+  while(k<=a){const f=(k-a0)/inc,v=this.xp+(x-this.xp)*f;this.y=this.b[this.w];this.b[this.w]=v;this.w++;if(this.w>=this.N)this.w=0;k++;}
+  a-=Math.floor(a);this.a=a;this.xp=x;return this.y;}}
+/* 4극 버터워스(SVF 2단) 저역통과 */
+class FzLP4{constructor(){this.a=new FzSVF();this.b=new FzSVF();}set(f){this.a.set(f,.5412);this.b.set(f,1.3066);return this;}run(x){return this.b.run(this.a.run(x));}z(){this.a.z();this.b.z();}}
+/* 부드러운 비대칭 포화: 작은 신호에서 이득 1 */
+function fzSat(x,k,b){return(Math.tanh(k*(x+b))-Math.tanh(k*b))/k;}
+Object.assign(FXM,{
+ /* 테이프 에코
+  - 헤드 간격: Roland RE-201처럼 재생 헤드 3개가 1:2:3 지연 (근사)
+  - 와우(0.5 Hz대 사인+느린 무작위), 플러터(7, 12 Hz대 + 빠른 무작위)로 읽기 위치를 흔든다
+  - 시간 노브를 돌리면 테이프 속도가 바뀌듯 0.25초 시정수로 미끄러져 음정이 따라 움직인다
+  - 녹음 헤드 앞 포화(4배 오버샘플 비대칭 tanh), 재생 쪽 헤드 범프(100 Hz 근처 봉우리)와 고역 손실
+  S. Arnardottir, J. Abel, J. Smith, "A digital model of the Echoplex tape delay", AES 125th 2008 (와우·플러터, 포화 구조 참고) */
+ tape:class{constructor(){this.p={t:.4,fb:.45,wow:.3,flut:.3,sat:.3,lp:3500,hp:90,heads:0,mix:1};this.d=new FzD(SR*6.3|0);this.ts=-1;this.os=new FzOS4();
+   this.w1=new FzLFO(0);this.w2=new FzLFO(.3);this.f1=new FzLFO(0);this.f2=new FzLFO(.5);this.f3=new FzLFO(.2);this.l1=new FzSVF();this.l2=new FzSVF();this.h1=new FzSVF();this.bump=new FzBQ();this.lpo=0;this.ns=1;}
+  run(iL,iR,L,R,n){const p=this.p,T=cl(p.t,.005,2)*SR;if(this.ts<0)this.ts=T;const fb=cl(p.fb,0,1.05),sat=cl(p.sat,0,1),k=1+sat*5,ww=cl(p.wow,0,1)*.0035,fl=cl(p.flut,0,1)*.0007;
+   this.l1.set(cl(p.lp,300,16000),.6);this.l2.set(cl(p.lp,300,16000)*1.3,.6);this.h1.set(cl(p.hp||90,20,500),.6);this.bump.set('peak',110,1.1,2.5);const H=[[1],[1,2],[1,3],[2,3],[1,2,3]][p.heads|0]||[1];const hn=1/Math.sqrt(H.length),ks=fzK(.25),ls=Math.max(1e-6,this.ts);
+   for(let i=0;i<n;i++){this.ts+=(T-this.ts)*ks;this.w1.tick(.55);this.w2.tick(.9);this.f1.tick(7.3);this.f2.tick(11.9);this.f3.tick(19);
+    const md=ww*(.8*this.w1.sin()+.2*this.w2.rnd())+fl*(.6*this.f1.sin()+.25*this.f2.sin()+.15*this.f3.rnd());
+    let o=0;for(let h=0;h<H.length;h++){const dd=H[h]*this.ts*(1+md);o+=this.d.her(Math.min(dd,SR*6.2));}o*=hn;
+    o=this.l2.run(this.l1.run(o));o=this.bump.run(o);this.h1.run(o);o=this.h1.hp;
+    /* 녹음: 입력 + 되먹임, 4배 오버샘플 포화 */
+    this.ns=(this.ns*1103515245+12345)>>>0;const hiss=((this.ns/4294967296)-.5)*6e-5;
+    const x=(iL[i]+iR[i])*.5+o*fb;const u=this.os.up(x);const y=this.os.dn(fzSat(u[0],k,.08),fzSat(u[1],k,.08),fzSat(u[2],k,.08),fzSat(u[3],k,.08));this.d.push(y+hiss);
+    L[i]=o;R[i]=o;}
+   this.l1.z();this.l2.z();this.h1.z();this.bump.z();this.os.z();}},
+ /* BBD 아날로그 딜레이 (Electro-Harmonix Deluxe Memory Man 계열)
+  MN3005 두 개(8192단, 4096 표본)를 가정. 앞뒤 4극 필터는 클록의 0.42배를 넘지 않게 따라간다.
+  NE570 컴팬더: 앞에서 2:1 압축, 뒤에서 1:2 확장, 정류 시정수 10 ms. 확장기가 BBD 잡음을 조용한 곳에서 눌러 준다 */
+ bbd:class{constructor(){this.p={t:.3,fb:.4,tone:2200,mod:0,rate:.6,bw:5500,mix:1};this.N=4096;this.B=new FzBBD(this.N);this.ai=new FzLP4();this.ao=new FzLP4();this.tn=new FzSVF();this.e1=0;this.e2=0;this.o=0;this.lf=new FzLFO(0);this.ts=-1;this.ns=7;this.hp=new FzOP().set(40);}
+  run(iL,iR,L,R,n){const p=this.p,T=cl(p.t,.02,1.2);if(this.ts<0)this.ts=T;const fb=cl(p.fb,0,1.02),md=cl(p.mod||0,0,1)*.012;const ks=fzK(.08);
+   this.tn.set(cl(p.tone,300,12000),.707);const ke=fzK(.01),r=.25;
+   for(let i=0;i<n;i++){this.ts+=(T-this.ts)*ks;this.lf.tick(p.rate||.6);const d=this.ts*(1+md*this.lf.tri());const ft=this.N/d;
+    if((i&15)===0){const fc=Math.min(p.bw||5500,.42*ft,SR*.45);this.ai.set(fc);this.ao.set(fc);}
+    let x=(iL[i]+iR[i])*.5+this.o*fb;x=this.ai.run(x);
+    this.e1+=(Math.abs(x)-this.e1)*ke;const gc=cl(1/Math.sqrt(Math.max(this.e1,1e-4)/r),.05,25);let c=x*gc;c=Math.tanh(c*.7)/.7;
+    this.ns=(this.ns*1103515245+12345)>>>0;let y=this.B.run(c,ft)+((this.ns/4294967296)-.5)*1.2e-3;y=this.ao.run(y);
+    this.e2+=(Math.abs(y)-this.e2)*ke;y*=this.e2/r;y=this.hp.hp(this.tn.run(y));this.o=Math.tanh(y*.6)/.6;L[i]=this.o;R[i]=this.o;}
+   this.ai.z();this.ao.z();this.tn.z();}},
+ /* 스테레오·핑퐁 디지털 딜레이. 시간이 바뀌면 음정 미끄럼 없이 50 ms 교차 페이드로 새 위치로 옮긴다
+  되먹임 경로: 저역 자르기(1차) + 고역 자르기(SVF), 되먹임과 교차 되먹임 합이 0.98을 넘지 않게 묶는다 */
+ sdly:class{constructor(){this.p={tl:.3,tr:.4,fb:.35,xfb:0,lc:20,hc:20000,pp:0,mix:1};this.d=[new FzD(SR*6.2|0),new FzD(SR*6.2|0)];this.c=[-1,-1];this.o=[-1,-1];this.f=[1,1];
+   this.lc=[new FzOP(),new FzOP()];this.hc=[new FzSVF(),new FzSVF()];this.y=[0,0];}
+  rd(j,t){const D=this.d[j];if(this.c[j]<0){this.c[j]=t;this.f[j]=1;}if(this.f[j]>=1&&Math.abs(t-this.c[j])>.5){this.o[j]=this.c[j];this.c[j]=t;this.f[j]=0;}
+   if(this.f[j]<1){this.f[j]=Math.min(1,this.f[j]+1/(.05*SR));const g=this.f[j];return D.her(this.o[j])*(1-g)+D.her(this.c[j])*g;}return D.her(this.c[j]);}
+  run(iL,iR,L,R,n){const p=this.p,tl=cl(p.tl,.001,6)*SR-1,tr=cl(p.tr,.001,6)*SR-1;/* 읽기를 쓰기 전에 하므로 1표본 당긴다 */let fb=cl(p.fb,0,1),xf=cl(p.xfb,0,1);if(fb+xf>.98){const s=.98/(fb+xf);fb*=s;xf*=s;}const pp=p.pp>0,lc=p.lc>21,hc=p.hc<19500;
+   for(let j=0;j<2;j++){this.lc[j].set(cl(p.lc,10,4000));this.hc[j].set(cl(p.hc,200,20000),.707);}
+   for(let i=0;i<n;i++){let a=this.rd(0,tl),b=this.rd(1,tr);if(lc){a=this.lc[0].hp(a);b=this.lc[1].hp(b);}if(hc){a=this.hc[0].run(a);b=this.hc[1].run(b);}
+    let wl,wr;if(pp){wl=(iL[i]+iR[i])*.5+b*fb;wr=a*fb;}else{wl=iL[i]+a*fb+b*xf;wr=iR[i]+b*fb+a*xf;}
+    this.d[0].push(Math.abs(wl)>1.5?Math.tanh(wl/1.5)*1.5:wl);this.d[1].push(Math.abs(wr)>1.5?Math.tanh(wr/1.5)*1.5:wr);L[i]=a;R[i]=b;}
+   this.hc[0].z();this.hc[1].z();}},
+ /* 멀티탭 (delay designer): 탭 시간·크기·팬은 화면 쪽 공식과 같다 */
+ taps:class{constructor(){this.p={n:4,b:.25,pat:0,fb:.3,spread:.8,cut:6000,mix:1};this.d=new FzD(SR*6.2|0);this.fl=new FzSVF();this.fr=new FzSVF();this.y=0;this.tt=new Float64Array(8);this.ts=null;}
+  run(iL,iR,L,R,n){const p=this.p,N=cl(p.n|0,1,8),b=cl(p.b,.01,1.5)*SR;const tg=[],gl=[],gr=[];let gs=0;
+   for(let k=0;k<8;k++){let t;switch(p.pat|0){case 1:t=b*(k+1)+(k%2?b*.33:0);break;case 2:t=b*(k+1)*(1-k*.07);break;case 3:t=b*(k+1)*(1+k*.12);break;case 4:t=b*(k+1)*(.7+.6*((k*7919)%13)/13);break;case 5:t=b*(k+1)*.75;break;default:t=b*(k+1);}
+    tg[k]=Math.min(SR*5.9,t)-1;const g=k<N?Math.pow(.8,k):0;gs+=g*g;const pn=(k%2?1:-1)*cl(p.spread,0,1)*(.4+.6*k/7);gl[k]=g*Math.cos((pn+1)*Math.PI/4);gr[k]=g*Math.sin((pn+1)*Math.PI/4);}
+   if(!this.ts)this.ts=tg.slice();const nm=1/Math.sqrt(gs);this.fl.set(cl(p.cut,200,20000),.707);this.fr.set(cl(p.cut,200,20000),.707);const fb=cl(p.fb,0,.95),ks=fzK(.05);
+   for(let i=0;i<n;i++){let a=0,c=0;for(let k=0;k<N;k++){this.ts[k]+=(tg[k]-this.ts[k])*ks;const v=this.d.her(this.ts[k]);a+=v*gl[k];c+=v*gr[k];}
+    a=this.fl.run(a*nm);c=this.fr.run(c*nm);this.d.push((iL[i]+iR[i])*.5+Math.tanh((a+c)*.5*fb));L[i]=a;R[i]=c;}
+   this.fl.z();this.fr.z();}}
+});
+
 /* ===== 리버브: FDN 홀·룸, Dattorro 플레이트, 스프링, 시머 =====
  verb 모드: alg 0 = FDN(8줄), alg 1 = Dattorro 플레이트. 출력은 젖은 소리만 (섞기는 fx.js makeFx가 한다)
  spring 모드: 분산 전역통과 사슬 스프링 */
@@ -2471,6 +2543,78 @@ function fzZ(a){for(let i=0;i<a.length;i++)if(Math.abs(a[i])<1e-15)a[i]=0;}
 /* 게인 감소량을 화면으로 보내는 도우미 (fx.js의 WKGR이 받아서 gr.reduction에 넣는다) */
 function fzGR(o,db){o._gc=(o._gc||0)+1;if(o._gc>=12&&o.port){o._gc=0;o.port.postMessage({t:'gr',v:db});}}
 
+/* ===== 딜레이: 테이프 에코, BBD 아날로그, 스테레오·핑퐁 디지털, 멀티탭 =====
+ 시간 값은 화면 쪽에서 초 단위로 넘긴다 (템포 동기는 fx.js syncT가 계산) */
+/* BBD(버킷 브리게이드) 클록 영역 모델
+ 클록이 한 번 칠 때마다 입력을 표본화해 N칸 시프트 레지스터에 넣고, N틱 전 값을 다음 틱까지 붙잡아 내보낸다.
+ 지연 = N/ft. 클록(ft)을 바꾸면 실제 BBD처럼 지연과 함께 대역폭, 앨리어싱이 같이 바뀐다.
+ C. Raffel, J. Smith, "Practical modeling of bucket-brigade device circuits", DAFx-10
+ M. Holters, J. Parker, "A combined model for a bucket brigade device and its input and output filters", DAFx-18
+ 틱 사이 입력은 선형 보간으로 구하고, 전하 누설·클록 누화는 넣지 않은 근사 */
+class FzBBD{constructor(N){this.N=N;this.b=new Float32Array(N);this.w=0;this.a=0;this.xp=0;this.y=0;}
+ run(x,ft){let inc=ft*ISR;if(inc>40)inc=40;const a0=this.a;let a=a0+inc;let k=Math.floor(a0)+1;
+  while(k<=a){const f=(k-a0)/inc,v=this.xp+(x-this.xp)*f;this.y=this.b[this.w];this.b[this.w]=v;this.w++;if(this.w>=this.N)this.w=0;k++;}
+  a-=Math.floor(a);this.a=a;this.xp=x;return this.y;}}
+/* 4극 버터워스(SVF 2단) 저역통과 */
+class FzLP4{constructor(){this.a=new FzSVF();this.b=new FzSVF();}set(f){this.a.set(f,.5412);this.b.set(f,1.3066);return this;}run(x){return this.b.run(this.a.run(x));}z(){this.a.z();this.b.z();}}
+/* 부드러운 비대칭 포화: 작은 신호에서 이득 1 */
+function fzSat(x,k,b){return(Math.tanh(k*(x+b))-Math.tanh(k*b))/k;}
+Object.assign(FXM,{
+ /* 테이프 에코
+  - 헤드 간격: Roland RE-201처럼 재생 헤드 3개가 1:2:3 지연 (근사)
+  - 와우(0.5 Hz대 사인+느린 무작위), 플러터(7, 12 Hz대 + 빠른 무작위)로 읽기 위치를 흔든다
+  - 시간 노브를 돌리면 테이프 속도가 바뀌듯 0.25초 시정수로 미끄러져 음정이 따라 움직인다
+  - 녹음 헤드 앞 포화(4배 오버샘플 비대칭 tanh), 재생 쪽 헤드 범프(100 Hz 근처 봉우리)와 고역 손실
+  S. Arnardottir, J. Abel, J. Smith, "A digital model of the Echoplex tape delay", AES 125th 2008 (와우·플러터, 포화 구조 참고) */
+ tape:class{constructor(){this.p={t:.4,fb:.45,wow:.3,flut:.3,sat:.3,lp:3500,hp:90,heads:0,mix:1};this.d=new FzD(SR*6.3|0);this.ts=-1;this.os=new FzOS4();
+   this.w1=new FzLFO(0);this.w2=new FzLFO(.3);this.f1=new FzLFO(0);this.f2=new FzLFO(.5);this.f3=new FzLFO(.2);this.l1=new FzSVF();this.l2=new FzSVF();this.h1=new FzSVF();this.bump=new FzBQ();this.lpo=0;this.ns=1;}
+  run(iL,iR,L,R,n){const p=this.p,T=cl(p.t,.005,2)*SR;if(this.ts<0)this.ts=T;const fb=cl(p.fb,0,1.05),sat=cl(p.sat,0,1),k=1+sat*5,ww=cl(p.wow,0,1)*.0035,fl=cl(p.flut,0,1)*.0007;
+   this.l1.set(cl(p.lp,300,16000),.6);this.l2.set(cl(p.lp,300,16000)*1.3,.6);this.h1.set(cl(p.hp||90,20,500),.6);this.bump.set('peak',110,1.1,2.5);const H=[[1],[1,2],[1,3],[2,3],[1,2,3]][p.heads|0]||[1];const hn=1/Math.sqrt(H.length),ks=fzK(.25),ls=Math.max(1e-6,this.ts);
+   for(let i=0;i<n;i++){this.ts+=(T-this.ts)*ks;this.w1.tick(.55);this.w2.tick(.9);this.f1.tick(7.3);this.f2.tick(11.9);this.f3.tick(19);
+    const md=ww*(.8*this.w1.sin()+.2*this.w2.rnd())+fl*(.6*this.f1.sin()+.25*this.f2.sin()+.15*this.f3.rnd());
+    let o=0;for(let h=0;h<H.length;h++){const dd=H[h]*this.ts*(1+md);o+=this.d.her(Math.min(dd,SR*6.2));}o*=hn;
+    o=this.l2.run(this.l1.run(o));o=this.bump.run(o);this.h1.run(o);o=this.h1.hp;
+    /* 녹음: 입력 + 되먹임, 4배 오버샘플 포화 */
+    this.ns=(this.ns*1103515245+12345)>>>0;const hiss=((this.ns/4294967296)-.5)*6e-5;
+    const x=(iL[i]+iR[i])*.5+o*fb;const u=this.os.up(x);const y=this.os.dn(fzSat(u[0],k,.08),fzSat(u[1],k,.08),fzSat(u[2],k,.08),fzSat(u[3],k,.08));this.d.push(y+hiss);
+    L[i]=o;R[i]=o;}
+   this.l1.z();this.l2.z();this.h1.z();this.bump.z();this.os.z();}},
+ /* BBD 아날로그 딜레이 (Electro-Harmonix Deluxe Memory Man 계열)
+  MN3005 두 개(8192단, 4096 표본)를 가정. 앞뒤 4극 필터는 클록의 0.42배를 넘지 않게 따라간다.
+  NE570 컴팬더: 앞에서 2:1 압축, 뒤에서 1:2 확장, 정류 시정수 10 ms. 확장기가 BBD 잡음을 조용한 곳에서 눌러 준다 */
+ bbd:class{constructor(){this.p={t:.3,fb:.4,tone:2200,mod:0,rate:.6,bw:5500,mix:1};this.N=4096;this.B=new FzBBD(this.N);this.ai=new FzLP4();this.ao=new FzLP4();this.tn=new FzSVF();this.e1=0;this.e2=0;this.o=0;this.lf=new FzLFO(0);this.ts=-1;this.ns=7;this.hp=new FzOP().set(40);}
+  run(iL,iR,L,R,n){const p=this.p,T=cl(p.t,.02,1.2);if(this.ts<0)this.ts=T;const fb=cl(p.fb,0,1.02),md=cl(p.mod||0,0,1)*.012;const ks=fzK(.08);
+   this.tn.set(cl(p.tone,300,12000),.707);const ke=fzK(.01),r=.25;
+   for(let i=0;i<n;i++){this.ts+=(T-this.ts)*ks;this.lf.tick(p.rate||.6);const d=this.ts*(1+md*this.lf.tri());const ft=this.N/d;
+    if((i&15)===0){const fc=Math.min(p.bw||5500,.42*ft,SR*.45);this.ai.set(fc);this.ao.set(fc);}
+    let x=(iL[i]+iR[i])*.5+this.o*fb;x=this.ai.run(x);
+    this.e1+=(Math.abs(x)-this.e1)*ke;const gc=cl(1/Math.sqrt(Math.max(this.e1,1e-4)/r),.05,25);let c=x*gc;c=Math.tanh(c*.7)/.7;
+    this.ns=(this.ns*1103515245+12345)>>>0;let y=this.B.run(c,ft)+((this.ns/4294967296)-.5)*1.2e-3;y=this.ao.run(y);
+    this.e2+=(Math.abs(y)-this.e2)*ke;y*=this.e2/r;y=this.hp.hp(this.tn.run(y));this.o=Math.tanh(y*.6)/.6;L[i]=this.o;R[i]=this.o;}
+   this.ai.z();this.ao.z();this.tn.z();}},
+ /* 스테레오·핑퐁 디지털 딜레이. 시간이 바뀌면 음정 미끄럼 없이 50 ms 교차 페이드로 새 위치로 옮긴다
+  되먹임 경로: 저역 자르기(1차) + 고역 자르기(SVF), 되먹임과 교차 되먹임 합이 0.98을 넘지 않게 묶는다 */
+ sdly:class{constructor(){this.p={tl:.3,tr:.4,fb:.35,xfb:0,lc:20,hc:20000,pp:0,mix:1};this.d=[new FzD(SR*6.2|0),new FzD(SR*6.2|0)];this.c=[-1,-1];this.o=[-1,-1];this.f=[1,1];
+   this.lc=[new FzOP(),new FzOP()];this.hc=[new FzSVF(),new FzSVF()];this.y=[0,0];}
+  rd(j,t){const D=this.d[j];if(this.c[j]<0){this.c[j]=t;this.f[j]=1;}if(this.f[j]>=1&&Math.abs(t-this.c[j])>.5){this.o[j]=this.c[j];this.c[j]=t;this.f[j]=0;}
+   if(this.f[j]<1){this.f[j]=Math.min(1,this.f[j]+1/(.05*SR));const g=this.f[j];return D.her(this.o[j])*(1-g)+D.her(this.c[j])*g;}return D.her(this.c[j]);}
+  run(iL,iR,L,R,n){const p=this.p,tl=cl(p.tl,.001,6)*SR-1,tr=cl(p.tr,.001,6)*SR-1;/* 읽기를 쓰기 전에 하므로 1표본 당긴다 */let fb=cl(p.fb,0,1),xf=cl(p.xfb,0,1);if(fb+xf>.98){const s=.98/(fb+xf);fb*=s;xf*=s;}const pp=p.pp>0,lc=p.lc>21,hc=p.hc<19500;
+   for(let j=0;j<2;j++){this.lc[j].set(cl(p.lc,10,4000));this.hc[j].set(cl(p.hc,200,20000),.707);}
+   for(let i=0;i<n;i++){let a=this.rd(0,tl),b=this.rd(1,tr);if(lc){a=this.lc[0].hp(a);b=this.lc[1].hp(b);}if(hc){a=this.hc[0].run(a);b=this.hc[1].run(b);}
+    let wl,wr;if(pp){wl=(iL[i]+iR[i])*.5+b*fb;wr=a*fb;}else{wl=iL[i]+a*fb+b*xf;wr=iR[i]+b*fb+a*xf;}
+    this.d[0].push(Math.abs(wl)>1.5?Math.tanh(wl/1.5)*1.5:wl);this.d[1].push(Math.abs(wr)>1.5?Math.tanh(wr/1.5)*1.5:wr);L[i]=a;R[i]=b;}
+   this.hc[0].z();this.hc[1].z();}},
+ /* 멀티탭 (delay designer): 탭 시간·크기·팬은 화면 쪽 공식과 같다 */
+ taps:class{constructor(){this.p={n:4,b:.25,pat:0,fb:.3,spread:.8,cut:6000,mix:1};this.d=new FzD(SR*6.2|0);this.fl=new FzSVF();this.fr=new FzSVF();this.y=0;this.tt=new Float64Array(8);this.ts=null;}
+  run(iL,iR,L,R,n){const p=this.p,N=cl(p.n|0,1,8),b=cl(p.b,.01,1.5)*SR;const tg=[],gl=[],gr=[];let gs=0;
+   for(let k=0;k<8;k++){let t;switch(p.pat|0){case 1:t=b*(k+1)+(k%2?b*.33:0);break;case 2:t=b*(k+1)*(1-k*.07);break;case 3:t=b*(k+1)*(1+k*.12);break;case 4:t=b*(k+1)*(.7+.6*((k*7919)%13)/13);break;case 5:t=b*(k+1)*.75;break;default:t=b*(k+1);}
+    tg[k]=Math.min(SR*5.9,t)-1;const g=k<N?Math.pow(.8,k):0;gs+=g*g;const pn=(k%2?1:-1)*cl(p.spread,0,1)*(.4+.6*k/7);gl[k]=g*Math.cos((pn+1)*Math.PI/4);gr[k]=g*Math.sin((pn+1)*Math.PI/4);}
+   if(!this.ts)this.ts=tg.slice();const nm=1/Math.sqrt(gs);this.fl.set(cl(p.cut,200,20000),.707);this.fr.set(cl(p.cut,200,20000),.707);const fb=cl(p.fb,0,.95),ks=fzK(.05);
+   for(let i=0;i<n;i++){let a=0,c=0;for(let k=0;k<N;k++){this.ts[k]+=(tg[k]-this.ts[k])*ks;const v=this.d.her(this.ts[k]);a+=v*gl[k];c+=v*gr[k];}
+    a=this.fl.run(a*nm);c=this.fr.run(c*nm);this.d.push((iL[i]+iR[i])*.5+Math.tanh((a+c)*.5*fb));L[i]=a;R[i]=c;}
+   this.fl.z();this.fr.z();}}
+});
+
 /* ===== 리버브: FDN 홀·룸, Dattorro 플레이트, 스프링, 시머 =====
  verb 모드: alg 0 = FDN(8줄), alg 1 = Dattorro 플레이트. 출력은 젖은 소리만 (섞기는 fx.js makeFx가 한다)
  spring 모드: 분산 전역통과 사슬 스프링 */
@@ -3186,7 +3330,9 @@ function needMic(){return App.getMic();}
 /* ======================= DEFINITIONS ======================= */
 /* ---- tape-synth fx (op style) ---- */
 fx('cwo','cwo','tape fx',[['f','shift hz',-600,600,90],['dt','delay',0,1,.25],['fb','feedback',0,.95,.5],MIXH],x=>{const w=WK('fshift',{f:90,dt:.25,fb:.5,mix:1});return{i:w,o:w,s:{f:v=>w.set('f',v),dt:v=>w.set('dt',v),fb:v=>w.set('fb',v)}};});
-fx('opdelay','delay','tape fx',[['time','time',0,6,3,'sel',SYNC],['ms','free ms',20,1500,350,'exp'],['fb','feedback',0,.95,.45],['tone','tone',300,12000,4000,'exp'],MIXH],x=>{const i=G(),d=DL(.35,4),f=G(.45),t=BQ('lowpass',4000);chain(i,d,t);t.connect(f);f.connect(d);const up=()=>sp(d.delayTime,syncT(x.P.time|0,x.P.ms));return{i,o:t,s:{time:up,ms:up,fb:v=>sp(f.gain,v),tone:v=>sp(t.frequency,v)},bpm:up};});
+/* 딜레이는 eng/fx_dly.js 워크릿: sdly(디지털 스테레오·핑퐁), tape(테이프 에코), bbd(아날로그), taps(멀티탭) */
+function dlyD(x){const w=WK('sdly',{xfb:0,lc:20,hc:4000});const up=()=>{const t=syncT(x.P.time|0,x.P.ms);w.set('tl',t);w.set('tr',t);};const hc=v=>w.set('hc',v);return{i:w,o:w,s:{time:up,ms:up,fb:v=>w.set('fb',v),tone:hc,color:hc},bpm:up};}
+fx('opdelay','delay','tape fx',[['time','time',0,6,3,'sel',SYNC],['ms','free ms',20,1500,350,'exp'],['fb','feedback',0,.95,.45],['tone','tone',300,12000,4000,'exp'],MIXH],dlyD);
 fx('grid','grid','tape fx',[['bits','bits',2,16,6,'int'],['down','downsample',1,40,6],['gate','gate rate',0,4,2,'sel',['off','1/4','1/8','1/16','1/32']],['gdep','gate depth',0,1,.7],MIX],x=>{const c=WK('crush',{bits:6,down:6,mix:1}),r=WK('remix',{gate:2,gdep:.7,bpm:App.bpm});c.connect(r);return{i:c,o:r,s:{bits:v=>c.set('bits',v),down:v=>c.set('down',v),gate:v=>r.set('gate',v|0),gdep:v=>r.set('gdep',v)},bpm:()=>r.set('bpm',App.bpm)};});
 fx('nitro','nitro','tape fx',[['type','type',0,2,0,'sel',['lowpass','highpass','bandpass']],['cut','cutoff',40,16000,1200,'exp'],['res','reso',.5,20,6,'exp'],['env','env amt',-1,1,.5]],x=>{const i=G(),f1=BQ('lowpass',1200,6),f2=BQ('lowpass',1200,1),o=G();chain(i,f1,f2,o);const e=follower(i,15),eg=G(1800);e.connect(eg);eg.connect(f1.detune);eg.connect(f2.detune);
  return{i,o,s:{type:v=>{f1.type=f2.type=['lowpass','highpass','bandpass'][v|0];},cut:v=>{sp(f1.frequency,v);sp(f2.frequency,v);},res:v=>sp(f1.Q,v),env:v=>sp(eg.gain,v*4800)}};});
@@ -3216,25 +3362,20 @@ fx('st-vibe','robo vibe','pedalboard',[['rate','rate',.1,8,1.5,'exp'],['depth','
 fx('st-wah','wah pedal','pedalboard',[['pos','pedal',0,1,.5],['q','q',1,20,8,'exp'],['level','level',0,2,1]],x=>{const i=G(),f=BQ('bandpass',800,8),o=G(1.5);chain(i,f,o);return{i,o,s:{pos:v=>sp(f.frequency,350*Math.pow(7,v)),q:v=>sp(f.Q,v),level:v=>sp(o.gain,v*1.5)}};});
 fx('st-awah','auto wah','pedalboard',[['sens','sense',0,1,.6],['q','q',1,20,6,'exp'],['base','base',150,2000,350,'exp'],MIX],x=>envFilt(x,'bandpass'));
 fx('st-env','envelope filter','pedalboard',[['sens','sense',0,1,.6],['q','q',1,20,4,'exp'],['base','base',100,2000,250,'exp'],MIX],x=>envFilt(x,'lowpass'));
-fx('st-dly','analog echo','pedalboard',[['ms','time',40,800,300,'exp'],['fb','repeats',0,.9,.4],['tone','tone',500,6000,2200,'exp'],MIXH],x=>{const i=G(),d=DL(.3),f=G(.4),t=BQ('lowpass',2200),s=SH('tape',.3),cg=G(tapeComp(.3));t.Q.value=-6;chain(i,d,t,s,cg);cg.connect(f);f.connect(d);return{i,o:cg,s:{ms:v=>sp(d.delayTime,v/1000),fb:v=>sp(f.gain,v),tone:v=>sp(t.frequency,v)}};});
+fx('st-dly','analog echo','pedalboard',[['ms','time',40,800,300,'exp'],['fb','repeats',0,.9,.4],['tone','tone',500,6000,2200,'exp'],['mod','mod',0,1,.15],MIXH],x=>{/* BBD 클록 모델 + NE570 컴팬더 */const w=WK('bbd',{rate:.5});return{i:w,o:w,s:{ms:v=>w.set('t',v/1000),fb:v=>w.set('fb',v),tone:v=>w.set('tone',v),mod:v=>w.set('mod',v)}};});
 fx('st-spring','spring tank','pedalboard',[['decay','dwell',.5,4,1.8],MIXH],x=>{const w=WK('spring',{decay:2,tone:.6,drip:.45,dwell:.4});return{i:w,o:w,s:{decay:v=>{w.set('decay',.6+v*.9);w.set('dwell',(v-.5)/3.5);}}};});
 fx('st-bit','bit pedal','pedalboard',[['bits','bits',2,16,8,'int'],['down','rate',1,30,4],MIX],x=>{const w=WK('crush',{bits:8,down:4,mix:1});return{i:w,o:w,s:{bits:v=>w.set('bits',v),down:v=>w.set('down',v)}};});
 fx('st-rot','rotary stomp','pedalboard',[['speed','speed',0,1,1,'sel',['slow','fast']],['drive','drive',0,1,.2],MIX],x=>rotor(x));
 fx('st-oct','octaver','pedalboard',[['amt','oct down',0,1,.7],['oct','range',0,1,0,'sel',['-1','-2']]],x=>{const w=WK('sub',{amt:.7,freq:200});return{i:w,o:w,s:{amt:v=>w.set('amt',v),oct:v=>w.set('oct',v)}};});
 fx('st-geq','graphic stomp','pedalboard',[100,200,400,800,1600,3200,6400].map(f=>['g'+f,f<1000?f+'':f/1000+'k',-15,15,0]),x=>geq(x,[100,200,400,800,1600,3200,6400],1.4));
 /* ---- delay ---- */
-fx('ddes','delay designer','delay',[['taps','taps',1,8,4,'int'],['ms','base time',20,1500,250,'exp'],['pat','pattern',0,5,0,'sel',['even','swing','accel','decel','random','dotted']],['fb','feedback',0,.9,.3],['spread','spread',0,1,.8],['cut','cutoff',300,16000,6000,'exp'],MIXH],x=>{const i=G(),o=G(),sum=G(),lp=BQ('lowpass',6000),fb=G(.3),inp=G();i.connect(inp);fb.connect(inp);const T=[];
- for(let k=0;k<8;k++){const d=DL(.1,6),g=G(0),p=PAN(0);inp.connect(d);chain(d,g,p,sum);T.push({d,g,p});}sum.connect(lp);lp.connect(o);lp.connect(fb);
- const up=()=>{const P=x.P,n=P.taps|0,b=P.ms/1000;let r=[];for(let k=0;k<8;k++){let t;switch(P.pat|0){case 1:t=b*(k+1)+(k%2?b*0.33:0);break;case 2:t=b*(k+1)*(1-k*0.07);break;case 3:t=b*(k+1)*(1+k*0.12);break;case 4:t=b*(k+1)*(0.7+0.6*((k*7919)%13)/13);break;case 5:t=b*(k+1)*0.75;break;default:t=b*(k+1);}r.push(t);}
-  T.forEach((q,k)=>{q.d.delayTime.value=Math.min(5.9,r[k]);q.g.gain.value=k<n?Math.pow(0.8,k):0;q.p.pan.value=(k%2?1:-1)*P.spread*(0.4+0.6*k/7);});};
- return{i,o,s:{taps:up,ms:up,pat:up,spread:up,fb:v=>sp(fb.gain,v),cut:v=>sp(lp.frequency,v)}};});
-fx('echo','echo','delay',[['time','time',0,6,3,'sel',SYNC],['ms','free ms',20,2000,375,'exp'],['fb','feedback',0,.95,.35],['color','color',300,16000,5000,'exp'],MIXH],FXD.opdelay.b);
+fx('ddes','delay designer','delay',[['taps','taps',1,8,4,'int'],['ms','base time',20,1500,250,'exp'],['pat','pattern',0,5,0,'sel',['even','swing','accel','decel','random','dotted']],['fb','feedback',0,.9,.3],['spread','spread',0,1,.8],['cut','cutoff',300,16000,6000,'exp'],MIXH],x=>{const w=WK('taps');return{i:w,o:w,s:{taps:v=>w.set('n',v|0),ms:v=>w.set('b',v/1000),pat:v=>w.set('pat',v|0),spread:v=>w.set('spread',v),fb:v=>w.set('fb',v),cut:v=>w.set('cut',v)}};});
+fx('echo','echo','delay',[['time','time',0,6,3,'sel',SYNC],['ms','free ms',20,2000,375,'exp'],['fb','feedback',0,.95,.35],['color','color',300,16000,5000,'exp'],MIXH],dlyD);
 fx('sdel','sample delay','delay',[['l','left smp',0,2000,0,'int'],['r','right smp',0,2000,20,'int']],x=>{const i=G(),s=SPL(),m=MRG(),a=DL(0,.1),b=DL(0,.1),o=G();i.connect(s);s.connect(a,0);s.connect(b,1);a.connect(m,0,0);b.connect(m,0,1);m.connect(o);return{i,o,s:{l:v=>a.delayTime.value=v/X.sampleRate,r:v=>b.delayTime.value=v/X.sampleRate}};});
-fx('stdel','stereo delay','delay',[['lt','left',0,6,3,'sel',SYNC],['rt','right',0,6,4,'sel',SYNC],['ms','free ms',20,2000,300,'exp'],['fb','feedback',0,.9,.35],['xfb','crossfeed',0,.9,.2],['lc','low cut',20,2000,150,'exp'],['hc','high cut',1000,18000,8000,'exp'],MIXH],x=>{const i=G(),s=SPL(),m=MRG(),a=DL(.3),b=DL(.4),fa=G(.35),fb=G(.35),xa=G(.2),xb=G(.2),la=BQ('highpass',150),lb=BQ('highpass',150),ha=BQ('lowpass',8000),hb=BQ('lowpass',8000),o=G();
- i.connect(s);s.connect(a,0);s.connect(b,1);chain(a,la,ha);chain(b,lb,hb);ha.connect(fa);fa.connect(a);hb.connect(fb);fb.connect(b);ha.connect(xa);xa.connect(b);hb.connect(xb);xb.connect(a);ha.connect(m,0,0);hb.connect(m,0,1);m.connect(o);
- const up=()=>{const P=x.P;sp(a.delayTime,syncT(P.lt|0,P.ms));sp(b.delayTime,syncT(P.rt|0,P.ms*1.33));};return{i,o,s:{lt:up,rt:up,ms:up,fb:v=>{sp(fa.gain,v);sp(fb.gain,v);},xfb:v=>{sp(xa.gain,v);sp(xb.gain,v);},lc:v=>{la.frequency.value=lb.frequency.value=v;},hc:v=>{ha.frequency.value=hb.frequency.value=v;}},bpm:up};});
-fx('tdel','tape delay','delay',[['time','time',0,6,3,'sel',SYNC],['ms','free ms',30,2000,400,'exp'],['fb','feedback',0,1,.45],['wow','wow',0,1,.3],['flut','flutter',0,1,.3],['sat','saturation',0,1,.3],['lp','high cut',500,12000,3500,'exp'],MIXH],x=>{const i=G(),d=DL(.4,4),f=G(.45),lp=BQ('lowpass',3500),hp=BQ('highpass',120),s=SH('tape',.3),cg=G(tapeComp(.3));lp.Q.value=-6;hp.Q.value=-6;chain(i,d,hp,lp,s,cg);cg.connect(f);f.connect(d);const w=lfoTo(.6,.002,[d.delayTime]),fl=lfoTo(7,.0003,[d.delayTime]);const up=()=>sp(d.delayTime,syncT(x.P.time|0,x.P.ms));
- return{i,o:cg,s:{time:up,ms:up,fb:v=>sp(f.gain,Math.min(.93,v)),wow:v=>sp(w.g.gain,v*.004),flut:v=>sp(fl.g.gain,v*.0008),sat:v=>{s.curve=curve('tape',v);sp(cg.gain,tapeComp(v));},lp:v=>sp(lp.frequency,v)},bpm:up};});
+fx('stdel','stereo delay','delay',[['lt','left',0,6,3,'sel',SYNC],['rt','right',0,6,4,'sel',SYNC],['ms','free ms',20,2000,300,'exp'],['fb','feedback',0,.9,.35],['xfb','crossfeed',0,.9,.2],['lc','low cut',20,2000,150,'exp'],['hc','high cut',1000,18000,8000,'exp'],['pp','ping-pong',0,1,0,'sel',['off','on']],MIXH],x=>{const w=WK('sdly');
+ const up=()=>{const P=x.P;w.set('tl',syncT(P.lt|0,P.ms));w.set('tr',syncT(P.rt|0,P.ms*1.33));};return{i:w,o:w,s:{lt:up,rt:up,ms:up,fb:v=>w.set('fb',v),xfb:v=>w.set('xfb',v),lc:v=>w.set('lc',v),hc:v=>w.set('hc',v),pp:v=>w.set('pp',v|0)},bpm:up};});
+fx('tdel','tape delay','delay',[['time','time',0,6,3,'sel',SYNC],['ms','free ms',30,2000,400,'exp'],['fb','feedback',0,1,.45],['wow','wow',0,1,.3],['flut','flutter',0,1,.3],['sat','saturation',0,1,.3],['lp','high cut',500,12000,3500,'exp'],['heads','heads',0,4,0,'sel',['1','1+2','1+3','2+3','1+2+3']],MIXH],x=>{const w=WK('tape');const up=()=>w.set('t',syncT(x.P.time|0,x.P.ms));
+ return{i:w,o:w,s:{time:up,ms:up,fb:v=>w.set('fb',v),wow:v=>w.set('wow',v),flut:v=>w.set('flut',v),sat:v=>w.set('sat',v),lp:v=>w.set('lp',v),heads:v=>w.set('heads',v|0)},bpm:up};});
 /* ---- distortion ---- */
 fx('crush','bitcrusher','distortion',[['bits','resolution',1,24,8],['down','downsample',1,50,4],['drv','drive',0,1,0],MIX],x=>{const w=WK('crush',{bits:8,down:4,mix:1});return{i:w,o:w,s:{bits:v=>w.set('bits',v),down:v=>w.set('down',v),drv:v=>w.set('drv',v)}};});
 fx('glow','chromaglow (saturation)','distortion',[['model','model',0,4,0,'sel',['tube','tape','transformer','console','vintage']],['drive','drive',0,1,.4],['tone','tone',-1,1,0],MIX],x=>{const i=G(),sh=SH('tube',.4),lo=BQ('lowshelf',250,1,0),hi=BQ('highshelf',4000,1,0),o=G(.8);chain(i,sh,lo,hi,o);const K=['tube','tape','xfmr','tanh','asym'];const up=()=>{sh.curve=curve(K[x.P.model|0],x.P.drive);};return{i,o,s:{model:up,drive:up,tone:v=>{sp(lo.gain,-v*4);sp(hi.gain,v*4);}}};});
@@ -3432,8 +3573,8 @@ const PDC={
  octa:()=>{const i=G(),hp=BQ('highpass',250),pre=G(3),sh=SH('fuzz',.5),ab=SH('abs',1),ahp=BQ('highpass',90),og=G(.5),dg=G(.7),sum=G(),lp=BQ('lowpass',6000),o=G(.35);
   chain(i,hp,pre,sh);sh.connect(dg);dg.connect(sum);chain(sh,ab,ahp,og,sum);chain(sum,lp,o);
   return{i,o,s:[v=>{sh.curve=curve('fuzz',.1+v*.85);pre.gain.value=1+v*6;},v=>{sp(og.gain,v*1.4);sp(dg.gain,1-v*.6);},v=>sp(o.gain,v*.8)]};},
- dd3:()=>{const i=G(),dry=G(1),d=DL(.3,2),fb=G(.4),hp=BQ('highpass',120),wet=G(.6),o=G();i.connect(dry);dry.connect(o);i.connect(d);chain(d,hp,fb);fb.connect(d);d.connect(wet);wet.connect(o);
-  return{i,o,s:[v=>sp(d.delayTime,PXE(v,.02,.8)),v=>sp(fb.gain,v*.88),v=>sp(wet.gain,v*1.2)]};},
+ dd3:()=>{/* 디지털 딜레이(eng/fx_dly.js sdly), 대역 120 Hz~7 kHz */const i=G(),dry=G(1),w=WK('sdly',{xfb:0,lc:120,hc:7000,fb:.4}),wet=G(.6),o=G();i.connect(dry);dry.connect(o);chain(i,w,wet,o);
+  return{i,o,s:[v=>{const t=PXE(v,.02,.8);w.set('tl',t);w.set('tr',t);},v=>w.set('fb',v*.88),v=>sp(wet.gain,v*1.2)]};},
  grail:()=>{/* FDN 홀 (eng/fx_verb.js). 페달처럼 원음을 안에서 섞는다 */const i=G(),dry=G(1),w=WK('verb',{alg:0,size:.7,er:.25,mod:.35,damp:.3}),wet=G(.4),o=G();i.connect(dry);dry.connect(o);chain(i,w,wet,o);
   return{i,o,s:[v=>w.set('decay',.4+v*4.6),v=>w.set('hc',PXE(v,1200,14000)),v=>{sp(wet.gain,v*1.1);sp(dry.gain,1-v*.35);}]};}};
 /* n: enclosure print, sub: what it is, col: enclosure, ink: print colour, kn: knob colour, shp: box|round|wah|wide */

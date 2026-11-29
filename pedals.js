@@ -26,8 +26,8 @@ const PDC={
  octa:()=>{const i=G(),hp=BQ('highpass',250),pre=G(3),sh=SH('fuzz',.5),ab=SH('abs',1),ahp=BQ('highpass',90),og=G(.5),dg=G(.7),sum=G(),lp=BQ('lowpass',6000),o=G(.35);
   chain(i,hp,pre,sh);sh.connect(dg);dg.connect(sum);chain(sh,ab,ahp,og,sum);chain(sum,lp,o);
   return{i,o,s:[v=>{sh.curve=curve('fuzz',.1+v*.85);pre.gain.value=1+v*6;},v=>{sp(og.gain,v*1.4);sp(dg.gain,1-v*.6);},v=>sp(o.gain,v*.8)]};},
- dd3:()=>{const i=G(),dry=G(1),d=DL(.3,2),fb=G(.4),hp=BQ('highpass',120),wet=G(.6),o=G();i.connect(dry);dry.connect(o);i.connect(d);chain(d,hp,fb);fb.connect(d);d.connect(wet);wet.connect(o);
-  return{i,o,s:[v=>sp(d.delayTime,PXE(v,.02,.8)),v=>sp(fb.gain,v*.88),v=>sp(wet.gain,v*1.2)]};},
+ dd3:()=>{/* 디지털 딜레이(eng/fx_dly.js sdly), 대역 120 Hz~7 kHz */const i=G(),dry=G(1),w=WK('sdly',{xfb:0,lc:120,hc:7000,fb:.4}),wet=G(.6),o=G();i.connect(dry);dry.connect(o);chain(i,w,wet,o);
+  return{i,o,s:[v=>{const t=PXE(v,.02,.8);w.set('tl',t);w.set('tr',t);},v=>w.set('fb',v*.88),v=>sp(wet.gain,v*1.2)]};},
  grail:()=>{/* FDN 홀 (eng/fx_verb.js). 페달처럼 원음을 안에서 섞는다 */const i=G(),dry=G(1),w=WK('verb',{alg:0,size:.7,er:.25,mod:.35,damp:.3}),wet=G(.4),o=G();i.connect(dry);dry.connect(o);chain(i,w,wet,o);
   return{i,o,s:[v=>w.set('decay',.4+v*4.6),v=>w.set('hc',PXE(v,1200,14000)),v=>{sp(wet.gain,v*1.1);sp(dry.gain,1-v*.35);}]};}};
 /* n: enclosure print, sub: what it is, col: enclosure, ink: print colour, kn: knob colour, shp: box|round|wah|wide */

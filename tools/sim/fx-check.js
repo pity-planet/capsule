@@ -76,6 +76,24 @@ T.spring=()=>{console.log('[spring]');common('spring','spring',{decay:2,tone:.5,
  for(const dc of[1,2,4]){const t=rt60(mk('spring',{decay:dc,tone:.5,drip:.5}),dc*2.5+1);note('spring decay '+dc+' -> RT60 '+t.toFixed(2));ok(Math.abs(t/dc-1)<.35,'spring RT60 '+dc+' '+t);}
  /* 처프: 임펄스 첫 도착 뒤 고역이 늦게 오는지(분산) */const r=proc(mk('spring',{decay:2,tone:0}),imp(.07));const lo=new FZ.FzBQ().set('bp',500,2),hi=new FZ.FzBQ().set('bp',2500,2);let pl=0,ph=0,il=0,ih=0;for(let i=0;i<r.L.length;i++){const a=Math.abs(lo.run(r.L[i])),b=Math.abs(hi.run(r.L[i]));if(a>pl){pl=a;il=i;}if(b>ph){ph=b;ih=i;}}
  note('spring 첫 도착 500 Hz '+(il/SR*1000).toFixed(1)+' ms, 2.5 kHz '+(ih/SR*1000).toFixed(1)+' ms');ok(ih>il,'spring 분산 방향');};
+/* 딜레이: 첫 메아리 시간과 되먹임 비 */
+function echoAt(mode,p,sec){const r=proc(mk(mode,p),imp(sec,1));const y=r.L;const pk=peak(y);const i0=first(y,pk*.5);let j=i0,m=0;for(let k=i0;k<Math.min(y.length,i0+400);k++)if(Math.abs(y[k])>m){m=Math.abs(y[k]);j=k;}return{t:j/SR,a:m,y,R:r.R};}
+T.dly=()=>{console.log('[딜레이]');
+ common('sdly','sdly',{tl:.3,tr:.4,fb:.35,xfb:.2,lc:150,hc:8000},{tl:[.001,6],tr:[.001,6],fb:[0,.9],xfb:[0,.9],lc:[20,2000],hc:[1000,18000],pp:[0,1]},{tail:1,gmin:-30});
+ for(const t of[.01,.25,1.2]){const e=echoAt('sdly',{tl:t,tr:t,fb:0,lc:20,hc:20000},t+.2);note('sdly '+(t*1000)+' ms -> '+(e.t*1000).toFixed(2)+' ms');ok(Math.abs(e.t-t)*SR<1.5,'sdly 시간 '+t);}
+ {const r=proc(mk('sdly',{tl:.1,tr:.1,fb:.5,lc:20,hc:20000}),imp(.35));const a1=peak(r.L,.1*SR-3,.1*SR+3),a2=peak(r.L,.2*SR-3,.2*SR+3);note('sdly fb .5 두번째/첫번째 '+(a2/a1).toFixed(3));ok(Math.abs(a2/a1-.5)<.02,'sdly 되먹임 비');}
+ {const r=proc(mk('sdly',{tl:.1,tr:.1,fb:.6,pp:1,lc:20,hc:20000}),imp(.35));const l1=peak(r.L,.1*SR-3,.1*SR+3),r1=peak(r.R,.1*SR-3,.1*SR+3),r2=peak(r.R,.2*SR-3,.2*SR+3);note('ping-pong 100ms L '+l1.toFixed(2)+' R '+r1.toFixed(2)+', 200ms R '+r2.toFixed(2));ok(l1>.4&&r1<.01&&r2>.2,'핑퐁');}
+ /* 템포 동기: 120bpm 1/8 점음표 = 0.375 s (화면 쪽 syncT 계산 결과를 초로 받는다) */
+ common('tape','tape',{t:.4,fb:.45,wow:.3,flut:.3,sat:.3,lp:3500},{t:[.03,2],fb:[0,1],wow:[0,1],flut:[0,1],sat:[0,1],lp:[500,12000],heads:[0,4]},{tail:1,pmax:6});
+ for(const t of[.05,.4,1.5]){const e=echoAt('tape',{t,fb:0,wow:0,flut:0,sat:0,lp:12000},t+.3);note('tape '+(t*1000)+' ms -> '+(e.t*1000).toFixed(2)+' ms');ok(Math.abs(e.t/t-1)<.01,'tape 시간 '+t);}
+ {const e=echoAt('tape',{t:.2,fb:0,wow:0,flut:0,sat:0,lp:12000,heads:4},.8);const y=e.y;const at=k=>{let m=0;for(let q=Math.round(k*.2*SR)-50;q<Math.round(k*.2*SR)+300;q++)m=Math.max(m,Math.abs(y[q]));return m;};note('tape 헤드 1+2+3: '+[1,2,3].map(k=>at(k).toFixed(2)).join(', '));ok(at(1)>.1&&at(2)>.1&&at(3)>.1,'tape 헤드');}
+ /* 와우: 1 kHz 사인의 주파수 흔들림 속도 */{const r=proc(mk('tape',{t:.1,fb:0,wow:1,flut:0,sat:0,lp:12000}),sine(1000,.3,8));const rr=modRate(r.L.subarray(SR),.3,3);note('tape 와우 속도 '+rr.toFixed(2)+' Hz (설정 0.55 Hz 사인 80% + 0.9 Hz 무작위)');ok(rr>.3&&rr<1.2,'tape 와우 '+rr);}
+ {const r=proc(mk('tape',{t:.2,fb:1,sat:1}),music(4,.8));note('tape 자기 발진(fb 1, sat 1) 최대 '+peak(r.L).toFixed(2));ok(!r.bad&&peak(r.L)<3,'tape 폭주');}
+ common('bbd','bbd',{t:.3,fb:.4,tone:2200,mod:.15},{t:[.02,1.2],fb:[0,1],tone:[500,6000],mod:[0,1]},{tail:1,pmax:6});
+ for(const t of[.04,.3,.8]){const e=echoAt('bbd',{t,fb:0,mod:0,tone:6000},t+.2);note('bbd '+(t*1000)+' ms -> '+(e.t*1000).toFixed(2)+' ms');ok(Math.abs(e.t/t-1)<.02,'bbd 시간 '+t);}
+ /* BBD 대역: 지연이 길면 클록이 낮아져 어두워진다 */{const bw=t=>{const r=proc(mk('bbd',{t,fb:0,mod:0,tone:12000,bw:12000}),noise(.2,1.5));const h=new FZ.FzBQ().set('hp',4000,.7);let e=0,a=0;for(let i=SR;i<r.L.length;i++){const v=h.run(r.L[i]);e+=v*v;a+=r.L[i]*r.L[i];}return 10*Math.log10(e/a);};const b1=bw(.05),b2=bw(.8);note('bbd 4 kHz 위 비율 50 ms '+b1.toFixed(1)+' dB, 800 ms '+b2.toFixed(1)+' dB');ok(b2<b1-10,'bbd 클록 대역');}
+ common('taps','taps',{n:4,b:.25,pat:0,fb:.3,spread:.8,cut:6000},{n:[1,8],b:[.02,1.5],pat:[0,5],fb:[0,.9],spread:[0,1],cut:[300,16000]},{tail:1});
+ {const e=echoAt('taps',{n:1,b:.25,fb:0,cut:20000},.5);note('taps 250 ms -> '+(e.t*1000).toFixed(2)+' ms');ok(Math.abs(e.t-.25)*SR<3,'taps 시간');}};
 for(const k in T)if(want(k)){try{T[k]();}catch(e){FAIL.push(k+' 예외 '+e.stack);}}
 console.log('\nFAIL',JSON.stringify(FAIL,null,1));process.exitCode=FAIL.length?1:0;
 module.exports={T,mk,proc,common,ok,note,sine,noise,imp,music,rms,peak,db,rt60,first,modRate,amRate};
