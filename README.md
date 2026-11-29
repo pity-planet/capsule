@@ -39,6 +39,11 @@ python3 tests/t4n.py    # 화면 모드 전환
 
 오프라인 엔진 점검: `node tools/sim/engines-smoke.js`
 
+## 문서
+
+- `docs/개발기록.md`: 만든 과정, 구조, 결정 사항, 겪은 문제
+- `docs/다음작업-전용엔진.md`: 진행 중인 전용 엔진 재제작 사양과 초안의 알려진 버그
+
 ## 진행 중인 작업
 
 - 전용 엔진 재제작: TB-303, 미니무그, 주노-106, SH-101, MS-20, DX7. 초안은 `wip/engines-draft.js`, 아직 `wk.js`에 연결하지 않음
