@@ -1,5 +1,5 @@
 /* ===== OR–4 ui v2 ===== */
-const UI={mode:'tape',page:{tape:0,rack:0,board:0,fx:0,factory:0},navA:[0,0,0,0,0,0],perf:'keys',bsel:0,ft:0,fs:0,step:-1,sv:0,spg:0,chq:0,cinv:0,cbass:0,strum:0,sscroll:0,boot:0,flash:{},toastT:0,toastS:'',progI:0,prog:null,
+const UI={mode:'rack',page:{tape:0,rack:0,board:0,fx:0,factory:0},navA:[0,0,0,0,0,0],perf:'keys',bsel:0,ft:0,fs:0,step:-1,sv:0,spg:0,chq:0,cinv:0,cbass:0,strum:0,sscroll:0,boot:0,flash:{},toastT:0,toastS:'',progI:0,prog:null,
  kfold:0,kglide:1,klatch:0,pmode:'play',lat:new Set(),lastSoft:'',touchXY:null};
 const $=id=>document.getElementById(id);
 function h(tag,cls,html){const e=document.createElement(tag);if(cls)e.className=cls;if(html!=null)e.innerHTML=html;return e;}
