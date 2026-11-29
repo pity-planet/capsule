@@ -620,7 +620,7 @@ function sawB(ph,dt){return 2*ph-1-blep(ph,dt);}
 function sqB(ph,dt,pw){let q=ph-pw;if(q<0)q+=1;return(ph<pw?1:-1)+blep(ph,dt)-blep(q,dt);}
 /* 노브 0–10을 a..b 사이 지수 곡선으로 (오디오 테이퍼 가변저항 근사) */
 function kn(k,a,b){return a*Math.pow(b/a,Math.max(0,Math.min(10,k))/10);}
-const tiny=()=>(Math.random()-.5)*2e-6;/* 회로 잡음 바닥. 입력이 없어도 공진이 자라서 자기 발진이 시작되게 한다 */
+const tiny=()=>(Math.random()-.5)*2e-4;/* 회로 잡음 바닥(약 -80dB). 입력이 없어도 공진이 자라서 자기 발진이 시작되게 한다 */
 function hp1(v,key,x,f){const a=Math.exp(-2*Math.PI*f*ISR);const p=v[key]||(v[key]={x:0,y:0});p.y=a*(p.y+x-p.x);p.x=x;return p.y;}
 function lp1(v,key,x,f){const a=1-Math.exp(-2*Math.PI*f*ISR);v[key]=(v[key]||0)+(x-(v[key]||0))*a;return v[key];}
 /* 아날로그 ADSR: 어택은 1.25를 목표로 하는 RC 충전이라 a초에 1에 닿는다. 디케이와 릴리스는 RC 방전으로 d, r초에 99% 지점. 시간은 초 */
@@ -726,9 +726,37 @@ function mgR(v,p,k,S){
  const fc=40*Math.pow(2,(p.cut??5)*.9+fe*(p.ca??0)*.4+(v.pc-36)/12*kt+(p.fmod>0?mod:0));
  mix=th(mix*.6)/.6;/* 믹서 트랜지스터단 포화: 한 발진기 10은 거의 깨끗하고, 5 셋은 약간, 10 셋은 강하게 눌린다 */
  const y=v.f.run(mix,fc,(p.emp||0)/10*1.04,.75);v.fb=y;return y*le*.5;}
+
+/* ---------------- Juno-106 (jn6) ----------------
+   기준: Roland Juno-106 서비스 노트 사양표, 사용 설명서, Juno-60 코러스 측정(pendragon-andyh)과 Roland 코러스 회로 정리(Anwander)
+   - DCO 1개(디지털 제어라 음정 흔들림 없음): 톱니, 펄스(PWM: LFO 또는 수동), 서브(1옥타브 아래 사각), 노이즈. 레인지 16' 8' 4'
+   - VCF: IR3109 OTA 4극(같은 비선형 래더 모델, 저역 보상 없음 → 공진을 올리면 저역이 빠진다). 컷오프 5Hz–50kHz, ENV 최대 14옥타브, LFO 최대 3.5옥타브, KYBD 10 = 1옥타브/옥타브
+   - ADSR 하나가 VCF와 VCA를 함께. 어택 1.5ms–3s, 디케이·릴리스 1.5ms–12s. CPU가 만드는 엔벨로프라 어택은 직선, 나머지는 지수(근사)
+   - LFO: 삼각 0.1–30Hz, 딜레이 0–3s. LFO는 기기에 하나이고, 모든 건반을 뗐다가 다시 누르면 딜레이가 처음부터 시작한다
+   - HPF(보이스를 합친 뒤): 0 저역 부스트, 1 평탄, 2·3 하이패스. 주파수(225Hz, 700Hz)와 부스트 양은 근사
+   - 코러스: MN3009 BBD 두 줄, 삼각 LFO 하나로 왼쪽과 오른쪽을 반대 위상으로 변조, 원음을 양쪽에 1:1로 섞는다.
+     I 0.513Hz, II 0.863Hz, 지연 1.66–5.35ms. I+II는 9.75Hz, 3.3–3.7ms, 두 줄이 같은 위상(Juno-60 측정값, 같은 회로 구성이라 그대로 씀) */
+function jnI(v,p){v.ph=Math.random();v.sb=1;v.f=new NLad();v.st=1;v.e=0;v.ga=0;}
+function jnRT(v){v.st=1;}function jnRel(v){v.st=4;}
+function jnR(v,p,k,S){glide(v,p,k);
+ /* 엔벨로프: 어택 직선, 디케이·릴리스 지수 */
+ if(v.st===1){v.e+=k.jnA;if(v.e>=1){v.e=1;v.st=2;}}else if(v.st===2){v.e=k.jnS+(v.e-k.jnS)*k.jnD;}else if(v.st===4){v.e*=k.jnR;}
+ const gate=(p.vca|0)===1;v.ga+=((v.st===4?0:1)-v.ga)*.05;const amp=gate?v.ga:v.e;
+ if(v.st===4&&v.e<1e-4&&(!gate||v.ga<1e-4)){v.dead=true;return 0;}
+ const lfo=S.jl*S.jlD;
+ const f=mtof(v.cn+12*((p.rng??1)-1)+(p.tune||0)+S.bend+lfo*(p.dlfo||0)/10*4);/* DCO LFO 최대 ±400센트 */
+ const dt=f*ISR;v.ph+=dt;if(v.ph>=1){v.ph-=1;v.sb=-v.sb;}
+ const pw=(p.pwm|0)===1?.5-(p.pw||0)/10*.45:.5-(p.pw||0)/10*.45*(.5+.5*S.jl);
+ let o=0;if(p.sw>0)o+=sawB(v.ph,dt);if(p.sq>0)o+=sqB(v.ph,dt,pw);o+=v.sb*(p.sub||0)/10;o+=(Math.random()*2-1)*(p.nz||0)/10*.7;
+ const ev=(p.pol|0)?-v.e:v.e;
+ const fc=5*Math.pow(2,(p.cut??6)*1.329+ev*(p.env||0)*1.4+lfo*(p.flfo||0)*.35+(v.cn-60)/12*(p.kyb||0)/10);
+ const y=v.f.run(o*.5+tiny(),fc,(p.res||0)/10*1.04,1);return y*amp*(p.lvl??8)/10*.55;}
+/* 코러스 한 줄: 12dB 저역 통과 → 지연(선형 보간) → 약한 포화 */
+class JCh{constructor(){this.N=2048;this.b=new Float32Array(this.N);this.w=0;this.l1=new BQ2().lp(9000,.7071,SR);}
+ run(x,ms){this.b[this.w]=this.l1.run(x);const d=ms*.001*SR;let r=this.w-d;if(r<0)r+=this.N;const i=r|0,fr=r-i;const a=this.b[i],b=this.b[(i+1)%this.N];this.w=(this.w+1)%this.N;return th(a+(b-a)*fr);}}
 /*@DED*/
-const ENG={tb3:[t3I,t3R,t3Rel,t3RT],mgd:[mgI,mgR,mgRel,mgRT],va:[vaI,vaR],fm6:[fmI,fmR,fmRel,fmRT],opl:[oplI,oplR,fmRel,fmRT],sid:[sidI,sidR],psg:[psgI,psgR],organ:[orgI,orgR,orgRel],ep:[epI,epR],pluck:[plI,plR],smp:[smpI,smpR],trk:[trkI,trkR],inp:[inpI,inpR],drum:[null,drR],acou:[acI,acR,null,acRT],piano:[pnI,pnR,pnRel],wtx:[wxI,wxR]};
-const POLY={tb3:1,mgd:1,piano:10,wtx:8,acou:10,va:10,fm6:12,opl:12,sid:6,psg:6,organ:14,ep:12,pluck:12,smp:16,trk:8,inp:1};
+const ENG={jn6:[jnI,jnR,jnRel,jnRT],tb3:[t3I,t3R,t3Rel,t3RT],mgd:[mgI,mgR,mgRel,mgRT],va:[vaI,vaR],fm6:[fmI,fmR,fmRel,fmRT],opl:[oplI,oplR,fmRel,fmRT],sid:[sidI,sidR],psg:[psgI,psgR],organ:[orgI,orgR,orgRel],ep:[epI,epR],pluck:[plI,plR],smp:[smpI,smpR],trk:[trkI,trkR],inp:[inpI,inpR],drum:[null,drR],acou:[acI,acR,null,acRT],piano:[pnI,pnR,pnRel],wtx:[wxI,wxR]};
+const POLY={jn6:6,tb3:1,mgd:1,piano:10,wtx:8,acou:10,va:10,fm6:12,opl:12,sid:6,psg:6,organ:14,ep:12,pluck:12,smp:16,trk:8,inp:1};
 
 /* --- MOD player --- */
 class Trk{constructor(s){this.s=s;this.reset();}
@@ -792,12 +820,16 @@ class SynthP extends AudioWorkletProcessor{
   case 'pluck':{k.fb=p.fbk;k.br=0.5+p.damp*0.5;k.bd=1-Math.exp(-2*Math.PI*(p.bod||8000)*ISR);break;}
   case 'smp':case 'trk':{k.bq=Math.pow(2,(p.bits||16)-1);break;}
   case 'drum':{this.dg=gtan(p.tone||16000);break;}
+  case 'jn6':{k.jnA=1/Math.max(1,kn(p.a??0,.0015,3)*SR);k.jnD=Math.exp(-4.6/(kn(p.d??5,.0015,12)*SR));k.jnS=(p.s??7)/10;k.jnR=Math.exp(-4.6/(kn(p.r??3,.0015,12)*SR));
+   k.jnLr=kn(p.jlr??5,.1,30);/* LFO 딜레이: 모든 건반을 떼면 처음으로. 딜레이 시간의 앞 절반은 대기, 뒤 절반은 서서히 커짐(근사) */
+   const on=this.vs.some(v=>!v.rel&&!v.dead);this.jdt=on?(this.jdt||0)+n*ISR:0;const T=(p.jld||0)/10*3;this.jlD=T<=0?1:cl((this.jdt-T*.5)/(T*.5),0,1);
+   k.jhA=Math.exp(-2*Math.PI*[0,0,225,700][p.hpf??1]*ISR);k.jbA=1-Math.exp(-2*Math.PI*90*ISR);break;}
   case 'mgd':{k.mgFa=kn(p.fa??0,.001,10);k.mgFd=kn(p.fd??5,.004,35);k.mgLa=kn(p.lda??0,.001,10);k.mgLd=kn(p.ldd??5,.004,35);
    /* 글라이드 노브: 옥타브당 1ms–1s. RC 시간 상수로 둔다 */k.mgGl=Math.exp(-1/(kn(p.gl??3,.001,1)*SR));break;}
   case 'tb3':{const cut=314*Math.pow(2394/314,(p.cut??5)/10);k.t3cut=cut;k.t3c=Math.log(cut/313.8152786059267)/Math.log(2394.411986817546/313.8152786059267);
    k.t3sl=Math.exp(-1/(.012*SR));k.t3rc=Math.exp(-1/(.001*(15+135*Math.pow((p.res??5)/10,2))*SR));k.t3ad=Math.exp(-1/(1.23*SR));
    k.t3h1=Math.exp(-2*Math.PI*44.486/(SR*T3OS));k.t3h2=Math.exp(-2*Math.PI*24.167*ISR);break;}}}
- lfoTick(){const p=this.p;this.lph+=(p.lr||1)*ISR;if(this.lph>=1){this.lph-=1;this.shv=Math.random()*2-1;}const ph=this.lph;
+ lfoTick(){const p=this.p;if(this.e==='jn6'){this.jph=(this.jph||0)+this.k.jnLr*ISR;if(this.jph>=1)this.jph-=1;this.jl=1-4*Math.abs(this.jph-.5);}this.lph+=(p.lr||1)*ISR;if(this.lph>=1){this.lph-=1;this.shv=Math.random()*2-1;}const ph=this.lph;
   switch(p.ls|0){case 0:this.lfo=sn(ph);break;case 1:this.lfo=1-4*Math.abs(ph-0.5);break;case 2:this.lfo=2*ph-1;break;case 3:this.lfo=ph<.5?1:-1;break;default:this.lfo=this.shv;}}
  nv(n,vl,ac,sl){const v={n,cn:n,tn:n,vel:vl,ac:ac?1:0,sl:!!sl,rel:false,dead:false,kill:0,env:new Env(),fenv:new Env(),age:this.age++,pl:.7071,pr:.7071};v.env.on(true);v.fenv.on(true);
   v.ofs=0;if(this.p.tele>0&&Math.random()<this.p.tele){v.ofs=[12,-12,7,19,-5][Math.floor(Math.random()*5)];const pan=Math.random()*2-1;v.pl=Math.cos((pan+1)*Math.PI/4);v.pr=Math.sin((pan+1)*Math.PI/4);}
@@ -839,6 +871,13 @@ class SynthP extends AudioWorkletProcessor{
   /* machine post */
   if(this.e==='drum'){const g=this.dg,dr=p.drv||0,lofi=(p.kit|0)===3;for(let i=0;i<n;i++){let a=L[i],b=R[i];if(dr>0){a=th(a*(1+dr*6))/(1+dr);b=th(b*(1+dr*6))/(1+dr);}this.pL.run(a,g,1.4);this.pR.run(b,g,1.4);a=this.pL.lp;b=this.pR.lp;if(lofi){if(++this.hc>=3){this.hc=0;this.hl=Math.round(a*64)/64;this.hr=Math.round(b*64)/64;}a=this.hl;b=this.hr;}L[i]=a;R[i]=b;}}
   if(this.e==='organ'){const vc=p.vc|0,dr=p.drv||0;for(let i=0;i<n;i++){let x=L[i]*1.4142;if(dr>0)x=th(x*(1+dr*5))/(1+dr*0.8);if(vc>0){this.vb[this.vw]=x;this.vph+=6.9*ISR;const dep=[0,0.0003,0.0006,0.001,0.0003,0.0006,0.001][vc]*SR;const d=2+dep*(1+Math.sin(this.vph*6.2832));let rp=this.vw-d;if(rp<0)rp+=2048;const i0=rp|0,fr=rp-i0;const y=this.vb[i0&2047]+(this.vb[(i0+1)&2047]-this.vb[i0&2047])*fr;this.vw=(this.vw+1)&2047;x=vc>=4?(x+y)*0.6:y;}L[i]=R[i]=x*0.7071;}}
+  if(this.e==='jn6'){if(!this.jc){this.jc=[new JCh(),new JCh()];this.jcp=0;this.jdx=0;this.jdy=0;this.jhx=0;this.jhy=0;this.jbl=0;}const hp=p.hpf??1,cho=p.cho|0,ha=k.jhA;
+   const rt=[0,.513,.863,9.75][cho],lo=cho===3?3.3:1.66,hi=cho===3?3.7:5.35;
+   for(let i=0;i<n;i++){let x=L[i]*1.4142;/* 보이스 합(모노). 출력단 커플링(약 10Hz)으로 펄스의 직류 성분을 뺀다 */
+    const dc=x-this.jdx+.9987*(this.jdy||0);this.jdx=x;this.jdy=dc;x=dc;
+    if(hp===0){this.jbl+=(x-this.jbl)*k.jbA;x+=this.jbl*1.2;}else if(hp>=2){const y=ha*(this.jhy+x-this.jhx);this.jhx=x;this.jhy=y;x=y;}
+    if(cho){this.jcp+=rt*ISR;if(this.jcp>=1)this.jcp-=1;const tri=1-4*Math.abs(this.jcp-.5),m=cho===3?Math.sin(this.jcp*6.2832):tri;const mid=(lo+hi)/2,dep=(hi-lo)/2;
+     const a=this.jc[0].run(x,mid+dep*m),b=this.jc[1].run(x,mid+(cho===3?1:-1)*dep*m);L[i]=(x+a)*.5;R[i]=(x+b)*.5;}else{L[i]=R[i]=x*.7071;}}}
   const vol=p.vol??0.8;for(let i=0;i<n;i++){L[i]*=vol;R[i]*=vol;const a=Math.abs(L[i])+Math.abs(R[i]);if(a>pk)pk=a;}
   this.meter=Math.max(pk*0.5,this.meter*0.9);if(++this.mc%12===0)this.port.postMessage({t:'m',v:this.meter,nv:this.vs.length});
   return true;}}
@@ -1364,7 +1403,7 @@ function sawB(ph,dt){return 2*ph-1-blep(ph,dt);}
 function sqB(ph,dt,pw){let q=ph-pw;if(q<0)q+=1;return(ph<pw?1:-1)+blep(ph,dt)-blep(q,dt);}
 /* 노브 0–10을 a..b 사이 지수 곡선으로 (오디오 테이퍼 가변저항 근사) */
 function kn(k,a,b){return a*Math.pow(b/a,Math.max(0,Math.min(10,k))/10);}
-const tiny=()=>(Math.random()-.5)*2e-6;/* 회로 잡음 바닥. 입력이 없어도 공진이 자라서 자기 발진이 시작되게 한다 */
+const tiny=()=>(Math.random()-.5)*2e-4;/* 회로 잡음 바닥(약 -80dB). 입력이 없어도 공진이 자라서 자기 발진이 시작되게 한다 */
 function hp1(v,key,x,f){const a=Math.exp(-2*Math.PI*f*ISR);const p=v[key]||(v[key]={x:0,y:0});p.y=a*(p.y+x-p.x);p.x=x;return p.y;}
 function lp1(v,key,x,f){const a=1-Math.exp(-2*Math.PI*f*ISR);v[key]=(v[key]||0)+(x-(v[key]||0))*a;return v[key];}
 /* 아날로그 ADSR: 어택은 1.25를 목표로 하는 RC 충전이라 a초에 1에 닿는다. 디케이와 릴리스는 RC 방전으로 d, r초에 99% 지점. 시간은 초 */
@@ -1470,9 +1509,37 @@ function mgR(v,p,k,S){
  const fc=40*Math.pow(2,(p.cut??5)*.9+fe*(p.ca??0)*.4+(v.pc-36)/12*kt+(p.fmod>0?mod:0));
  mix=th(mix*.6)/.6;/* 믹서 트랜지스터단 포화: 한 발진기 10은 거의 깨끗하고, 5 셋은 약간, 10 셋은 강하게 눌린다 */
  const y=v.f.run(mix,fc,(p.emp||0)/10*1.04,.75);v.fb=y;return y*le*.5;}
+
+/* ---------------- Juno-106 (jn6) ----------------
+   기준: Roland Juno-106 서비스 노트 사양표, 사용 설명서, Juno-60 코러스 측정(pendragon-andyh)과 Roland 코러스 회로 정리(Anwander)
+   - DCO 1개(디지털 제어라 음정 흔들림 없음): 톱니, 펄스(PWM: LFO 또는 수동), 서브(1옥타브 아래 사각), 노이즈. 레인지 16' 8' 4'
+   - VCF: IR3109 OTA 4극(같은 비선형 래더 모델, 저역 보상 없음 → 공진을 올리면 저역이 빠진다). 컷오프 5Hz–50kHz, ENV 최대 14옥타브, LFO 최대 3.5옥타브, KYBD 10 = 1옥타브/옥타브
+   - ADSR 하나가 VCF와 VCA를 함께. 어택 1.5ms–3s, 디케이·릴리스 1.5ms–12s. CPU가 만드는 엔벨로프라 어택은 직선, 나머지는 지수(근사)
+   - LFO: 삼각 0.1–30Hz, 딜레이 0–3s. LFO는 기기에 하나이고, 모든 건반을 뗐다가 다시 누르면 딜레이가 처음부터 시작한다
+   - HPF(보이스를 합친 뒤): 0 저역 부스트, 1 평탄, 2·3 하이패스. 주파수(225Hz, 700Hz)와 부스트 양은 근사
+   - 코러스: MN3009 BBD 두 줄, 삼각 LFO 하나로 왼쪽과 오른쪽을 반대 위상으로 변조, 원음을 양쪽에 1:1로 섞는다.
+     I 0.513Hz, II 0.863Hz, 지연 1.66–5.35ms. I+II는 9.75Hz, 3.3–3.7ms, 두 줄이 같은 위상(Juno-60 측정값, 같은 회로 구성이라 그대로 씀) */
+function jnI(v,p){v.ph=Math.random();v.sb=1;v.f=new NLad();v.st=1;v.e=0;v.ga=0;}
+function jnRT(v){v.st=1;}function jnRel(v){v.st=4;}
+function jnR(v,p,k,S){glide(v,p,k);
+ /* 엔벨로프: 어택 직선, 디케이·릴리스 지수 */
+ if(v.st===1){v.e+=k.jnA;if(v.e>=1){v.e=1;v.st=2;}}else if(v.st===2){v.e=k.jnS+(v.e-k.jnS)*k.jnD;}else if(v.st===4){v.e*=k.jnR;}
+ const gate=(p.vca|0)===1;v.ga+=((v.st===4?0:1)-v.ga)*.05;const amp=gate?v.ga:v.e;
+ if(v.st===4&&v.e<1e-4&&(!gate||v.ga<1e-4)){v.dead=true;return 0;}
+ const lfo=S.jl*S.jlD;
+ const f=mtof(v.cn+12*((p.rng??1)-1)+(p.tune||0)+S.bend+lfo*(p.dlfo||0)/10*4);/* DCO LFO 최대 ±400센트 */
+ const dt=f*ISR;v.ph+=dt;if(v.ph>=1){v.ph-=1;v.sb=-v.sb;}
+ const pw=(p.pwm|0)===1?.5-(p.pw||0)/10*.45:.5-(p.pw||0)/10*.45*(.5+.5*S.jl);
+ let o=0;if(p.sw>0)o+=sawB(v.ph,dt);if(p.sq>0)o+=sqB(v.ph,dt,pw);o+=v.sb*(p.sub||0)/10;o+=(Math.random()*2-1)*(p.nz||0)/10*.7;
+ const ev=(p.pol|0)?-v.e:v.e;
+ const fc=5*Math.pow(2,(p.cut??6)*1.329+ev*(p.env||0)*1.4+lfo*(p.flfo||0)*.35+(v.cn-60)/12*(p.kyb||0)/10);
+ const y=v.f.run(o*.5+tiny(),fc,(p.res||0)/10*1.04,1);return y*amp*(p.lvl??8)/10*.55;}
+/* 코러스 한 줄: 12dB 저역 통과 → 지연(선형 보간) → 약한 포화 */
+class JCh{constructor(){this.N=2048;this.b=new Float32Array(this.N);this.w=0;this.l1=new BQ2().lp(9000,.7071,SR);}
+ run(x,ms){this.b[this.w]=this.l1.run(x);const d=ms*.001*SR;let r=this.w-d;if(r<0)r+=this.N;const i=r|0,fr=r-i;const a=this.b[i],b=this.b[(i+1)%this.N];this.w=(this.w+1)%this.N;return th(a+(b-a)*fr);}}
 /*@DED*/
-const ENG={tb3:[t3I,t3R,t3Rel,t3RT],mgd:[mgI,mgR,mgRel,mgRT],va:[vaI,vaR],fm6:[fmI,fmR,fmRel,fmRT],opl:[oplI,oplR,fmRel,fmRT],sid:[sidI,sidR],psg:[psgI,psgR],organ:[orgI,orgR,orgRel],ep:[epI,epR],pluck:[plI,plR],smp:[smpI,smpR],trk:[trkI,trkR],inp:[inpI,inpR],drum:[null,drR],acou:[acI,acR,null,acRT],piano:[pnI,pnR,pnRel],wtx:[wxI,wxR]};
-const POLY={tb3:1,mgd:1,piano:10,wtx:8,acou:10,va:10,fm6:12,opl:12,sid:6,psg:6,organ:14,ep:12,pluck:12,smp:16,trk:8,inp:1};
+const ENG={jn6:[jnI,jnR,jnRel,jnRT],tb3:[t3I,t3R,t3Rel,t3RT],mgd:[mgI,mgR,mgRel,mgRT],va:[vaI,vaR],fm6:[fmI,fmR,fmRel,fmRT],opl:[oplI,oplR,fmRel,fmRT],sid:[sidI,sidR],psg:[psgI,psgR],organ:[orgI,orgR,orgRel],ep:[epI,epR],pluck:[plI,plR],smp:[smpI,smpR],trk:[trkI,trkR],inp:[inpI,inpR],drum:[null,drR],acou:[acI,acR,null,acRT],piano:[pnI,pnR,pnRel],wtx:[wxI,wxR]};
+const POLY={jn6:6,tb3:1,mgd:1,piano:10,wtx:8,acou:10,va:10,fm6:12,opl:12,sid:6,psg:6,organ:14,ep:12,pluck:12,smp:16,trk:8,inp:1};
 
 /* --- MOD player --- */
 class Trk{constructor(s){this.s=s;this.reset();}
@@ -1536,12 +1603,16 @@ class SynthP extends AudioWorkletProcessor{
   case 'pluck':{k.fb=p.fbk;k.br=0.5+p.damp*0.5;k.bd=1-Math.exp(-2*Math.PI*(p.bod||8000)*ISR);break;}
   case 'smp':case 'trk':{k.bq=Math.pow(2,(p.bits||16)-1);break;}
   case 'drum':{this.dg=gtan(p.tone||16000);break;}
+  case 'jn6':{k.jnA=1/Math.max(1,kn(p.a??0,.0015,3)*SR);k.jnD=Math.exp(-4.6/(kn(p.d??5,.0015,12)*SR));k.jnS=(p.s??7)/10;k.jnR=Math.exp(-4.6/(kn(p.r??3,.0015,12)*SR));
+   k.jnLr=kn(p.jlr??5,.1,30);/* LFO 딜레이: 모든 건반을 떼면 처음으로. 딜레이 시간의 앞 절반은 대기, 뒤 절반은 서서히 커짐(근사) */
+   const on=this.vs.some(v=>!v.rel&&!v.dead);this.jdt=on?(this.jdt||0)+n*ISR:0;const T=(p.jld||0)/10*3;this.jlD=T<=0?1:cl((this.jdt-T*.5)/(T*.5),0,1);
+   k.jhA=Math.exp(-2*Math.PI*[0,0,225,700][p.hpf??1]*ISR);k.jbA=1-Math.exp(-2*Math.PI*90*ISR);break;}
   case 'mgd':{k.mgFa=kn(p.fa??0,.001,10);k.mgFd=kn(p.fd??5,.004,35);k.mgLa=kn(p.lda??0,.001,10);k.mgLd=kn(p.ldd??5,.004,35);
    /* 글라이드 노브: 옥타브당 1ms–1s. RC 시간 상수로 둔다 */k.mgGl=Math.exp(-1/(kn(p.gl??3,.001,1)*SR));break;}
   case 'tb3':{const cut=314*Math.pow(2394/314,(p.cut??5)/10);k.t3cut=cut;k.t3c=Math.log(cut/313.8152786059267)/Math.log(2394.411986817546/313.8152786059267);
    k.t3sl=Math.exp(-1/(.012*SR));k.t3rc=Math.exp(-1/(.001*(15+135*Math.pow((p.res??5)/10,2))*SR));k.t3ad=Math.exp(-1/(1.23*SR));
    k.t3h1=Math.exp(-2*Math.PI*44.486/(SR*T3OS));k.t3h2=Math.exp(-2*Math.PI*24.167*ISR);break;}}}
- lfoTick(){const p=this.p;this.lph+=(p.lr||1)*ISR;if(this.lph>=1){this.lph-=1;this.shv=Math.random()*2-1;}const ph=this.lph;
+ lfoTick(){const p=this.p;if(this.e==='jn6'){this.jph=(this.jph||0)+this.k.jnLr*ISR;if(this.jph>=1)this.jph-=1;this.jl=1-4*Math.abs(this.jph-.5);}this.lph+=(p.lr||1)*ISR;if(this.lph>=1){this.lph-=1;this.shv=Math.random()*2-1;}const ph=this.lph;
   switch(p.ls|0){case 0:this.lfo=sn(ph);break;case 1:this.lfo=1-4*Math.abs(ph-0.5);break;case 2:this.lfo=2*ph-1;break;case 3:this.lfo=ph<.5?1:-1;break;default:this.lfo=this.shv;}}
  nv(n,vl,ac,sl){const v={n,cn:n,tn:n,vel:vl,ac:ac?1:0,sl:!!sl,rel:false,dead:false,kill:0,env:new Env(),fenv:new Env(),age:this.age++,pl:.7071,pr:.7071};v.env.on(true);v.fenv.on(true);
   v.ofs=0;if(this.p.tele>0&&Math.random()<this.p.tele){v.ofs=[12,-12,7,19,-5][Math.floor(Math.random()*5)];const pan=Math.random()*2-1;v.pl=Math.cos((pan+1)*Math.PI/4);v.pr=Math.sin((pan+1)*Math.PI/4);}
@@ -1583,6 +1654,13 @@ class SynthP extends AudioWorkletProcessor{
   /* machine post */
   if(this.e==='drum'){const g=this.dg,dr=p.drv||0,lofi=(p.kit|0)===3;for(let i=0;i<n;i++){let a=L[i],b=R[i];if(dr>0){a=th(a*(1+dr*6))/(1+dr);b=th(b*(1+dr*6))/(1+dr);}this.pL.run(a,g,1.4);this.pR.run(b,g,1.4);a=this.pL.lp;b=this.pR.lp;if(lofi){if(++this.hc>=3){this.hc=0;this.hl=Math.round(a*64)/64;this.hr=Math.round(b*64)/64;}a=this.hl;b=this.hr;}L[i]=a;R[i]=b;}}
   if(this.e==='organ'){const vc=p.vc|0,dr=p.drv||0;for(let i=0;i<n;i++){let x=L[i]*1.4142;if(dr>0)x=th(x*(1+dr*5))/(1+dr*0.8);if(vc>0){this.vb[this.vw]=x;this.vph+=6.9*ISR;const dep=[0,0.0003,0.0006,0.001,0.0003,0.0006,0.001][vc]*SR;const d=2+dep*(1+Math.sin(this.vph*6.2832));let rp=this.vw-d;if(rp<0)rp+=2048;const i0=rp|0,fr=rp-i0;const y=this.vb[i0&2047]+(this.vb[(i0+1)&2047]-this.vb[i0&2047])*fr;this.vw=(this.vw+1)&2047;x=vc>=4?(x+y)*0.6:y;}L[i]=R[i]=x*0.7071;}}
+  if(this.e==='jn6'){if(!this.jc){this.jc=[new JCh(),new JCh()];this.jcp=0;this.jdx=0;this.jdy=0;this.jhx=0;this.jhy=0;this.jbl=0;}const hp=p.hpf??1,cho=p.cho|0,ha=k.jhA;
+   const rt=[0,.513,.863,9.75][cho],lo=cho===3?3.3:1.66,hi=cho===3?3.7:5.35;
+   for(let i=0;i<n;i++){let x=L[i]*1.4142;/* 보이스 합(모노). 출력단 커플링(약 10Hz)으로 펄스의 직류 성분을 뺀다 */
+    const dc=x-this.jdx+.9987*(this.jdy||0);this.jdx=x;this.jdy=dc;x=dc;
+    if(hp===0){this.jbl+=(x-this.jbl)*k.jbA;x+=this.jbl*1.2;}else if(hp>=2){const y=ha*(this.jhy+x-this.jhx);this.jhx=x;this.jhy=y;x=y;}
+    if(cho){this.jcp+=rt*ISR;if(this.jcp>=1)this.jcp-=1;const tri=1-4*Math.abs(this.jcp-.5),m=cho===3?Math.sin(this.jcp*6.2832):tri;const mid=(lo+hi)/2,dep=(hi-lo)/2;
+     const a=this.jc[0].run(x,mid+dep*m),b=this.jc[1].run(x,mid+(cho===3?1:-1)*dep*m);L[i]=(x+a)*.5;R[i]=(x+b)*.5;}else{L[i]=R[i]=x*.7071;}}}
   const vol=p.vol??0.8;for(let i=0;i<n;i++){L[i]*=vol;R[i]*=vol;const a=Math.abs(L[i])+Math.abs(R[i]);if(a>pk)pk=a;}
   this.meter=Math.max(pk*0.5,this.meter*0.9);if(++this.mc%12===0)this.port.postMessage({t:'m',v:this.meter,nv:this.vs.length});
   return true;}}
@@ -2105,6 +2183,26 @@ PANEL.tb303.sec=[['',[['w','wave','waveform'],['k','tune','tuning'],['k','cut','
   '넓은/좁은 사각 폭, 삼각+톱니 모양, OSC2·3 FREQUENCY 범위는 근사');
  PANEL.mini.sec=[['controllers',[['k','tune','tune'],['k','gl','glide'],['k','mm','mod mix']]],['oscillator bank',[['w','o1r','range 1'],['w','o1w','wave 1'],['w','o2r','range 2'],['k','o2f','freq 2'],['w','o2w','wave 2'],['w','o3r','range 3'],['k','o3f','freq 3'],['w','o3w','wave 3']]],
   ['mixer',[['k','m1','osc 1'],['k','m2','osc 2'],['k','m3','osc 3'],['k','mn','noise'],['k','fbk','ext in']]],['modifiers',[['k','cut','cutoff'],['k','emp','emphasis'],['k','ca','contour'],['k','fa','attack'],['k','fd','decay'],['k','fs','sustain'],['k','lda','attack'],['k','ldd','decay'],['k','lds','sustain']]],['output',[['k','vol','volume']]]];})();
+/* ---- Juno-106 ---- */
+(()=>{const OF=['off','on'];
+ dedSP('jn6',{jlr:K10('lfo rate'),jld:K10('lfo delay',0),dlfo:K10('dco lfo',0),pw:K10('pwm',0),pwm:['pwm mode',0,1,0,'sel',['lfo','man']],rng:['range',0,2,1,'sel',["16'","8'","4'"]],
+  sq:['pulse',0,1,0,'sel',OF],sw:['saw',0,1,1,'sel',OF],sub:K10('sub osc',0),nz:K10('noise',0),hpf:['hpf',0,3,1,'sel',['0 boost','1 flat','2','3']],
+  cut:K10('vcf freq',6),res:K10('vcf res',0),env:K10('vcf env',3),pol:['env polarity',0,1,0,'sel',['+','-']],flfo:K10('vcf lfo',0),kyb:K10('vcf kybd',0),
+  vca:['vca mode',0,1,0,'sel',['env','gate']],lvl:K10('vca level',8),a:K10('attack',0),d:K10('decay',5),s:K10('sustain',7),r:K10('release',3),
+  cho:['chorus',0,3,1,'sel',['off','i','ii','i+ii']]});
+ EK.jn6=['jlr','jld','dlfo','pw','pwm','rng','sq','sw','sub','nz','hpf','cut','res','env','pol','flfo','kyb','vca','lvl','a','d','s','r','cho'];
+ const m=dedModel('juno','jn6',{sw:1,sq:0,sub:0,cut:6,res:0,env:3,a:0,d:5,s:7,r:3,cho:1,hpf:1,lvl:8,jlr:5,vol:.8},
+  [['dco',['rng','sw','sq','sub']],['pwm',['pw','pwm','nz','dlfo']],['vcf',['cut','res','env','pol']],['vcf mod',['flfo','kyb','hpf','cho']],['env',['a','d','s','r']],['lfo',['jlr','jld','vca','lvl']],['perf',['vol','tune','cho','hpf']]],
+  [['brass',{cut:3.5,res:1.5,env:5,a:1.5,d:4.5,s:6,r:3,kyb:5}],['strings',{sq:1,pw:3,pwm:0,jlr:4,cut:6,env:1,a:4,d:6,s:8,r:5,cho:2}],
+   ['pwm pad',{sw:0,sq:1,pw:6,pwm:0,jlr:3,sub:5,cut:7,env:1,a:3,s:9,r:6,cho:2}],['bass',{sub:8,cut:2.5,res:3,env:5,d:3,s:2,r:1,cho:0,hpf:0,kyb:4}],
+   ['organ i+ii',{sw:0,sq:1,pw:0,pwm:1,sub:5,cut:8,env:0,s:10,r:1,cho:3}],['pluck',{cut:2.5,res:4,env:6,d:5,s:0,r:4,kyb:6}],
+   ['whistle',{sw:0,res:10,kyb:10,cut:6,env:0,s:10}],['noise surf',{sw:0,nz:8,cut:5,res:6,flfo:4,jlr:1,a:3,s:10,r:7,cho:2}],
+   ['delay vibrato lead',{sq:1,pw:2,pwm:1,jlr:6,jld:5,dlfo:2,cut:5,res:3,env:3,s:8,r:2,cho:1}]],
+  'HPF 주파수, 엔벨로프 곡선, LFO 딜레이 모양, 코러스 수치(Juno-60 측정값)는 근사');
+ m.fx=null;
+ PANEL.juno.sec=[['lfo',[['s','jlr','rate'],['s','jld','delay']]],['dco',[['s','dlfo','lfo'],['s','pw','pwm'],['w','pwm','l/m'],['w','rng','range'],['w','sq','pulse'],['w','sw','saw'],['s','sub','sub'],['s','nz','noise']]],
+  ['hpf',[['s','hpf','freq']]],['vcf',[['s','cut','freq'],['s','res','res'],['w','pol','pol'],['s','env','env'],['s','flfo','lfo'],['s','kyb','kybd']]],['vca',[['w','vca','e/g'],['s','lvl','level']]],
+  ['env',[['s','a','a'],['s','d','d'],['s','s','s'],['s','r','r']]],['chorus',[['w','cho','mode']]]];})();
 
 /* ===== OR–4 fx library (web audio graphs + dsp worklet) ===== */
 const FX=[];const FXD={};
@@ -3794,7 +3892,7 @@ function pnPulse(c,k,mod){return c.evs.reduce((a,e)=>((e.n%mod)===k?Math.max(a,M
 function pnLast(c){let b=null;c.evs.forEach(e=>{if(!b||e.age<b.age)b=e;});return b;}
 const PDRESS={
  juno:(c,x,y,w,h)=>{const{g,m}=c;const n=16,bw=w*.9/n;T_(g,'patch',x+w*.01,y+h*.3,h*.2,'#8a8a85');for(let i=0;i<n;i++){const bx=x+w*.08+i*bw,on=(m.preset===i)||pnPulse(c,i,16)>.1;g.fillStyle=i<8?(on?'#ffb07a':'#ef5a22'):(on?'#ffffff':'#d8d6cf');rr(g,bx+2,y+h*.12,bw-4,h*.42,2,1);T_(g,String(i%8+1),bx+bw/2,y+h*.82,h*.18,'#8a8a85','center');}
-  const ch=m.chain&&m.chain.fx.find(f=>f.id==='jchor');['chorus i','chorus ii'].forEach((l,i)=>{const on=ch&&!ch.byp&&((ch.P.mode|0)===i||(ch.P.mode|0)===2);g.fillStyle=on?'#ff3b2a':'#3a1210';Ci(g,x+w*(.86+i*.07),y+h*.06,h*.05,1);});},
+  const ch=m.chain&&m.chain.fx.find(f=>f.id==='jchor');const cm=m.e==='jn6'?(m.p.cho|0):ch&&!ch.byp?(ch.P.mode|0)+1:0;['chorus i','chorus ii'].forEach((l,i)=>{const on=cm===i+1||cm===3;g.fillStyle=on?'#ff3b2a':'#3a1210';Ci(g,x+w*(.86+i*.07),y+h*.06,h*.05,1);});},
  mini:(c,x,y,w,h)=>{const{g,m,t}=c;g.fillStyle='#2a1d14';g.fillRect(x,y,w,h);[[.03,m.p.tune||0,-1,1],[.09,m.p.vib||0,0,1]].forEach(([fx_,v,mn,mx],i)=>{const wx=x+w*fx_,ww=w*.035;g.fillStyle='#0e0e0e';rr(g,wx,y+h*.06,ww,h*.88,3,1);const nv=(v-mn)/(mx-mn);const off=i?(1-nv):.5-((pnLast(c)||{}).age<.3?0:0);g.fillStyle='#3a3a3a';for(let k=0;k<6;k++)g.fillRect(wx+2,y+h*(.12+((k*.15+off*.3+(i?0:Math.sin(t)*0.02))%0.8)),ww-4,2);});
   const R=[['#e9e3d6',m.p.o1m>0],['#e9e3d6',m.p.o2m>0],['#2f6fd6',m.p.o3m>0],['#ef7d1e',m.p.nz>0],['#2f6fd6',(m.p.mode|0)===1],['#ef7d1e',(m.p.gl||0)>.01],['#e9e3d6',true]];
   R.forEach(([col,on],i)=>{const rx=x+w*(.2+i*.1),rw=w*.06;g.fillStyle='#0e0e0e';rr(g,rx-2,y+h*.18,rw+4,h*.62,3,1);g.fillStyle=col;g.fillRect(rx,y+h*(on?.22:.46),rw,h*.32);g.fillStyle='rgba(0,0,0,.25)';g.fillRect(rx,y+h*(on?.44:.46),rw,h*.1);});},
@@ -4396,7 +4494,7 @@ function jnUnpack(d){/* d: 18바이트 (파라미터 16 + 스위치 2) */
  const t=x=>Math.round((x&127)/127*100)/10;const s1=d[16],s2=d[17];
  return{jlr:t(d[0]),jld:t(d[1]),dlfo:t(d[2]),pw:t(d[3]),nz:t(d[4]),cut:t(d[5]),res:t(d[6]),env:t(d[7]),flfo:t(d[8]),kyb:t(d[9]),lvl:t(d[10]),a:t(d[11]),d:t(d[12]),s:t(d[13]),r:t(d[14]),sub:t(d[15]),
   rng:s1&1?0:s1&2?1:s1&4?2:1,sq:(s1>>3)&1,sw:(s1>>4)&1,cho:(s1>>5)&1?0:((s1>>6)&1?1:2),/* bit5 = 코러스 꺼짐, bit6 = 1이면 I, 0이면 II */
-  pwm:(s2&1)?1:0,pol:(s2>>1)&1,vca:(s2>>2)&1,hpf:3-((s2>>3)&3)};}
+  pwm:(s2&1)?1:0,vca:(s2>>1)&1,pol:(s2>>2)&1,hpf:3-((s2>>3)&3)};}/* 스위치2: bit0 PWM 수동, bit1 VCA 게이트, bit2 VCF 극성 -, bit3–4 HPF 반전 (Charles Savoie, rec.music.makers.synth 1994) */
 function parseJuno(b){/* 패치 번호 pp: bit6 = 뱅크 a/b, bit3–5 = 그룹 1–8, bit0–2 = 번호 1–8 */
  const L=[];for(let i=0;i+23<=b.length;i++){if(b[i]===0xF0&&b[i+1]===0x41&&(b[i+2]===0x30||b[i+2]===0x31)&&(b[i+3]&0xF0)===0&&b[i+23]===0xF7){const pp=b[i+4];
   const nm=b[i+2]===0x31?'manual '+(L.length+1):'abcd'[(pp>>6)&1]+(((pp>>3)&7)+1)+((pp&7)+1);L.push({name:'syx '+nm,p:jnUnpack(b.slice(i+5,i+23))});i+=23;}}

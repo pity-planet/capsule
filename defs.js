@@ -388,3 +388,23 @@ PANEL.tb303.sec=[['',[['w','wave','waveform'],['k','tune','tuning'],['k','cut','
   '넓은/좁은 사각 폭, 삼각+톱니 모양, OSC2·3 FREQUENCY 범위는 근사');
  PANEL.mini.sec=[['controllers',[['k','tune','tune'],['k','gl','glide'],['k','mm','mod mix']]],['oscillator bank',[['w','o1r','range 1'],['w','o1w','wave 1'],['w','o2r','range 2'],['k','o2f','freq 2'],['w','o2w','wave 2'],['w','o3r','range 3'],['k','o3f','freq 3'],['w','o3w','wave 3']]],
   ['mixer',[['k','m1','osc 1'],['k','m2','osc 2'],['k','m3','osc 3'],['k','mn','noise'],['k','fbk','ext in']]],['modifiers',[['k','cut','cutoff'],['k','emp','emphasis'],['k','ca','contour'],['k','fa','attack'],['k','fd','decay'],['k','fs','sustain'],['k','lda','attack'],['k','ldd','decay'],['k','lds','sustain']]],['output',[['k','vol','volume']]]];})();
+/* ---- Juno-106 ---- */
+(()=>{const OF=['off','on'];
+ dedSP('jn6',{jlr:K10('lfo rate'),jld:K10('lfo delay',0),dlfo:K10('dco lfo',0),pw:K10('pwm',0),pwm:['pwm mode',0,1,0,'sel',['lfo','man']],rng:['range',0,2,1,'sel',["16'","8'","4'"]],
+  sq:['pulse',0,1,0,'sel',OF],sw:['saw',0,1,1,'sel',OF],sub:K10('sub osc',0),nz:K10('noise',0),hpf:['hpf',0,3,1,'sel',['0 boost','1 flat','2','3']],
+  cut:K10('vcf freq',6),res:K10('vcf res',0),env:K10('vcf env',3),pol:['env polarity',0,1,0,'sel',['+','-']],flfo:K10('vcf lfo',0),kyb:K10('vcf kybd',0),
+  vca:['vca mode',0,1,0,'sel',['env','gate']],lvl:K10('vca level',8),a:K10('attack',0),d:K10('decay',5),s:K10('sustain',7),r:K10('release',3),
+  cho:['chorus',0,3,1,'sel',['off','i','ii','i+ii']]});
+ EK.jn6=['jlr','jld','dlfo','pw','pwm','rng','sq','sw','sub','nz','hpf','cut','res','env','pol','flfo','kyb','vca','lvl','a','d','s','r','cho'];
+ const m=dedModel('juno','jn6',{sw:1,sq:0,sub:0,cut:6,res:0,env:3,a:0,d:5,s:7,r:3,cho:1,hpf:1,lvl:8,jlr:5,vol:.8},
+  [['dco',['rng','sw','sq','sub']],['pwm',['pw','pwm','nz','dlfo']],['vcf',['cut','res','env','pol']],['vcf mod',['flfo','kyb','hpf','cho']],['env',['a','d','s','r']],['lfo',['jlr','jld','vca','lvl']],['perf',['vol','tune','cho','hpf']]],
+  [['brass',{cut:3.5,res:1.5,env:5,a:1.5,d:4.5,s:6,r:3,kyb:5}],['strings',{sq:1,pw:3,pwm:0,jlr:4,cut:6,env:1,a:4,d:6,s:8,r:5,cho:2}],
+   ['pwm pad',{sw:0,sq:1,pw:6,pwm:0,jlr:3,sub:5,cut:7,env:1,a:3,s:9,r:6,cho:2}],['bass',{sub:8,cut:2.5,res:3,env:5,d:3,s:2,r:1,cho:0,hpf:0,kyb:4}],
+   ['organ i+ii',{sw:0,sq:1,pw:0,pwm:1,sub:5,cut:8,env:0,s:10,r:1,cho:3}],['pluck',{cut:2.5,res:4,env:6,d:5,s:0,r:4,kyb:6}],
+   ['whistle',{sw:0,res:10,kyb:10,cut:6,env:0,s:10}],['noise surf',{sw:0,nz:8,cut:5,res:6,flfo:4,jlr:1,a:3,s:10,r:7,cho:2}],
+   ['delay vibrato lead',{sq:1,pw:2,pwm:1,jlr:6,jld:5,dlfo:2,cut:5,res:3,env:3,s:8,r:2,cho:1}]],
+  'HPF 주파수, 엔벨로프 곡선, LFO 딜레이 모양, 코러스 수치(Juno-60 측정값)는 근사');
+ m.fx=null;
+ PANEL.juno.sec=[['lfo',[['s','jlr','rate'],['s','jld','delay']]],['dco',[['s','dlfo','lfo'],['s','pw','pwm'],['w','pwm','l/m'],['w','rng','range'],['w','sq','pulse'],['w','sw','saw'],['s','sub','sub'],['s','nz','noise']]],
+  ['hpf',[['s','hpf','freq']]],['vcf',[['s','cut','freq'],['s','res','res'],['w','pol','pol'],['s','env','env'],['s','flfo','lfo'],['s','kyb','kybd']]],['vca',[['w','vca','e/g'],['s','lvl','level']]],
+  ['env',[['s','a','a'],['s','d','d'],['s','s','s'],['s','r','r']]],['chorus',[['w','cho','mode']]]];})();

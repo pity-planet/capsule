@@ -22,7 +22,7 @@ function jnUnpack(d){/* d: 18바이트 (파라미터 16 + 스위치 2) */
  const t=x=>Math.round((x&127)/127*100)/10;const s1=d[16],s2=d[17];
  return{jlr:t(d[0]),jld:t(d[1]),dlfo:t(d[2]),pw:t(d[3]),nz:t(d[4]),cut:t(d[5]),res:t(d[6]),env:t(d[7]),flfo:t(d[8]),kyb:t(d[9]),lvl:t(d[10]),a:t(d[11]),d:t(d[12]),s:t(d[13]),r:t(d[14]),sub:t(d[15]),
   rng:s1&1?0:s1&2?1:s1&4?2:1,sq:(s1>>3)&1,sw:(s1>>4)&1,cho:(s1>>5)&1?0:((s1>>6)&1?1:2),/* bit5 = 코러스 꺼짐, bit6 = 1이면 I, 0이면 II */
-  pwm:(s2&1)?1:0,pol:(s2>>1)&1,vca:(s2>>2)&1,hpf:3-((s2>>3)&3)};}
+  pwm:(s2&1)?1:0,vca:(s2>>1)&1,pol:(s2>>2)&1,hpf:3-((s2>>3)&3)};}/* 스위치2: bit0 PWM 수동, bit1 VCA 게이트, bit2 VCF 극성 -, bit3–4 HPF 반전 (Charles Savoie, rec.music.makers.synth 1994) */
 function parseJuno(b){/* 패치 번호 pp: bit6 = 뱅크 a/b, bit3–5 = 그룹 1–8, bit0–2 = 번호 1–8 */
  const L=[];for(let i=0;i+23<=b.length;i++){if(b[i]===0xF0&&b[i+1]===0x41&&(b[i+2]===0x30||b[i+2]===0x31)&&(b[i+3]&0xF0)===0&&b[i+23]===0xF7){const pp=b[i+4];
   const nm=b[i+2]===0x31?'manual '+(L.length+1):'abcd'[(pp>>6)&1]+(((pp>>3)&7)+1)+((pp&7)+1);L.push({name:'syx '+nm,p:jnUnpack(b.slice(i+5,i+23))});i+=23;}}
