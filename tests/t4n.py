@@ -1,6 +1,7 @@
 import os
 import asyncio, json
 from playwright.async_api import async_playwright
+BASE=os.environ.get('BASE','http://localhost:8765')
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(executable_path=os.environ.get('CHROME') or None, args=['--autoplay-policy=no-user-gesture-required','--use-fake-ui-for-media-stream','--use-fake-device-for-media-stream'])
@@ -8,7 +9,7 @@ async def main():
         errs=[]
         pg.on('pageerror', lambda e: errs.append('PAGEERR: '+str(e)))
         pg.on('console', lambda m: errs.append(m.text) if m.type=='error' and '404' not in m.text else None)
-        await pg.goto('http://localhost:8765/index.html'); await pg.mouse.click(1060,410); await pg.wait_for_timeout(2300)
+        await pg.goto(BASE+'/index.html'); await pg.mouse.click(1060,410); await pg.wait_for_timeout(2300)
         # record drums onto track 1
         await pg.evaluate("App.rack[0].seqOn=true;selMachine(0);T.track=0;T.armed=true;sendRec();play();")
         await pg.wait_for_timeout(2200)

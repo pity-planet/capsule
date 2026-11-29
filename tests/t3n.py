@@ -1,6 +1,7 @@
 import os
 import asyncio, json
 from playwright.async_api import async_playwright
+BASE=os.environ.get('BASE','http://localhost:8765')
 JS = r"""
 async()=>{
  const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -41,7 +42,7 @@ async def main():
         errs=[]
         pg.on('pageerror', lambda e: errs.append('PAGEERR: '+str(e)))
         pg.on('console', lambda m: errs.append(m.text) if m.type=='error' and '404' not in m.text else None)
-        await pg.goto('http://localhost:8765/index.html'); await pg.mouse.click(1060,410); await pg.wait_for_timeout(2500)
+        await pg.goto(BASE+'/index.html'); await pg.mouse.click(1060,410); await pg.wait_for_timeout(2500)
         r = await pg.evaluate(JS)
         print('models', len(r['models']), 'fx', len(r['fx']))
         print('BAD', json.dumps(r['bad'], indent=0))
