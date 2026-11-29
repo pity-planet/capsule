@@ -34,11 +34,9 @@ function bldAmp(models){return x=>{const a=ampSim();const S={};const upd=()=>{co
 const AMPP=[['model','model',0,4,1,'sel',AMPM.map(m=>m[0])],['gain','gain',0,1,.5],['bass','bass',-12,12,0],['mid','mid',-12,12,0],['treb','treble',-12,12,0],['pres','presence',0,1,.3],['cab','cabinet',0,4,0,'sel',['4x12','2x12','1x12','open back','direct']],['level','level',0,1.5,.7]];
 function dist(kind,lp){return x=>{const i=G(),pg=G(1),sh=SH(kind,.5),t=BQ('lowpass',lp||4000,.7),o=G(.5);chain(i,pg,sh,t,o);return{i,o,s:{drive:v=>{sh.curve=curve(kind,v);pg.gain.value=1+v*4;},tone:v=>sp(t.frequency,v),level:v=>sp(o.gain,v)}};};}
 const DISTP=[['drive','drive',0,1,.5],['tone','tone',300,12000,4000,'exp'],['level','level',0,1.5,.5]];
-function modDelay(n,base,depth,rate,fbk){return x=>{const i=G(),o=G(),ds=[],ls=[];const spl=SPL(),mr=MRG();i.connect(spl);for(let k=0;k<n;k++){const d=DL(base/1000);const l=lfoTo(rate*(1+k*0.13),depth/1000,[d.delayTime],'sine');const pn=PAN(n>1?(k/(n-1)*2-1)*0.8:0);i.connect(d);d.connect(pn);pn.connect(o);if(fbk){const f=G(0);d.connect(f);f.connect(d);ds.push(f);}ds.d=ds.d||[];ds.d.push(d);ls.push(l);}
- const S={rate:v=>ls.forEach((l,k)=>sp(l.o.frequency,v*(1+k*0.13))),depth:v=>ls.forEach(l=>sp(l.g.gain,v/1000)),fb:v=>ds.forEach(f=>sp(f.gain,v)),time:v=>ds.d.forEach(d=>sp(d.delayTime,v/1000))};return{i,o,s:S};};}
-/* 합성 IR (enverb, space designer, spmon처럼 원래 컨볼루션인 이펙트용)
- 좌우 독립 잡음을 3대역(250 Hz, 4 kHz 1차 분할)으로 나눠 대역마다 다른 지수 감쇠를 준다: 저역 1.15배, 고역은 tone에 따라 0.2~1배.
- Moorer, "About this reverberation business"(CMJ 1979)의 지수 감쇠 잡음 IR을 대역별 감쇠로 늘린 것 */
+/* 코러스·플랜저 계열은 eng/fx_mod.js 워크릿 (chor, flng). o: 고정 설정 */
+function modDelay(n,base,depth,rate,fbk,o){return x=>{const w=WK(fbk?'flng':'chor',Object.assign(fbk?{time:base,depth,rate}:{voices:n,base,depth,rate},o||{}));
+ const S={rate:v=>w.set('rate',v),depth:v=>w.set('depth',v),fb:v=>w.set('fb',v),time:v=>w.set(fbk?'time':'base',v),tz:v=>w.set('tz',v|0)};return{i:w,o:w,s:S};};}
 function revIR(sec,decay,tone,pre,attack,kind){const sr=X.sampleRate,len=Math.max(1,Math.floor(sr*Math.min(10,sec))),b=X.createBuffer(2,len,sr);tone=tone??.5;const dc=Math.max(.05,decay);
  const k1=1-Math.exp(-2*Math.PI*250/sr),k2=1-Math.exp(-2*Math.PI*4000/sr);const tl=6.9/(dc*1.15),tm=6.9/dc,th_=6.9/(dc*(.2+.8*tone));
  for(let c=0;c<2;c++){const d=b.getChannelData(c);let a1=0,a2=0;for(let i=0;i<len;i++){const t=i/sr;if(t<pre){d[i]=0;continue;}const tt=t-pre;const nz=Math.random()*2-1;a1+=(nz-a1)*k1;a2+=(nz-a2)*k2;const lo=a1,mid=a2-a1,hi=nz-a2;
@@ -75,19 +73,18 @@ fx('vocod','vocoder (mic)','tape fx',[['bands','bands',8,24,16,'int'],['q','reso
  F.forEach(f=>{const c=BQ('bandpass',f,10),c2=BQ('bandpass',f,10),vca=G(0);i.connect(c);c.connect(c2);c2.connect(vca);vca.connect(o);const m=BQ('bandpass',f,10);mod.connect(m);const ab=SH('abs'),lp=BQ('lowpass',20),g=G(6);chain(m,ab,lp,g);g.connect(vca.gain);B.push({c,c2,m,lp});});
  const sib=BQ('highpass',6000),sg=G(.3);mod.connect(sib);sib.connect(sg);sg.connect(o);
  return{i,o,s:{q:v=>B.forEach(b=>{b.c.Q.value=v;b.c2.Q.value=v;b.m.Q.value=v;}),sib:v=>sp(sg.gain,v),rel:v=>B.forEach(b=>b.lp.frequency.value=v),shift:v=>B.forEach((b,k)=>{b.c.frequency.value=b.c2.frequency.value=F[k]*Math.pow(2,v);})}};},{mic:1});
-fx('jchor','juno chorus','modulation',[['mode','mode',0,2,0,'sel',['i','ii','i+ii']],MIX],x=>{const i=G(),o=G(),spl=SPL(),mr=MRG(),dL=DL(.0035),dR=DL(.0035),ol=OS('triangle',.513),gl=G(.0018);ol.connect(gl);gl.connect(dL.delayTime);const gr=G(-.0018);gl.connect(gr);gr.connect(dR.delayTime);
- i.connect(dL);i.connect(dR);dL.connect(mr,0,0);dR.connect(mr,0,1);mr.connect(o);i.connect(o);return{i,o,s:{mode:v=>{v=v|0;ol.frequency.value=[.513,.863,8][v];gl.gain.value=[.0018,.0018,.0003][v];gr.gain.value=-gl.gain.value;}}};});
+fx('jchor','juno chorus','modulation',[['mode','mode',0,2,0,'sel',['i','ii','i+ii']],MIX],x=>{/* Juno-60 BBD 코러스 (원음 포함) */const w=WK('chor',{juno:1,dry:1});return{i:w,o:w,s:{mode:v=>w.set('juno',(v|0)+1)}};});
 /* ---- amps & pedals ---- */
 fx('amp','amp designer','amps & pedals',AMPP,bldAmp(AMPM));
 fx('bamp','bass amp designer','amps & pedals',[['model','model',0,2,0,'sel',['tube','modern','vintage']],['gain','gain',0,1,.4],['bass','bass',-12,12,2],['mid','mid',-12,12,0],['treb','treble',-12,12,-2],['pres','presence',0,1,.1],['cab','cabinet',0,4,1,'sel',['8x10','4x10','1x15','open','direct']],['level','level',0,1.5,.7]],bldAmp([['tube','tube',.4,6],['modern','asym',.6,10],['vintage','tape',.5,4]]));
 const STOMP=[['st-fuzz','fuzz','fuzz',2500],['st-octf','octa fuzz','oct',3000],['st-tube','tube burner','tube',5000],['st-dist','dist pedal','asym',4500],['st-metal','hi-drive','hard',6000],['st-boost','clean boost','tanh',14000]];
 STOMP.forEach(s=>fx(s[0],s[1],'pedalboard',DISTP,dist(s[2],s[3])));
 fx('st-comp','squash stomp','pedalboard',[['sus','sustain',0,1,.6],['level','level',0,2,1]],x=>{const i=G(),c=CMP({threshold:-30,ratio:8,attack:.005,release:.2,knee:10}),o=G();chain(i,c,o);return{i,o,s:{sus:v=>sp(c.threshold,-10-v*40),level:v=>sp(o.gain,v)},gr:c};});
-fx('st-chor','chorus stomp','pedalboard',[['rate','rate',.1,6,.8,'exp'],['depth','depth',.5,8,3],MIX],modDelay(2,8,3,.8));
-fx('st-flng','flanger stomp','pedalboard',[['rate','rate',.05,4,.3,'exp'],['depth','depth',.2,4,2],['fb','feedback',0,.9,.6],MIX],modDelay(1,3,2,.3,1));
-fx('st-phas','phaser stomp','pedalboard',[['rate','rate',.05,8,.6,'exp'],['depth','depth',0,1,.7],MIX],x=>phaser(x,4));
-fx('st-trem','trem stomp','pedalboard',[['rate','rate',.5,15,5,'exp'],['depth','depth',0,1,.7]],x=>trem(x));
-fx('st-vibe','robo vibe','pedalboard',[['rate','rate',.1,8,1.5,'exp'],['depth','depth',0,1,.8],MIX],x=>phaser(x,4,'triangle'));
+fx('st-chor','chorus stomp','pedalboard',[['rate','rate',.1,6,.8,'exp'],['depth','depth',.5,8,3],MIX],modDelay(1,6,3,.8,0,{bbd:1,dry:1,bw:8000}));
+fx('st-flng','flanger stomp','pedalboard',[['rate','rate',.05,4,.3,'exp'],['depth','depth',.2,4,2],['fb','feedback',0,.9,.6],MIX],modDelay(1,.6,2,.3,1,{bbd:1,dry:1}));
+fx('st-phas','phaser stomp','pedalboard',[['rate','rate',.05,8,.6,'exp'],['depth','depth',0,1,.7],MIX],x=>phaser(x,4,1));
+fx('st-trem','trem stomp','pedalboard',[['rate','rate',.5,15,5,'exp'],['depth','depth',0,1,.7]],x=>trem(x,1));
+fx('st-vibe','robo vibe','pedalboard',[['rate','rate',.1,8,1.5,'exp'],['depth','depth',0,1,.8],MIX],x=>phaser(x,4,3));
 fx('st-wah','wah pedal','pedalboard',[['pos','pedal',0,1,.5],['q','q',1,20,8,'exp'],['level','level',0,2,1]],x=>{const i=G(),f=BQ('bandpass',800,8),o=G(1.5);chain(i,f,o);return{i,o,s:{pos:v=>sp(f.frequency,350*Math.pow(7,v)),q:v=>sp(f.Q,v),level:v=>sp(o.gain,v*1.5)}};});
 fx('st-awah','auto wah','pedalboard',[['sens','sense',0,1,.6],['q','q',1,20,6,'exp'],['base','base',150,2000,350,'exp'],MIX],x=>envFilt(x,'bandpass'));
 fx('st-env','envelope filter','pedalboard',[['sens','sense',0,1,.6],['q','q',1,20,4,'exp'],['base','base',100,2000,250,'exp'],MIX],x=>envFilt(x,'lowpass'));
@@ -197,24 +194,22 @@ fx('mm','multimeter','metering',[],meterFx('mm'),{viz:'mm'});
 fx('smm','surround multimeter (stereo)','metering',[],meterFx('mm'),{viz:'mm'});
 fx('tuner','tuner','metering',[['ref','reference',430,450,440,'int']],meterFx('tuner'),{viz:'tuner'});
 /* ---- modulation ---- */
-fx('chor','chorus','modulation',[['rate','rate',.05,8,.6,'exp'],['depth','depth ms',.2,10,3],MIXH],modDelay(2,12,3,.6));
-fx('ens','ensemble','modulation',[['rate','rate',.05,8,.4,'exp'],['depth','depth ms',.2,10,2.5],MIXH],modDelay(6,14,2.5,.4));
-fx('flang','flanger','modulation',[['rate','rate',.02,6,.25,'exp'],['depth','depth ms',.1,5,1.8],['fb','feedback',0,.95,.6],['time','delay ms',.5,10,2.5],MIXH],modDelay(1,2.5,1.8,.25,1));
-fx('mdel','modulation delay','modulation',[['time','delay ms',1,200,25,'exp'],['rate','rate',.05,8,.5,'exp'],['depth','depth ms',0,20,4],['fb','feedback',0,.9,.3],MIXH],modDelay(2,25,4,.5,1));
-fx('spread','spreader','modulation',[['rate','rate',.05,4,.3,'exp'],['depth','depth ms',.1,6,1.2]],modDelay(2,8,1.2,.3));
-fx('scan','scanner vibrato','modulation',[['type','type',0,5,5,'sel',['v1','v2','v3','c1','c2','c3']],['rate','rate',4,9,6.9]],x=>{const i=G(),d=DL(.002,.05),dg=G(0),w=G(1),o=G();i.connect(d);d.connect(w);w.connect(o);i.connect(dg);dg.connect(o);const l=lfoTo(6.9,.0005,[d.delayTime],'triangle');
- return{i,o,s:{type:v=>{v=v|0;l.g.gain.value=[.0003,.0006,.001][v%3];dg.gain.value=v>=3?.7:0;w.gain.value=v>=3?.7:1;},rate:v=>sp(l.o.frequency,v)}};});
-function phaser(x,stages,type){const i=G(),o=G(),fb=G(0),dly=DL(1/X.sampleRate*128,.01);const A=[];let prev=G();i.connect(prev);fb.connect(prev);for(let k=0;k<stages;k++){const a=BQ('allpass',400*Math.pow(1.5,k),.7);prev.connect(a);prev=a;A.push(a);}const wet=G(1);prev.connect(wet);wet.connect(o);prev.connect(dly);dly.connect(fb);
- const l=lfoTo(.6,1600,A.map(a=>a.detune),type||'sine');return{i,o,s:{rate:v=>sp(l.o.frequency,v),depth:v=>sp(l.g.gain,v*2400),fb:v=>sp(fb.gain,v*0.85),center:v=>A.forEach((a,k)=>a.frequency.value=v*Math.pow(1.5,k)),stages:()=>{}}};}
-fx('phase','phaser','modulation',[['stages','stages',0,3,1,'sel',['4','6','8','12']],['rate','rate',.02,10,.5,'exp'],['depth','depth',0,1,.7],['center','center',100,3000,400,'exp'],['fb','feedback',0,1,.4],MIX],x=>phaser(x,[4,6,8,12][x.P.stages|0]),{rebuild:['stages']});
+fx('chor','chorus','modulation',[['rate','rate',.05,8,.6,'exp'],['depth','depth ms',.2,10,3],MIXH],modDelay(2,12,3,.6,0,{bbd:1}));
+fx('ens','ensemble','modulation',[['rate','rate',.05,8,.4,'exp'],['depth','depth ms',.2,10,2.5],MIXH],modDelay(3,14,2.5,.4,0,{bbd:1,ens:1}));
+fx('flang','flanger','modulation',[['rate','rate',.02,6,.25,'exp'],['depth','depth ms',.1,5,1.8],['fb','feedback',0,.95,.6],['time','delay ms',.5,10,2.5],['tz','through zero',0,1,0,'sel',['off','on']],['mix','mix',0,1,.5]],modDelay(1,2.5,1.8,.25,1));
+fx('mdel','modulation delay','modulation',[['time','delay ms',1,200,25,'exp'],['rate','rate',.05,8,.5,'exp'],['depth','depth ms',0,20,4],['fb','feedback',0,.9,.3],MIXH],x=>{const w=WK('chor',{voices:2,base:25,depth:4,rate:.5,bbd:0});return{i:w,o:w,s:{time:v=>w.set('base',v),rate:v=>w.set('rate',v),depth:v=>w.set('depth',v),fb:v=>w.set('fb',v)}};});
+fx('spread','spreader','modulation',[['rate','rate',.05,4,.3,'exp'],['depth','depth ms',.1,6,1.2]],modDelay(2,8,1.2,.3,0,{bbd:0,spread:1}));
+fx('scan','scanner vibrato','modulation',[['type','type',0,5,5,'sel',['v1','v2','v3','c1','c2','c3']],['rate','rate',4,9,6.9]],x=>{/* Hammond 스캐너 (eng/fx_mod.js vib) */const w=WK('vib');return{i:w,o:w,s:{type:v=>w.set('type',v|0),rate:v=>w.set('rate',v)}};});
+/* 페이저 (eng/fx_mod.js phas). type 0 일반, 1 Phase 90, 2 Small Stone, 3 Uni-Vibe */
+function phaser(x,stages,type){const w=WK('phas',{stages,type:type|0});return{i:w,o:w,s:{rate:v=>w.set('rate',v),depth:v=>w.set('depth',v),fb:v=>w.set('fb',v),center:v=>w.set('center',v),stages:v=>w.set('stages',[4,6,8,12][v|0]||4)}};}
+fx('phase','phaser','modulation',[['stages','stages',0,3,1,'sel',['4','6','8','12']],['rate','rate',.02,10,.5,'exp'],['depth','depth',0,1,.7],['center','center',100,3000,400,'exp'],['fb','feedback',0,1,.4],MIX],x=>phaser(x,[4,6,8,12][x.P.stages|0]));
 fx('mphase','microphaser','modulation',[['rate','rate',.05,8,.8,'exp'],['depth','depth',0,1,.6],MIX],x=>phaser(x,4));
 fx('ring','ringshifter','modulation',[['mode','mode',0,1,0,'sel',['ring mod','freq shift']],['f','frequency',-2000,2000,180],['lr','lfo rate',.05,10,.5,'exp'],['ld','lfo depth',0,500,0],MIXH],x=>{const i=G(),o=G(),rg=G(0),osc=OS('sine',180);osc.connect(rg.gain);i.connect(rg);const rw=G(1);rg.connect(rw);rw.connect(o);const fs=WK('fshift',{f:180,mix:1}),fw=G(0);i.connect(fs);fs.connect(fw);fw.connect(o);const l=lfoTo(.5,0,[osc.frequency]);
  const up=()=>{const P=x.P;osc.frequency.value=Math.abs(P.f);fs.set('f',P.f);rw.gain.value=P.mode>0?0:1;fw.gain.value=P.mode>0?1:0;};return{i,o,s:{mode:up,f:up,lr:v=>sp(l.o.frequency,v),ld:v=>sp(l.g.gain,v)}};});
-function rotor(x){const i=G(),o=G(),lp=BQ('lowpass',800),hp=BQ('highpass',800),pre=SH('tube',.2);i.connect(pre);pre.connect(lp);pre.connect(hp);const mk=(src,rate,dd,am)=>{const d=DL(.004,.05);src.connect(d);const a=G(1);d.connect(a);const p=PAN(0);a.connect(p);p.connect(o);const L=OS('sine',rate),g1=G(dd),g2=G(am),g3=G(.7);L.connect(g1);g1.connect(d.delayTime);L.connect(g2);g2.connect(a.gain);L.connect(g3);g3.connect(p.pan);return L;};
- const H=mk(hp,.8,.0006,.35),D=mk(lp,.7,.0003,.15);const S={speed:v=>{v=v|0;const t=X.currentTime;H.frequency.setTargetAtTime([.8,6.7,.01][v]??.8,t,.6);D.frequency.setTargetAtTime([.7,5.9,.01][v]??.7,t,2.5);},drive:v=>{pre.curve=curve('tube',v);},bal:v=>{}};return{i,o,s:S};}
+/* Leslie 122 (eng/fx_mod.js rot): 혼·드럼 따로 도는 도플러 + 지향성 + 가속 */
+function rotor(x){const w=WK('rot');return{i:w,o:w,s:{speed:v=>w.set('speed',v|0),drive:v=>w.set('drive',v),bal:()=>{}}};}
 fx('rotor','rotor cabinet','modulation',[['speed','speed',0,2,0,'sel',['chorale','tremolo','brake']],['drive','drive',0,1,.2],MIX],x=>rotor(x));
-function trem(x){const i=G(),s=SPL(),m=MRG(),a=G(1),b=G(1),o=G();i.connect(s);s.connect(a,0);s.connect(b,1);a.connect(m,0,0);b.connect(m,0,1);m.connect(o);const L=OS('sine',5),ga=G(.35),gb=G(.35),ib=G(1);L.connect(ga);ga.connect(a.gain);L.connect(ib);ib.connect(gb);gb.connect(b.gain);
- const up=()=>{const P=x.P;const d=(P.depth??.7)*0.5;a.gain.value=1-d;b.gain.value=1-d;ga.gain.value=d;gb.gain.value=d;ib.gain.value=(P.phase|0)===1?-1:1;L.type=['sine','square','triangle'][P.shape|0]||'sine';L.frequency.value=P.sync>0?1/syncT(P.sync|0,1):(P.rate??5);};return{i,o,s:{rate:up,depth:up,shape:up,phase:up,sync:up},bpm:up};}
+function trem(x,opto){const w=WK('trem',{opto:opto|0});const up=()=>{const P=x.P;w.set('depth',P.depth??.7);w.set('shape',P.shape|0);w.set('stereo',(P.phase|0)===1?1:0);w.set('rate',P.sync>0?1/syncT(P.sync|0,1):(P.rate??5));};return{i:w,o:w,s:{rate:up,depth:up,shape:up,phase:up,sync:up},bpm:up};}
 fx('trem','tremolo','modulation',[['rate','rate',.1,20,4.5,'exp'],['depth','depth',0,1,.5],['shape','shape',0,2,0,'sel',['sine','square','tri']],['phase','stereo',0,1,1,'sel',['mono','autopan']],['sync','sync',0,6,0,'sel',SYNC]],x=>trem(x));
 /* ---- multi ---- */
 fx('bbreak','beat breaker','multi fx',[['pat','pattern',0,6,1,'sel',['off','stutter','reverse','shuffle','half speed','gate','scatter']],['sl','slices',8,16,16,'sel',null],MIX],x=>{const w=WK('bbreak',{bpm:App.bpm});return{i:w,o:w,s:{pat:v=>w.set('pat',v|0),sl:v=>w.set('sl',v>0?16:8)},bpm:()=>w.set('bpm',App.bpm),sync:()=>w.port.postMessage({t:'sync'})};});

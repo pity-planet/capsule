@@ -47,13 +47,17 @@ function rt60(d,sec){const x=imp(sec,1);const r=proc(d,x);const y=new Float64Arr
 /* 처음 임계값을 넘는 지점 */
 function first(a,th){for(let i=0;i<a.length;i++)if(Math.abs(a[i])>th)return i;return -1;}
 /* 영교차 기반 순간 주기 열의 자기상관으로 변조 속도 추정 */
+/* 자기상관에서 주기 고르기: 최대값의 85% 이상인 첫 국소 최대 (배수 주기를 잘못 고르지 않게) */
+function pickLag(ser,L0,L1){const n=ser.length;let m=0;for(const v of ser)m+=v;m/=n;const x=ser.map(v=>v-m);const C=[];let best=0;
+ for(let l=0;l<=L1+1;l++){let c=0;for(let j=0;j+l<n;j++)c+=x[j]*x[j+l];C[l]=c/(n-l);if(l>=L0&&l<=L1&&C[l]>best)best=C[l];}
+ for(let l=Math.max(1,L0);l<=L1;l++)if(C[l]>=best*.85&&C[l]>=C[l-1]&&C[l]>=C[l+1]){/* 포물선 보간 */const a=C[l-1],b=C[l],c=C[l+1],d=(a-c)/(2*(a-2*b+c)||1);return l+(isFinite(d)?d:0);}return 0;}
+/* 영교차 기반 순간 주기 열의 자기상관으로 변조 속도 추정 */
 function modRate(y,lo,hi){const z=[];for(let i=1;i<y.length;i++)if(y[i-1]<=0&&y[i]>0){const f=y[i-1]/(y[i-1]-y[i]);z.push(i-1+f);}
- const fr=Math.round(SR/200);const n=Math.floor(y.length/fr);const ser=new Float64Array(n);let k=0;for(let j=0;j<n;j++){const t=(j+.5)*fr;while(k<z.length-2&&z[k+1]<t)k++;ser[j]=z[k+1]-z[k];}
- let m=0;for(const v of ser)m+=v;m/=n;for(let j=0;j<n;j++)ser[j]-=m;let best=0,bl=0;const L0=Math.floor(200/hi),L1=Math.min(n/2,Math.ceil(200/lo));let c0=0;for(let j=0;j<n;j++)c0+=ser[j]*ser[j];
- for(let l=L0;l<=L1;l++){let c=0;for(let j=0;j+l<n;j++)c+=ser[j]*ser[j+l];c/=(n-l);if(c>best){best=c;bl=l;}}return bl?200/bl:0;}
+ const fr=Math.round(SR/400);const n=Math.floor(y.length/fr);const ser=new Float64Array(n);let k=0;for(let j=0;j<n;j++){const t=(j+.5)*fr;while(k<z.length-2&&z[k+1]<t)k++;ser[j]=z[k+1]-z[k];}
+ const l=pickLag(ser,Math.floor(400/hi),Math.min(n/2|0,Math.ceil(400/lo)));return l?400/l:0;}
 /* 레벨 엔벨로프 주기(AM)로 속도 추정 */
-function amRate(y,lo,hi){const fr=Math.round(SR/200),n=Math.floor(y.length/fr),e=new Float64Array(n);for(let j=0;j<n;j++)e[j]=rms(y,j*fr,(j+1)*fr);let m=0;for(const v of e)m+=v;m/=n;for(let j=0;j<n;j++)e[j]-=m;
- let best=0,bl=0;for(let l=Math.floor(200/hi);l<=Math.min(n/2,Math.ceil(200/lo));l++){let c=0;for(let j=0;j+l<n;j++)c+=e[j]*e[j+l];c/=(n-l);if(c>best){best=c;bl=l;}}return bl?200/bl:0;}
+function amRate(y,lo,hi){const fr=Math.round(SR/400),n=Math.floor(y.length/fr),e=new Float64Array(n);for(let j=0;j<n;j++)e[j]=rms(y,j*fr,(j+1)*fr);
+ const l=pickLag(e,Math.floor(400/hi),Math.min(n/2|0,Math.ceil(400/lo)));return l?400/l:0;}
 const want=m=>!only.length||only.includes(m);
 /* ===== 검사 목록 ===== */
 const T={};
@@ -94,6 +98,29 @@ T.dly=()=>{console.log('[딜레이]');
  /* BBD 대역: 지연이 길면 클록이 낮아져 어두워진다 */{const bw=t=>{const r=proc(mk('bbd',{t,fb:0,mod:0,tone:12000,bw:12000}),noise(.2,1.5));const h=new FZ.FzBQ().set('hp',4000,.7);let e=0,a=0;for(let i=SR;i<r.L.length;i++){const v=h.run(r.L[i]);e+=v*v;a+=r.L[i]*r.L[i];}return 10*Math.log10(e/a);};const b1=bw(.05),b2=bw(.8);note('bbd 4 kHz 위 비율 50 ms '+b1.toFixed(1)+' dB, 800 ms '+b2.toFixed(1)+' dB');ok(b2<b1-10,'bbd 클록 대역');}
  common('taps','taps',{n:4,b:.25,pat:0,fb:.3,spread:.8,cut:6000},{n:[1,8],b:[.02,1.5],pat:[0,5],fb:[0,.9],spread:[0,1],cut:[300,16000]},{tail:1});
  {const e=echoAt('taps',{n:1,b:.25,fb:0,cut:20000},.5);note('taps 250 ms -> '+(e.t*1000).toFixed(2)+' ms');ok(Math.abs(e.t-.25)*SR<3,'taps 시간');}};
+/* 모듈레이션: 변조 속도(영교차 주파수 흔들림 또는 레벨 흔들림의 주기) */
+T.mod=()=>{console.log('[모듈레이션]');
+ const ext={rate:[.05,10],depth:[.2,10],fb:[-.9,.9],voices:[1,6],base:[1,40],bbd:[0,1],ens:[0,1]};
+ common('chorus','chor',{voices:2,base:12,depth:3,rate:.6,bbd:1},ext);common('ensemble','chor',{voices:3,base:14,depth:2.5,rate:.4,bbd:1,ens:1},ext);common('juno','chor',{juno:1,dry:1},{juno:[1,3]});
+ for(const[nm,p,want]of[['chorus 0.6 Hz',{voices:1,base:12,depth:3,rate:.6,bbd:1},.6],['chorus 3 Hz clean',{voices:1,base:8,depth:2,rate:3,bbd:0},3],['juno I',{juno:1},.513],['juno II',{juno:2},.863]]){
+  const r=proc(mk('chor',p),sine(800,.3,6));const rr=modRate(r.L.subarray(SR),want/3,want*3);note(nm+' 변조 '+rr.toFixed(3)+' Hz (목표 '+want+')');ok(Math.abs(rr/want-1)<.08,nm+' 속도 '+rr);}
+ {const r=proc(mk('chor',{juno:3}),sine(800,.3,3));const rr=modRate(r.L.subarray(SR),4,20);note('juno I+II 변조 '+rr.toFixed(2)+' Hz (목표 9.75)');ok(Math.abs(rr/9.75-1)<.1,'juno I+II');}
+ common('flanger','flng',{rate:.25,depth:1.8,fb:.6,time:2.5},{rate:[.02,6],depth:[.1,5],fb:[-.95,.95],time:[.5,10],tz:[0,1],bbd:[0,1],dry:[0,1]});
+ /* 플랜저 노치: 흰 잡음을 고정 지연(rate 0)으로 통과시켜 1/(2d) 위치가 파이는지 */
+ {const d=1;const r=proc(mk('flng',{rate:0,depth:0,fb:0,time:d,dry:1}),noise(.3,2));const q=(f)=>{const b=new FZ.FzBQ().set('bp',f,8);let e=0;for(let i=SR/2;i<r.L.length;i++){const v=b.run(r.L[i]);e+=v*v;}return e;};const notch=q(500/d),pk=q(1000/d);note('flanger 1 ms 노치 500 Hz / 봉우리 1 kHz 차 '+(10*Math.log10(pk/notch)).toFixed(1)+' dB');ok(pk/notch>10,'flanger 노치');}
+ {const r=proc(mk('flng',{rate:.5,depth:2,fb:0,tz:1}),sine(800,.3,5));const rr=amRate(r.L.subarray(SR),.2,2);note('flanger tz 쓸기(레벨) '+rr.toFixed(2)+' Hz (설정 0.5, 영점 통과 시 한 주기에 두 번 상쇄 가능)');ok(rr>.4&&rr<1.1,'tz 속도');
+  /* 통과 영점: 지연 차가 0일 때 원음과 같으므로 레벨이 원음과 같은 순간이 있어야 한다 */let mx=0;for(let i=SR;i<r.L.length;i++)mx=Math.max(mx,Math.abs(r.L[i]));note('tz 최대 레벨 '+mx.toFixed(3)+' (원음 0.3)');ok(mx>.28,'tz 영점');}
+ const pex={rate:[.02,10],depth:[0,1],fb:[0,1],center:[100,3000],stages:[2,12],type:[0,3]};
+ for(const ty of[0,1,2,3])common('phaser t'+ty,'phas',{stages:4,rate:.5,depth:.7,center:400,fb:.4,type:ty},pex);
+ for(const[ty,rt]of[[0,.5],[1,1.2],[3,2]]){const r=proc(mk('phas',{type:ty,rate:rt,depth:.8,stages:4}),sine(500,.3,8));const rr=amRate(r.L.subarray(SR),rt/1.8,rt*1.8);note('phaser type '+ty+' 쓸기 '+rr.toFixed(2)+' Hz (목표 '+rt+')');ok(Math.abs(rr/rt-1)<.12,'phaser 속도 '+ty);}
+ {const r=proc(mk('phas',{type:0,rate:.5,depth:0,center:1000,stages:4}),noise(.3,2));const q=(f)=>{const b=new FZ.FzBQ().set('bp',f,6);let e=0;for(let i=SR/2;i<r.L.length;i++){const v=b.run(r.L[i]);e+=v*v;}return e;};note('phaser 4단 고정 1 kHz: 노치 414 Hz가 봉우리 1 kHz보다 '+(10*Math.log10(q(1000)/q(414))).toFixed(1)+' dB 낮음 (이론상 각 단 45도)');ok(q(414)<q(1000)*.1,'phaser 노치');}
+ common('scanner','vib',{type:5,rate:6.9},{type:[0,5],rate:[4,9]});
+ {const r=proc(mk('vib',{type:2,rate:6.9}),sine(1000,.3,3));const rr=modRate(r.L.subarray(SR/2),3,15);note('scanner V3 '+rr.toFixed(2)+' Hz (목표 6.9)');ok(Math.abs(rr/6.9-1)<.08,'scanner 속도');}
+ common('rotary','rot',{speed:1,drive:.2},{speed:[0,2],drive:[0,1]});
+ {const r=proc(mk('rot',{speed:1,drive:0}),sine(3000,.3,6));const rr=amRate(r.L.subarray(3*SR),3,12);note('rotary 혼 fast 레벨 흔들림 '+rr.toFixed(2)+' Hz (목표 6.7)');ok(Math.abs(rr/6.7-1)<.1,'rotary 혼 속도');
+  const d=mk('rot',{speed:0,drive:0});const x=sine(200,.3,8);const y=proc(d,x,null,(o,dd)=>{if(o===SR*2)dd.p.speed=1;}).L;const r1=amRate(y.subarray(2*SR,3*SR),2,10),r2=amRate(y.subarray(6*SR),2,10);note('rotary 드럼 가속: 전환 1초 뒤 '+r1.toFixed(2)+' Hz, 4초 뒤 '+r2.toFixed(2)+' Hz (목표 5.7)');ok(r2>5&&r1<r2,'rotary 드럼 가속');}
+ common('trem','trem',{rate:5,depth:.5},{rate:[.1,20],depth:[0,1],shape:[0,2],stereo:[0,1],opto:[0,1]},{gmin:-12});
+ {const r=proc(mk('trem',{rate:4.5,depth:1,shape:0}),sine(500,.3,4));const rr=amRate(r.L,1,15);note('trem '+rr.toFixed(2)+' Hz (목표 4.5)');ok(Math.abs(rr/4.5-1)<.05,'trem 속도');}};
 for(const k in T)if(want(k)){try{T[k]();}catch(e){FAIL.push(k+' 예외 '+e.stack);}}
 console.log('\nFAIL',JSON.stringify(FAIL,null,1));process.exitCode=FAIL.length?1:0;
 module.exports={T,mk,proc,common,ok,note,sine,noise,imp,music,rms,peak,db,rt60,first,modRate,amRate};
