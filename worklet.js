@@ -1292,7 +1292,7 @@ RGN.suncheon={room:[.45,1.3,.5,.2],g:1.0,poly:6,
  L(v,p){}};
 /* ===== 나주: 에올리언 하프(바람이 줄을 스쳐 생기는 소용돌이가 배음을 고른다). 빛가람 송전선, 배 과수원 =====
    q1 풍속(고르는 배음), q2 줄 울림, q3 소용돌이 고르기(Q), q4 돌풍, q5 차오름, q6 울림통, q7 줄 수, q8 바닥 울림(기본음) */
-RGN.naju={room:[.85,3,.3,.34],g:1.5,poly:8,
+RGN.naju={room:[.85,3,.3,.34],g:1.3,poly:8,
  I(v,p){const f=rgF(v,p);v.f=f;v.s=new RgStr(f,2.5+p.q2*4,.08,0,0);if(p.q7>.03)v.s2=new RgStr(f*1.0018,2+p.q2*4,.05,0,0);v.bp=new SVF();v.bp2=new SVF();rgEnvI(v,.12+p.q5*1.6);v.gs=Math.random()*10;v.F=rgForm([[420,1.5,.5],[980,2,.3]]);v.lf=new SVF();rgPan(v,p,f);},
  T(v,p,S){const e=rgEnv(v,p,1);v.gs+=ISR*(.15+p.q4*1.2);const gust=.6+.4*Math.sin(v.gs*1.7)*Math.sin(v.gs*.63+1);
   /* 소용돌이 주파수 = 스트로할 수 × 풍속 / 굵기. 바람 노브가 고르는 배음(1–9) 근처를 잡음으로 민다 */
@@ -1388,7 +1388,7 @@ RGN.gangjin={room:[.7,2.4,.45,.28],g:1,poly:10,
  L(v,p){v.mb.damp(Math.max(.1,p.r));}};
 /* ===== 해남: 거문고(술대로 내리치는 줄, 대모 치는 소리, 괘 버즈, 농현·퇴성). 윤선도가 거문고를 노래한 증반금, 땅끝 =====
    q1 술대 세기, q2 울림, q3 치는 자리, q4 대모 소리, q5 농현, q6 괘 버즈, q7 퇴성(흘려 내림), q8 청현(높은 개방현) */
-RGN.haenam={room:[.6,1.7,.55,.24],g:0.88,poly:6,tr:-12,
+RGN.haenam={room:[.6,1.7,.55,.24],g:.8,poly:6,tr:-12,
  I(v,p){const f=rgF(v,p,-12);v.f=f;v.s=new RgStr(f,2+p.q2*5,.25-p.q1*.15,2,-.2);v.F=rgForm([[180,1.4,.8],[390,2,.5],[820,3,.3]]);
   rgHit(v,.0006+(1-p.q1)*.002,f,.15);v.bz=p.q6;v.daes=p.q4;v.bd=Math.max(1,Math.round(v.s.N*(.08+p.q3*.15)));v.eb=new Float32Array(v.bd+1);v.ew=0;v.nl=new SVF();
   if(p.q8>.03){v.s2=new RgStr(f*4,1.5+p.q2*2,.3,0,0);}rgPan(v,p,f);},
@@ -1457,11 +1457,12 @@ RGN.wando={room:[.8,2.5,.45,.3],g:0.55,poly:6,tr:-12,
  L(v,p){}};
 /* ===== 진도: 아쟁(개나리 활대로 긁는 저음 찰현) + 징. 씻김굿, 신비의 바닷길 =====
    q1 활 압력, q2 밝기, q3 활 자리, q4 농현, q5 차오름, q6 징, q7 송진 거칠기, q8 징 맥놀이·울림 */
-RGN.jindo={room:[.7,2.2,.5,.28],g:1,poly:4,tr:-12,
- I(v,p){const f=rgF(v,p,-12);v.f=f;/* 낮은 줄은 활 마찰 때문에 음이 처진다(Helmholtz 운동의 압력 처짐). 실측한 처짐만큼 미리 올려 조율 */v.bw=new RgBow(f*Math.pow(2,Math.min(8,1.5*Math.pow(130/f,2))/1200),.1+p.q3*.08,1.8,.55-p.q2*.3);v.F=rgForm([[200,1.6,.9],[480,2.2,.7],[1100,3,.3]]);rgEnvI(v,.05+p.q5*.6);
+RGN.jindo={room:[.7,2.2,.5,.28],g:.75,poly:4,tr:-12,
+ I(v,p){const f=rgF(v,p,-12);v.f=f;/* 낮은 줄은 활 마찰 때문에 음이 처진다(Helmholtz 운동의 압력 처짐). 실측한 처짐만큼 미리 올려 조율 */v.bw=new RgBow(f*Math.pow(2,Math.min(8,1.5*Math.pow(130/f,2))/1200),.1+p.q3*.08,1.8,.55-p.q2*.3);v.F=rgForm([[190,3,1.1],[470,4,.9],[1150,5,.5]]);rgEnvI(v,.05+p.q5*.6);
   v.jg=p.q6;if(p.q6>.02){v.mb=new RgMB(10);rgModes(v.mb,f*.5,[[1,1,1,1.8+p.q8*3],[1.73,.35,.6,2.4],[2.33,.3,.5,0],[3.91,.12,.3,0],[4.11,.1,.3,0]],3+p.q8*4,0);rgHit(v,.006,f*.5,.01);}rgPan(v,p,f);},
  T(v,p,S){const e=rgEnv(v,p,1);const tt=v.t*ISR;const bv=(.08+p.q1*.2)*e*(1+p.q4*.18*Math.sin(tt*RG2PI*4.6)*Math.min(1,tt/.5))*(v.rel?0:1);
-  let s=v.bw.tick(bv,2.2+p.q1*2.5);s+=rgN()*p.q7*.03*e;let y=s*.35+rgFormRun(v.F,s)*.9;
+  /* 개나리 활대(송진 바른 나무 막대): 털 활보다 마찰이 고르지 않아 활 속도가 거칠게 흔들리고, 줄 속도를 따라 긁는 소리가 난다 */
+  v.jt=(v.jt||0)+(rgN()-(v.jt||0))*.02;let s=v.bw.tick(bv*(1+v.jt*p.q7*1.2),2.2+p.q1*2.5);v.sc=v.sc||new SVF();v.sc.run(rgN(),gtan(2600),1.2);s+=v.sc.bp*Math.min(1,Math.abs(s)*6)*p.q7*.12*e;let y=s*.35+rgFormRun(v.F,s)*.9;
   if(v.mb)y+=v.mb.tick(rgHx(v))*v.jg*.35;v.t++;if(v.rel)rgDone(v,y,.05);return y;},
  L(v,p){}};
 /* ===== 신안: 첼레스타(펠트 해머로 치는 강철판 + 나무 공명통). 1004개의 섬, 천사대교, 증도 염전 =====

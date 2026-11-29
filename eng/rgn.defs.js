@@ -57,7 +57,7 @@
   [['gentle haegeum',{q1:.35,q4:.25}],['wailing',{q1:.75,q4:.7,q7:.3}],['resonant',{q8:.7,q6:.7}]]],
  ['wando','Wando',['fort',[['q1','sails',.5],['q2','sunlight',.4],['q3','shells',.5],['q4','swell',.2]]],['fleet',[['q5','fort flags',.3],['q6','storm clouds',.1],['q7','spray',.2],['q8','fleet',0]]],['afterglow',.4,'open sea',.55,'spread','beacon fire'],{},
   [['call of the fleet',{q8:.7,q1:.7}],['soft shell',{q1:.3,q2:.25}],['storm horn',{q6:.7,q7:.5,q1:.8}]]],
- ['jindo','Jindo',['sea road',[['q1','sea walls',.5],['q2','sky',.4],['q3','path',.4],['q4','waves',.35]]],['moon gong',[['q5','tide',.3],['q6','moon',.25],['q7','spray',.25],['q8','moon ripples',.3]]],['afterglow',.5,'strait air',.5,'spread','torches'],{},
+ ['jindo','Jindo',['sea road',[['q1','sea walls',.5],['q2','sky',.4],['q3','path',.4],['q4','waves',.35]]],['moon gong',[['q5','tide',.08],['q6','moon',.45],['q7','spray',.4],['q8','moon ripples',.3]]],['afterglow',.5,'strait air',.5,'spread','torches'],{},
   [['ajaeng only',{q6:0}],['sitgimgut',{q6:.7,q8:.6,q7:.4}],['soft ajaeng',{q1:.3,q2:.2,q7:.1}]]],
  ['sinan','Sinan',['islands',[['q1','islands',.45],['q2','sunset',.45],['q3','salt pans',.5],['q4','ferry',.15]]],['1004 bridge',[['q5','bridge cables',.4],['q6','twin towers',.2],['q7','salt crystals',.25],['q8','angels',.15]]],['afterglow',.6,'sea air',.5,'spread','sky'],{},
   [['soft celesta',{q1:.25,q7:0}],['crystal salt',{q7:.8,q5:.6}],['angel choir',{q8:.7,q6:.5}]]]];

@@ -1472,7 +1472,7 @@ RGN.suncheon={room:[.45,1.3,.5,.2],g:1.0,poly:6,
  L(v,p){}};
 /* ===== 나주: 에올리언 하프(바람이 줄을 스쳐 생기는 소용돌이가 배음을 고른다). 빛가람 송전선, 배 과수원 =====
    q1 풍속(고르는 배음), q2 줄 울림, q3 소용돌이 고르기(Q), q4 돌풍, q5 차오름, q6 울림통, q7 줄 수, q8 바닥 울림(기본음) */
-RGN.naju={room:[.85,3,.3,.34],g:1.5,poly:8,
+RGN.naju={room:[.85,3,.3,.34],g:1.3,poly:8,
  I(v,p){const f=rgF(v,p);v.f=f;v.s=new RgStr(f,2.5+p.q2*4,.08,0,0);if(p.q7>.03)v.s2=new RgStr(f*1.0018,2+p.q2*4,.05,0,0);v.bp=new SVF();v.bp2=new SVF();rgEnvI(v,.12+p.q5*1.6);v.gs=Math.random()*10;v.F=rgForm([[420,1.5,.5],[980,2,.3]]);v.lf=new SVF();rgPan(v,p,f);},
  T(v,p,S){const e=rgEnv(v,p,1);v.gs+=ISR*(.15+p.q4*1.2);const gust=.6+.4*Math.sin(v.gs*1.7)*Math.sin(v.gs*.63+1);
   /* 소용돌이 주파수 = 스트로할 수 × 풍속 / 굵기. 바람 노브가 고르는 배음(1–9) 근처를 잡음으로 민다 */
@@ -1568,7 +1568,7 @@ RGN.gangjin={room:[.7,2.4,.45,.28],g:1,poly:10,
  L(v,p){v.mb.damp(Math.max(.1,p.r));}};
 /* ===== 해남: 거문고(술대로 내리치는 줄, 대모 치는 소리, 괘 버즈, 농현·퇴성). 윤선도가 거문고를 노래한 증반금, 땅끝 =====
    q1 술대 세기, q2 울림, q3 치는 자리, q4 대모 소리, q5 농현, q6 괘 버즈, q7 퇴성(흘려 내림), q8 청현(높은 개방현) */
-RGN.haenam={room:[.6,1.7,.55,.24],g:0.88,poly:6,tr:-12,
+RGN.haenam={room:[.6,1.7,.55,.24],g:.8,poly:6,tr:-12,
  I(v,p){const f=rgF(v,p,-12);v.f=f;v.s=new RgStr(f,2+p.q2*5,.25-p.q1*.15,2,-.2);v.F=rgForm([[180,1.4,.8],[390,2,.5],[820,3,.3]]);
   rgHit(v,.0006+(1-p.q1)*.002,f,.15);v.bz=p.q6;v.daes=p.q4;v.bd=Math.max(1,Math.round(v.s.N*(.08+p.q3*.15)));v.eb=new Float32Array(v.bd+1);v.ew=0;v.nl=new SVF();
   if(p.q8>.03){v.s2=new RgStr(f*4,1.5+p.q2*2,.3,0,0);}rgPan(v,p,f);},
@@ -1637,11 +1637,12 @@ RGN.wando={room:[.8,2.5,.45,.3],g:0.55,poly:6,tr:-12,
  L(v,p){}};
 /* ===== 진도: 아쟁(개나리 활대로 긁는 저음 찰현) + 징. 씻김굿, 신비의 바닷길 =====
    q1 활 압력, q2 밝기, q3 활 자리, q4 농현, q5 차오름, q6 징, q7 송진 거칠기, q8 징 맥놀이·울림 */
-RGN.jindo={room:[.7,2.2,.5,.28],g:1,poly:4,tr:-12,
- I(v,p){const f=rgF(v,p,-12);v.f=f;/* 낮은 줄은 활 마찰 때문에 음이 처진다(Helmholtz 운동의 압력 처짐). 실측한 처짐만큼 미리 올려 조율 */v.bw=new RgBow(f*Math.pow(2,Math.min(8,1.5*Math.pow(130/f,2))/1200),.1+p.q3*.08,1.8,.55-p.q2*.3);v.F=rgForm([[200,1.6,.9],[480,2.2,.7],[1100,3,.3]]);rgEnvI(v,.05+p.q5*.6);
+RGN.jindo={room:[.7,2.2,.5,.28],g:.75,poly:4,tr:-12,
+ I(v,p){const f=rgF(v,p,-12);v.f=f;/* 낮은 줄은 활 마찰 때문에 음이 처진다(Helmholtz 운동의 압력 처짐). 실측한 처짐만큼 미리 올려 조율 */v.bw=new RgBow(f*Math.pow(2,Math.min(8,1.5*Math.pow(130/f,2))/1200),.1+p.q3*.08,1.8,.55-p.q2*.3);v.F=rgForm([[190,3,1.1],[470,4,.9],[1150,5,.5]]);rgEnvI(v,.05+p.q5*.6);
   v.jg=p.q6;if(p.q6>.02){v.mb=new RgMB(10);rgModes(v.mb,f*.5,[[1,1,1,1.8+p.q8*3],[1.73,.35,.6,2.4],[2.33,.3,.5,0],[3.91,.12,.3,0],[4.11,.1,.3,0]],3+p.q8*4,0);rgHit(v,.006,f*.5,.01);}rgPan(v,p,f);},
  T(v,p,S){const e=rgEnv(v,p,1);const tt=v.t*ISR;const bv=(.08+p.q1*.2)*e*(1+p.q4*.18*Math.sin(tt*RG2PI*4.6)*Math.min(1,tt/.5))*(v.rel?0:1);
-  let s=v.bw.tick(bv,2.2+p.q1*2.5);s+=rgN()*p.q7*.03*e;let y=s*.35+rgFormRun(v.F,s)*.9;
+  /* 개나리 활대(송진 바른 나무 막대): 털 활보다 마찰이 고르지 않아 활 속도가 거칠게 흔들리고, 줄 속도를 따라 긁는 소리가 난다 */
+  v.jt=(v.jt||0)+(rgN()-(v.jt||0))*.02;let s=v.bw.tick(bv*(1+v.jt*p.q7*1.2),2.2+p.q1*2.5);v.sc=v.sc||new SVF();v.sc.run(rgN(),gtan(2600),1.2);s+=v.sc.bp*Math.min(1,Math.abs(s)*6)*p.q7*.12*e;let y=s*.35+rgFormRun(v.F,s)*.9;
   if(v.mb)y+=v.mb.tick(rgHx(v))*v.jg*.35;v.t++;if(v.rel)rgDone(v,y,.05);return y;},
  L(v,p){}};
 /* ===== 신안: 첼레스타(펠트 해머로 치는 강철판 + 나무 공명통). 1004개의 섬, 천사대교, 증도 염전 =====
@@ -2973,7 +2974,7 @@ RGN.suncheon={room:[.45,1.3,.5,.2],g:1.0,poly:6,
  L(v,p){}};
 /* ===== 나주: 에올리언 하프(바람이 줄을 스쳐 생기는 소용돌이가 배음을 고른다). 빛가람 송전선, 배 과수원 =====
    q1 풍속(고르는 배음), q2 줄 울림, q3 소용돌이 고르기(Q), q4 돌풍, q5 차오름, q6 울림통, q7 줄 수, q8 바닥 울림(기본음) */
-RGN.naju={room:[.85,3,.3,.34],g:1.5,poly:8,
+RGN.naju={room:[.85,3,.3,.34],g:1.3,poly:8,
  I(v,p){const f=rgF(v,p);v.f=f;v.s=new RgStr(f,2.5+p.q2*4,.08,0,0);if(p.q7>.03)v.s2=new RgStr(f*1.0018,2+p.q2*4,.05,0,0);v.bp=new SVF();v.bp2=new SVF();rgEnvI(v,.12+p.q5*1.6);v.gs=Math.random()*10;v.F=rgForm([[420,1.5,.5],[980,2,.3]]);v.lf=new SVF();rgPan(v,p,f);},
  T(v,p,S){const e=rgEnv(v,p,1);v.gs+=ISR*(.15+p.q4*1.2);const gust=.6+.4*Math.sin(v.gs*1.7)*Math.sin(v.gs*.63+1);
   /* 소용돌이 주파수 = 스트로할 수 × 풍속 / 굵기. 바람 노브가 고르는 배음(1–9) 근처를 잡음으로 민다 */
@@ -3069,7 +3070,7 @@ RGN.gangjin={room:[.7,2.4,.45,.28],g:1,poly:10,
  L(v,p){v.mb.damp(Math.max(.1,p.r));}};
 /* ===== 해남: 거문고(술대로 내리치는 줄, 대모 치는 소리, 괘 버즈, 농현·퇴성). 윤선도가 거문고를 노래한 증반금, 땅끝 =====
    q1 술대 세기, q2 울림, q3 치는 자리, q4 대모 소리, q5 농현, q6 괘 버즈, q7 퇴성(흘려 내림), q8 청현(높은 개방현) */
-RGN.haenam={room:[.6,1.7,.55,.24],g:0.88,poly:6,tr:-12,
+RGN.haenam={room:[.6,1.7,.55,.24],g:.8,poly:6,tr:-12,
  I(v,p){const f=rgF(v,p,-12);v.f=f;v.s=new RgStr(f,2+p.q2*5,.25-p.q1*.15,2,-.2);v.F=rgForm([[180,1.4,.8],[390,2,.5],[820,3,.3]]);
   rgHit(v,.0006+(1-p.q1)*.002,f,.15);v.bz=p.q6;v.daes=p.q4;v.bd=Math.max(1,Math.round(v.s.N*(.08+p.q3*.15)));v.eb=new Float32Array(v.bd+1);v.ew=0;v.nl=new SVF();
   if(p.q8>.03){v.s2=new RgStr(f*4,1.5+p.q2*2,.3,0,0);}rgPan(v,p,f);},
@@ -3138,11 +3139,12 @@ RGN.wando={room:[.8,2.5,.45,.3],g:0.55,poly:6,tr:-12,
  L(v,p){}};
 /* ===== 진도: 아쟁(개나리 활대로 긁는 저음 찰현) + 징. 씻김굿, 신비의 바닷길 =====
    q1 활 압력, q2 밝기, q3 활 자리, q4 농현, q5 차오름, q6 징, q7 송진 거칠기, q8 징 맥놀이·울림 */
-RGN.jindo={room:[.7,2.2,.5,.28],g:1,poly:4,tr:-12,
- I(v,p){const f=rgF(v,p,-12);v.f=f;/* 낮은 줄은 활 마찰 때문에 음이 처진다(Helmholtz 운동의 압력 처짐). 실측한 처짐만큼 미리 올려 조율 */v.bw=new RgBow(f*Math.pow(2,Math.min(8,1.5*Math.pow(130/f,2))/1200),.1+p.q3*.08,1.8,.55-p.q2*.3);v.F=rgForm([[200,1.6,.9],[480,2.2,.7],[1100,3,.3]]);rgEnvI(v,.05+p.q5*.6);
+RGN.jindo={room:[.7,2.2,.5,.28],g:.75,poly:4,tr:-12,
+ I(v,p){const f=rgF(v,p,-12);v.f=f;/* 낮은 줄은 활 마찰 때문에 음이 처진다(Helmholtz 운동의 압력 처짐). 실측한 처짐만큼 미리 올려 조율 */v.bw=new RgBow(f*Math.pow(2,Math.min(8,1.5*Math.pow(130/f,2))/1200),.1+p.q3*.08,1.8,.55-p.q2*.3);v.F=rgForm([[190,3,1.1],[470,4,.9],[1150,5,.5]]);rgEnvI(v,.05+p.q5*.6);
   v.jg=p.q6;if(p.q6>.02){v.mb=new RgMB(10);rgModes(v.mb,f*.5,[[1,1,1,1.8+p.q8*3],[1.73,.35,.6,2.4],[2.33,.3,.5,0],[3.91,.12,.3,0],[4.11,.1,.3,0]],3+p.q8*4,0);rgHit(v,.006,f*.5,.01);}rgPan(v,p,f);},
  T(v,p,S){const e=rgEnv(v,p,1);const tt=v.t*ISR;const bv=(.08+p.q1*.2)*e*(1+p.q4*.18*Math.sin(tt*RG2PI*4.6)*Math.min(1,tt/.5))*(v.rel?0:1);
-  let s=v.bw.tick(bv,2.2+p.q1*2.5);s+=rgN()*p.q7*.03*e;let y=s*.35+rgFormRun(v.F,s)*.9;
+  /* 개나리 활대(송진 바른 나무 막대): 털 활보다 마찰이 고르지 않아 활 속도가 거칠게 흔들리고, 줄 속도를 따라 긁는 소리가 난다 */
+  v.jt=(v.jt||0)+(rgN()-(v.jt||0))*.02;let s=v.bw.tick(bv*(1+v.jt*p.q7*1.2),2.2+p.q1*2.5);v.sc=v.sc||new SVF();v.sc.run(rgN(),gtan(2600),1.2);s+=v.sc.bp*Math.min(1,Math.abs(s)*6)*p.q7*.12*e;let y=s*.35+rgFormRun(v.F,s)*.9;
   if(v.mb)y+=v.mb.tick(rgHx(v))*v.jg*.35;v.t++;if(v.rel)rgDone(v,y,.05);return y;},
  L(v,p){}};
 /* ===== 신안: 첼레스타(펠트 해머로 치는 강철판 + 나무 공명통). 1004개의 섬, 천사대교, 증도 염전 =====
@@ -3800,7 +3802,7 @@ function dxP(alg,fb,ops,g){const p=Object.assign({dalg:alg-1,dfb:fb,dosc:1,dlr:3
   [['gentle haegeum',{q1:.35,q4:.25}],['wailing',{q1:.75,q4:.7,q7:.3}],['resonant',{q8:.7,q6:.7}]]],
  ['wando','Wando',['fort',[['q1','sails',.5],['q2','sunlight',.4],['q3','shells',.5],['q4','swell',.2]]],['fleet',[['q5','fort flags',.3],['q6','storm clouds',.1],['q7','spray',.2],['q8','fleet',0]]],['afterglow',.4,'open sea',.55,'spread','beacon fire'],{},
   [['call of the fleet',{q8:.7,q1:.7}],['soft shell',{q1:.3,q2:.25}],['storm horn',{q6:.7,q7:.5,q1:.8}]]],
- ['jindo','Jindo',['sea road',[['q1','sea walls',.5],['q2','sky',.4],['q3','path',.4],['q4','waves',.35]]],['moon gong',[['q5','tide',.3],['q6','moon',.25],['q7','spray',.25],['q8','moon ripples',.3]]],['afterglow',.5,'strait air',.5,'spread','torches'],{},
+ ['jindo','Jindo',['sea road',[['q1','sea walls',.5],['q2','sky',.4],['q3','path',.4],['q4','waves',.35]]],['moon gong',[['q5','tide',.08],['q6','moon',.45],['q7','spray',.4],['q8','moon ripples',.3]]],['afterglow',.5,'strait air',.5,'spread','torches'],{},
   [['ajaeng only',{q6:0}],['sitgimgut',{q6:.7,q8:.6,q7:.4}],['soft ajaeng',{q1:.3,q2:.2,q7:.1}]]],
  ['sinan','Sinan',['islands',[['q1','islands',.45],['q2','sunset',.45],['q3','salt pans',.5],['q4','ferry',.15]]],['1004 bridge',[['q5','bridge cables',.4],['q6','twin towers',.2],['q7','salt crystals',.25],['q8','angels',.15]]],['afterglow',.6,'sea air',.5,'spread','sky'],{},
   [['soft celesta',{q1:.25,q7:0}],['crystal salt',{q7:.8,q5:.6}],['angel choir',{q8:.7,q6:.5}]]]];
@@ -5734,7 +5736,7 @@ SCN.rg_mokpo=c=>{const{g,x,y,w,h,t}=c;const n=c.n;const S=rgS(c,'mokpo',()=>({cc
  /* 바다와 파도 = waves (풀무 흔들기) */rgSky(g,x,sea,w,y+h-sea,[[0,'#2a3a5a'],[1,'#0a1020']]);const amp=h*(.004+n('q4')*.03);for(let k=0;k<6;k++){g.strokeStyle=`rgba(255,190,140,${.4-k*.05})`;g.lineWidth=3;g.beginPath();for(let i=0;i<=40;i++){const px=x+i/40*w;g.lineTo(px,sea+h*(.04+k*.06)+Math.sin(i*.6+t*(1.5+n('q4')*4)+k)*amp*(1+k*.3));}g.stroke();}c.tag('q4',x+w*.2,sea+h*.15);
  /* 배 세 척 = boats (뮤제트: 셋이 조금씩 어긋나 흔들린다) */for(let k=0;k<3;k++){const off=(k-1)*n('q2');const bx=x+w*(.42+k*.14+off*.06),bb=sea+h*.08+Math.sin(t*(1.6+off*.8)+k*2)*h*(.01+n('q2')*.02);g.save();g.translate(bx,bb);g.rotate(Math.sin(t*1.3+k+off*3)*.12*(.3+n('q2')));g.fillStyle=k===1?'#f2f2f2':'#c8c8c8';rgPoly(g,[[-w*.045,0],[w*.045,0],[w*.032,h*.035],[-w*.032,h*.035]],1);g.fillStyle='#c83a2a';g.fillRect(-w*.012,-h*.04,w*.024,h*.04);g.restore();}c.tag('q2',x+w*.56,sea+h*.06);
  /* 부표 종 = buoy, 음마다 종 울림 고리 */const bux=x+w*.85,buy=sea+h*.14+Math.sin(t*1.7)*h*.01;const bs=h*(.02+n('q1')*.03);g.fillStyle='#e0b020';rgPoly(g,[[bux-bs,buy],[bux+bs,buy],[bux+bs*.5,buy-bs*2],[bux-bs*.5,buy-bs*2]],1);g.fillStyle='#c83a2a';g.fillRect(bux-bs*1.3,buy,bs*2.6,bs*.8);
- H.forEach(q=>{rgRing(g,bux,buy-bs,bs*(1+q.a*8),q.l*n('q1')*1.5,'255,230,150');rgRing(g,x+w*rgU(c,q.n),sea+h*.05,h*(.02+q.a*.12),q.l*.7,'255,220,190',3);});c.tag('q1',bux,buy-bs);c.tag('r',x+w*.5,sea+h*.05);c.tag('wid',x+w*.3,sea+h*.06);
+ H.slice(-3).forEach(q=>{rgRing(g,bux,buy-bs,bs*(1+q.a*4),q.l*n('q1')*.9,'255,230,150',3);rgRing(g,x+w*rgU(c,q.n),sea+h*.05,h*(.02+q.a*.12),q.l*.7,'255,220,190',3);});c.tag('q1',bux,buy-bs);c.tag('r',x+w*.5,sea+h*.05);c.tag('wid',x+w*.3,sea+h*.06);
  /* 바다 안개 = sea fog, 공기 = harbor air */rgHaze(g,x,sea-h*.2,w,h*.3,n('q7')*1.6,'210,210,225',t);c.tag('q7',x+w*.4,sea-h*.12);rgHaze(g,x,y+h*.2,w,h*.3,n('spc')*.6,'255,200,170',t*.5);c.tag('spc',x+w*.3,y+h*.3);
  /* 등대 = lighthouse(볼륨) */const lx=x+w*.97,ly=sea-h*.2;g.fillStyle='#eee';g.fillRect(lx-5,ly,10,sea-ly);rgLamp(g,lx,ly,h*.014,n('vol'),'255,120,60');const ba=Math.sin(t*.8)*.5-.3;g.fillStyle=`rgba(255,220,150,${.08+n('vol')*.18})`;rgPoly(g,[[lx,ly],[lx-w*.4,ly+Math.sin(ba)*h*.2-h*.06],[lx-w*.4,ly+Math.sin(ba)*h*.2+h*.06]],1);c.tag('vol',lx,ly);};
 /* ================= 여수: 밤바다, 돌산대교, 오동도, 엑스포 빅오, 불꽃 ================= */
@@ -5825,11 +5827,11 @@ SCN.rg_gurye=c=>{const{g,x,y,w,h,t}=c;const n=c.n;const S=rgS(c,'gurye',()=>({sw
  /* 종각 지붕과 풍경 = wind bells */const px=x+w*.42,py=y+h*.34;g.fillStyle='#2a1a14';g.beginPath();g.moveTo(px-w*.24,py+h*.03);g.quadraticCurveTo(px,py-h*.14,px+w*.24,py+h*.03);g.lineTo(px+w*.2,py+h*.06);g.lineTo(px-w*.2,py+h*.06);g.fill();g.fillStyle='#4a2a1a';g.fillRect(px-w*.17,py+h*.06,w*.02,h*.5);g.fillRect(px+w*.15,py+h*.06,w*.02,h*.5);
  for(const s of [-1,1]){const wb=Math.sin(t*(1.5+n('q8')*5)+s)*.5*n('q8');const ex=px+s*w*.23,ey=py+h*.04;g.strokeStyle='#c9a77a';g.lineWidth=2;L(g,ex,ey,ex+Math.sin(wb)*h*.05,ey+h*.05);g.fillStyle='#c9a77a';Ci(g,ex+Math.sin(wb)*h*.05,ey+h*.055,5,1);}c.tag('q8',px+w*.23,py+h*.07);
  /* 등 = lanterns(볼륨) */for(let k=0;k<4;k++)rgLamp(g,px-w*.12+k*w*.08,py+h*.09,h*.014,n('vol'),'255,140,80');c.tag('vol',px-w*.12,py+h*.09);
- /* 범종: 크기 = bell size, 맞으면 흔들리고 울림 고리(맥놀이 = beat 빠르기로 밝기가 고동친다) */const bw=h*(.1+n('q3')*.06),bh=h*.22,bx=px,by=py+h*.12;if(c.fresh.length)S.sw=1;S.sw=Math.max(0,S.sw-c.dt*1.5);const swing=Math.sin(t*6)*S.sw*.04;g.save();g.translate(bx,by);g.rotate(swing);
- g.fillStyle='#5a7a5a';g.beginPath();g.moveTo(-bw*.55,0);g.quadraticCurveTo(-bw*.62,bh*.7,-bw,bh);g.lineTo(bw,bh);g.quadraticCurveTo(bw*.62,bh*.7,bw*.55,0);g.closePath();g.fill();g.fillStyle='#4a6a4a';g.fillRect(-bw*.75,bh*.6,bw*1.5,6);g.fillRect(-bw*.6,bh*.2,bw*1.2,5);
+ /* 범종: 크기 = bell size, 맞으면 흔들리고 울림 고리(맥놀이 = beat 빠르기로 밝기가 고동친다) */const bw=h*(.13+n('q3')*.08),bh=h*.3,bx=px,by=py+h*.08;if(c.fresh.length)S.sw=1;S.sw=Math.max(0,S.sw-c.dt*1.5);const swing=Math.sin(t*6)*S.sw*.04;g.save();g.translate(bx,by);g.rotate(swing);
+ g.fillStyle=`rgb(${110+S.sw*80},${130+S.sw*60},${95+S.sw*40})`;g.beginPath();g.moveTo(-bw*.55,0);g.quadraticCurveTo(-bw*.62,bh*.7,-bw,bh);g.lineTo(bw,bh);g.quadraticCurveTo(bw*.62,bh*.7,bw*.55,0);g.closePath();g.fill();g.fillStyle='#4a6a4a';g.fillRect(-bw*.75,bh*.6,bw*1.5,6);g.fillRect(-bw*.6,bh*.2,bw*1.2,5);
  /* 치는 자리 = strike point */const sp=bh*(.35+n('q7')*.55);g.fillStyle='#c8a050';Ci(g,0,sp,bw*.12,1);g.restore();c.tag('q3',bx-bw,by+bh*.8);c.tag('q7',bx,by+sp);
  /* 당목: 크기·흔들림 = striker log */const lw=w*(.08+n('q1')*.1),lh=h*(.03+n('q1')*.03);const back=S.sw*w*.06;g.fillStyle='#8a6a4a';g.fillRect(bx+bw*1.05+back,by+sp-lh/2,lw,lh);c.tag('q1',bx+bw*1.1+lw/2,by+sp);
- const beat=.5+.5*Math.sin(t*(.4+n('q6')*4));H.forEach(q=>{rgRing(g,bx,by+bh*.5,bw*(1+q.a*2.5),q.l*(.4+.6*beat),'255,235,190',5);});c.tag('q6',bx+bw*1.8,by);c.tag('r',bx-bw*2,by+bh*.3);
+ const beat=.5+.5*Math.sin(t*(.4+n('q6')*4));H.slice(-3).forEach(q=>{rgRing(g,bx,by+bh*.5,bw*(1.1+q.a*1.2),q.l*(.15+.35*beat),'255,235,190',3);});c.tag('q6',bx+bw*1.8,by);c.tag('r',bx-bw*2,by+bh*.3);
  /* 쿵 = thud: 땅 물결 */H.forEach(q=>{if(q.a<1){g.strokeStyle=`rgba(200,180,140,${(1-q.a)*n('q4')})`;g.lineWidth=4;g.beginPath();g.ellipse(bx,y+h*.92,q.a*w*.5,q.a*h*.04,0,0,Math.PI*2);g.stroke();}});c.tag('q4',bx,y+h*.92);
  c.tag('wid',x+w*.1,y+h*.8);H.forEach(q=>{g.fillStyle=`rgba(255,240,200,${q.l*.6})`;Ci(g,x+w*rgU(c,q.n),y+h*.8-q.a*h*.1,5,1);});};
 /* ================= 고흥: 나로우주센터 발사대, 로켓, 궤도, 인공위성 ================= */
@@ -5884,7 +5886,7 @@ SCN.rg_jangheung=c=>{const{g,x,y,w,h,t}=c;const n=c.n;const S=rgS(c,'jangheung',
  for(let k=0;k<4;k++){const a=k/4*Math.PI*2+S.a2;g.fillStyle=k===2?'#c83a2a':'#6a5a3a';rgPoly(g,[[cx,cy],[cx+Math.cos(a-.25)*rx*.18,cy+Math.sin(a-.25)*ry*.18],[cx+Math.cos(a)*rx*.75,cy+Math.sin(a)*ry*.75],[cx+Math.cos(a+.25)*rx*.18,cy+Math.sin(a+.25)*ry*.18]],1);}
  c.fresh.forEach(e=>{S.tgt=(((e.n%12)+12)%12)/12*Math.PI*2+Math.PI/2*(.5+n('wid'));});S.ang+=(S.tgt-S.ang)*Math.min(1,c.dt*(1+n('q1')*14));const draw=(a,col,len)=>{g.fillStyle=col;rgPoly(g,[[cx+Math.cos(a+1.57)*rx*.04,cy+Math.sin(a+1.57)*ry*.04],[cx+Math.cos(a)*rx*len,cy+Math.sin(a)*ry*len],[cx+Math.cos(a-1.57)*rx*.04,cy+Math.sin(a-1.57)*ry*.04]],1);};
  if(n('q6')>.05)draw(S.ang+.08+n('q6')*.3,'rgba(255,200,60,.85)',.6);draw(S.ang,'#c83a2a',.8);g.fillStyle='#333';Ci(g,cx,cy,6,1);c.tag('q1',cx+Math.cos(S.ang)*rx*.5,cy+Math.sin(S.ang)*ry*.5);c.tag('q6',cx,cy-ry*.5);c.tag('wid',cx-rx,cy);
- H.forEach(q=>rgRing(g,cx,cy,rx*.3*(1+q.a*2),q.l*.6,'255,250,220',3));c.tag('r',cx+rx*.4,cy-ry*.7);};
+ H.slice(-3).forEach(q=>rgRing(g,cx,cy,rx*.3*(1+q.a*1.2),q.l*.35,'255,250,220',3));c.tag('r',cx+rx*.4,cy-ry*.7);};
 /* ================= 강진: 고려청자 매병, 상감 학과 구름, 가마 ================= */
 SCN.rg_gangjin=c=>{const{g,x,y,w,h,t}=c;const n=c.n;const S=rgS(c,'gangjin',()=>({sp:[]}));const H=rgHits(c,S);
  rgSky(g,x,y,w,h,[[0,'#1a1410'],[1,'#3a2418']]);rgHaze(g,x,y+h*.1,w,h*.5,n('spc'),'120,90,70',t);c.tag('spc',x+w*.15,y+h*.3);
@@ -5896,7 +5898,7 @@ SCN.rg_gangjin=c=>{const{g,x,y,w,h,t}=c;const n=c.n;const S=rgS(c,'gangjin',()=>
  /* 빙렬 = crackle */const cr=Math.round(n('q4')*30);g.strokeStyle='rgba(50,80,70,.55)';g.lineWidth=2;for(let k=0;k<cr;k++){const a=(k*2.4)%6.28,r2=((k*37)%100)/100;const px=cx+Math.cos(a)*W2*.7*r2,py=top+h*(.25+((k*53)%60)/100);L(g,px,py,px+Math.cos(a+1)*14,py+Math.sin(a+1)*10);}c.tag('q4',cx+W2*.3,top+h*.55);
  /* 상감 학 = cranes(맥놀이: 날갯짓), 구름 = clouds(문지르기: 흘러감) */for(let k=0;k<3;k++){const px=cx+(k-1)*W2*.55,py=top+h*(.32+k*.12);const fl=Math.sin(t*(1.5+n('q6')*8)+k)*(.2+n('q6')*.8)*10;g.strokeStyle='#f4f0e4';g.lineWidth=4;L(g,px-14,py-fl,px,py);L(g,px,py,px+14,py-fl);g.fillStyle='#f4f0e4';Ci(g,px,py,4,1);}c.tag('q6',cx-W2*.55,top+h*.3);
  for(let k=0;k<4;k++){const drift=((t*.05*(.2+n('q7')*3)+k*.25)%1);const px=cx-W2*.8+drift*W2*1.6,py=top+h*(.6+(k%2)*.08);g.strokeStyle='rgba(240,236,220,.7)';g.lineWidth=3;g.beginPath();g.arc(px,py,8,Math.PI,0);g.arc(px+16,py,8,Math.PI,0);g.stroke();}c.tag('q7',cx,top+h*.62);
- H.forEach(q=>rgRing(g,cx,top+h*.42,W2*(1.1+q.a*1.5),q.l*.6,'220,255,230',4));c.tag('r',cx+W2*1.3,top+h*.3);};
+ H.slice(-3).forEach(q=>rgRing(g,cx,top+h*.42,W2*(1.1+q.a*.8),q.l*.35,'220,255,230',3));c.tag('r',cx+W2*1.3,top+h*.3);};
 /* ================= 해남: 땅끝탑, 바위와 파도, 등대 ================= */
 SCN.rg_haenam=c=>{const{g,x,y,w,h,t}=c;const n=c.n;const S=rgS(c,'haenam',()=>({cr:[],sp:[]}));const H=rgHits(c,S);const sea=y+h*.55;
  const hz=n('q2');rgSky(g,x,y,w,sea-y,[[0,'#3a2a5a'],[.6,`rgb(${180+hz*70},${110+hz*60},90)`],[1,'#ffd8a0']]);const sd=n('q7');rgSun(g,x+w*.55,sea-h*(.15-sd*.15),h*.06,'#ffe0a0',.5);c.tag('q2',x+w*.3,sea-h*.1);c.tag('q7',x+w*.55,sea-h*(.15-sd*.15));
@@ -5941,7 +5943,7 @@ SCN.rg_hampyeong=c=>{const{g,x,y,w,h,t}=c;const n=c.n;const S=rgS(c,'hampyeong',
  /* 나비: 음마다 날아오른다. 날갯짓 빠르기 = wings(떨림 뜯기), 날아간 자취 = flight(글리산도) */c.fresh.forEach(e=>S.b.push({u:rgU(c,e.n),v:.8,hue:rgHue(e.n),ph:Math.random()*6,t0:t,tr:[]}));while(S.b.length<3)S.b.push({u:Math.random(),v:.6,hue:Math.random()*300,ph:Math.random()*6,t0:t-5,tr:[]});
  S.b=S.b.filter(b=>t-b.t0<4+n('r')*6).slice(-12);S.b.forEach(b=>{const age=t-b.t0;const bx=x+w*(b.u+.12*Math.sin(age*.7+b.ph)),by=y+h*(b.v-Math.min(.45,age*.15)+.04*Math.sin(age*1.3+b.ph));b.tr.push([bx,by]);if(b.tr.length>4+n('q7')*40)b.tr.shift();
   if(n('q7')>.05){g.strokeStyle=`hsla(${b.hue},80%,70%,.5)`;g.lineWidth=3;g.beginPath();b.tr.forEach((p,i)=>i?g.lineTo(p[0],p[1]):g.moveTo(p[0],p[1]));g.stroke();}
-  const fl=Math.abs(Math.sin(t*(4+n('q5')*20)+b.ph));const ws=h*.035;g.fillStyle=`hsl(${b.hue},85%,60%)`;g.beginPath();g.ellipse(bx-ws*.6*fl,by,ws*fl+2,ws*.8,-.3,0,Math.PI*2);g.fill();g.beginPath();g.ellipse(bx+ws*.6*fl,by,ws*fl+2,ws*.8,.3,0,Math.PI*2);g.fill();g.fillStyle='#222';g.fillRect(bx-2,by-ws*.6,4,ws*1.2);});
+  const fl=Math.abs(Math.sin(t*(4+n('q5')*20)+b.ph));const ws=h*.06;g.fillStyle=`hsl(${b.hue},85%,60%)`;g.beginPath();g.ellipse(bx-ws*.6*fl,by,ws*fl+2,ws*.8,-.3,0,Math.PI*2);g.fill();g.beginPath();g.ellipse(bx+ws*.6*fl,by,ws*fl+2,ws*.8,.3,0,Math.PI*2);g.fill();g.fillStyle='#222';g.fillRect(bx-2,by-ws*.6,4,ws*1.2);});
  const lb=S.b[S.b.length-1];c.tag('q5',lb?x+w*lb.u:x+w*.5,y+h*.4);c.tag('q7',x+w*.3,y+h*.3);c.tag('r',x+w*.7,y+h*.3);};
 /* ================= 영광: 법성포 굴비 덕장, 목탁(나무 물고기), 갈매기 ================= */
 SCN.rg_yeonggwang=c=>{const{g,x,y,w,h,t}=c;const n=c.n;const S=rgS(c,'yeonggwang',()=>({sw:Array(10).fill(0),v:Array(10).fill(0)}));const H=rgHits(c,S);

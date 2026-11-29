@@ -44,4 +44,10 @@ CHECK.rgn=()=>{const bad=[];const only=process.env.RG?process.env.RG.split(','):
  const dim=V[0].length;const sd=[...Array(dim).keys()].map(j=>{const m=V.reduce((a,v)=>a+v[j],0)/V.length;return Math.sqrt(V.reduce((a,v)=>a+(v[j]-m)**2,0)/V.length)||1;});
  const dist=(a,b)=>Math.sqrt(a.reduce((s,x,j)=>s+((x-b[j])/sd[j])**2,0)/dim);let mn=1e9,pair='';console.log('  가장 가까운 이웃 (거리, 1 = 지역 사이 평균 퍼짐 정도)');
  ids.forEach((id,i)=>{let b=1e9,bj=-1;ids.forEach((jd,j)=>{if(i===j)return;const d=dist(V[i],V[j]);if(d<b){b=d;bj=j;}});if(b<mn){mn=b;pair=id+' ~ '+ids[bj];}console.log(`    ${id.padEnd(13)} → ${ids[bj].padEnd(13)} ${b.toFixed(2)}${b<.35?'  <<< 너무 비슷':''}`);if(b<.35)bad.push('similar '+id+' ~ '+ids[bj]+' '+b.toFixed(2));});
- console.log('  가장 가까운 쌍: '+pair+' '+mn.toFixed(2));return bad;};};
+ console.log('  가장 가까운 쌍: '+pair+' '+mn.toFixed(2));
+ /* 앱의 다른 악기와도 비교: 같은 한 음(가운데 도, 1.4초)을 같은 특징으로. 거리 계산의 열 크기는 지역 27개 기준 */
+ const OT=D.M.filter(m=>!m.region&&!m.drum&&!m.samp&&!m.trk&&m.e&&!['inp','smp','trk','drum','rom','drm'].includes(m.e)&&!(only));const OF={};
+ for(const md of OT){try{const p=Object.assign(D.engDefaults(md.e),md.def);const R=render(md.e,p,[{k:'on',n:60,v:.85,at:0},{k:'off',n:60,at:1.4}],3);if(stats(R.l).pk>.001)OF[md.id]=feat(R.l);}catch(e){}}
+ const OV=Object.entries(OF).map(([id,f])=>[id,[...f.mf,Math.log(f.cen)*2,f.flat*.1,Math.log(.05+f.dec)*1.5,Math.log(.02+f.att)*1.5]]);
+ if(OV.length){console.log(`  다른 악기 ${OV.length}개 중 가장 가까운 것`);let mo=1e9,po='';ids.forEach((id,i)=>{let b=1e9,bj='';OV.forEach(([oid,ov])=>{const d=dist(V[i],ov);if(d<b){b=d;bj=oid;}});if(b<mo){mo=b;po=id+' ~ '+bj;}console.log(`    ${id.padEnd(13)} → ${bj.padEnd(13)} ${b.toFixed(2)}${b<.35?'  <<< 너무 비슷':''}`);if(b<.35)bad.push('similar to other synth '+id+' ~ '+bj+' '+b.toFixed(2));});console.log('  가장 가까운 쌍(다른 악기): '+po+' '+mo.toFixed(2));}
+ return bad;};};
