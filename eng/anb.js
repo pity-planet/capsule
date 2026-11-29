@@ -3,14 +3,14 @@
    이름은 다른 확장 파일과 겹치지 않게 AB로 시작한다. */
 
 /* 4극 비선형 저역 통과(Huovilainen식 1극 4단, 2배 오버샘플, 공진은 4단 출력에서 되먹임).
-   tap: 출력을 몇 번째 단에서 꺼낼지(1–4). 되먹임은 늘 4단에서 가져온다.
+   tap: 출력을 몇 번째 단에서 꺼낼지(1–4). fbt: 공진 되먹임을 가져올 단(기본 4).
    - CEM3320(Prophet-5 Rev3, OB-Xa, Matrix 계열 CEM3396 필터부): OTA 입력단 차동쌍 포화를 단마다 tanh로 둔다.
      실제 칩은 전류 모드 1극 4단이고 되먹임도 4단 출력이라 같은 구조로 본다(근사: 단 사이 포화 레벨을 칩별로 다르게 맞추지 않음)
    - 무그 래더(Sub 37): 같은 모델. 기울기 스위치는 단 출력 탭(6/12/18/24dB)
    주파수는 wk.js의 ladTune 보정표로 맞춘다(자기 발진 주파수가 설정값과 같도록). */
 class ABLad{constructor(){this.s=new Float64Array(4);this.x1=0;}
- run(x,fc,r,drive,tap){const g=1-Math.exp(-Math.PI*ladTune(fc)/SR);const s=this.s;let o=0;const x0=this.x1;this.x1=x;const t=(tap||4)-1;
-  for(let k=0;k<2;k++){const xi=k?x:(x0+x)*.5;const u=th(drive*xi-4*r*s[3]);const t0=th(s[0]),t1=th(s[1]),t2=th(s[2]);
+ run(x,fc,r,drive,tap,fbt){const g=1-Math.exp(-Math.PI*ladTune(fc)/SR);const s=this.s;let o=0;const x0=this.x1;this.x1=x;const t=(tap||4)-1,fi=(fbt||4)-1;
+  for(let k=0;k<2;k++){const xi=k?x:(x0+x)*.5;const u=th(drive*xi-4*r*s[fi]);const t0=th(s[0]),t1=th(s[1]),t2=th(s[2]);
    s[0]+=g*(u-t0);s[1]+=g*(t0-th(s[1]));s[2]+=g*(t1-th(s[2]));s[3]+=g*(t2-th(s[3]));o+=s[t];}
   return o*.5;}}
 /* 2극 상태 변수 필터(TPT, Zavalishin). 적분기 앞 tanh로 OTA 포화를 흉내. 출력 lp, bp, hp */

@@ -18,7 +18,7 @@ const P5V=5;
 function p5I(v,p,S){v.S=S;const T=abTol(S,'p5tol',P5V);v.pc=v.tn;v.fe=new ABEnv();v.ae=new ABEnv();v.fe.on();v.ae.on();
  const uni=(p.uni|0)>0;const n=uni?P5V:1;const base=uni?0:abSlot(S,'p5tol',P5V);v.u=[];
  for(let i=0;i<n;i++){const t=T[(base+i)%P5V];v.u.push({pa:Math.random(),pb:Math.random(),f:new ABLad(),t});}
- v.ts=uni?1:v.u[0].t.t;v.ug=1/Math.pow(n,.7);}
+ v.ts=uni?1:v.u[0].t.t;v.ug=1/Math.sqrt(n);}
 function p5RT(v){v.fe.on();v.ae.on();}
 function p5Rel(v){v.fe.off();v.ae.off();}
 function p5R(v,p,k,S){
