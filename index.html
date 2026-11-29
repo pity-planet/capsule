@@ -190,6 +190,15 @@ html,body{margin:0;height:100%;background:#b9b7b1;overflow:hidden;font-family:va
 #mkey .mh.dn{background:#e4e2dc;}
 #mkey svg{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;}
 #mkey .lab{position:absolute;left:0;right:0;bottom:3px;text-align:center;font-size:var(--f9);color:var(--g5);pointer-events:none;}
+/* dice 판 */
+.dv{display:flex;flex-direction:column;gap:12px;padding:18px 20px;width:100%;}
+.dv .dt{font-size:var(--f14);color:#9a9a9a;}
+.dv .dr{display:flex;gap:6px;align-items:center;flex-wrap:wrap;}
+.dv .dl{width:70px;font-size:var(--f11);color:#777;}
+.dv .db{background:#1c1c1c;color:#ddd;border-radius:3px;padding:8px 12px;font-size:var(--f11);cursor:pointer;}
+.dv .db.on{background:#ececec;color:#000;} .dv .db.go{background:var(--orange);color:#fff;padding:8px 22px;} .dv .db.off{color:#555;}
+.dv .dh{font-size:var(--f9);color:#666;line-height:1.4;}
+#u_dice::after{content:'';position:absolute;right:3px;bottom:3px;border-left:5px solid transparent;border-bottom:5px solid currentColor;opacity:.35;}
 </style></head><body>
 <div id="dev">
  <div id="top">
@@ -4060,8 +4069,25 @@ async function importToTape(f){try{const s=await decodeFile(f);const tr=await ge
 let micRec=false;function micSample(m){App.getMic().then(mic=>{if(!mic){toast('마이크를 쓸 수 없음. load로 파일을 불러오세요');return;}if(!micRec){App.micG.connect(App.cap);App.cap.port.postMessage({t:'cap',on:true,max:8});micRec=true;toast('sampling… 다시 누르면 정지');}else{App.cap.port.postMessage({t:'cap',on:false});micRec=false;try{App.micG.disconnect(App.cap);}catch(e){}}});
  App.onCap=d=>{let s=0;while(s<d.length&&Math.abs(d[s])<0.01)s++;d=d.slice(Math.max(0,s-64));let mx=0;for(const x of d)mx=Math.max(mx,Math.abs(x));if(mx>0)for(let i=0;i<d.length;i++)d[i]/=mx*1.05;if(m.model.samp==='drum'){const R=m.reg.slice();const p=App.selPad;R[p]={d,sr:X.sampleRate,root:36+p,lo:36+p,hi:36+p,fix:true,ls:-1,le:-1};m.setRegions(R);toast('pad '+(p+1)+' sampled');}else{m.setRegions([{d,sr:X.sampleRate,root:m.p.root||60,lo:0,hi:127,ls:-1,le:-1}]);toast('sampled '+(d.length/X.sampleRate).toFixed(1)+'s');}};}
 /* ---------- dice ---------- */
-function dice(all){const m=App.rack[App.sel];switch(UI.mode){case 'factory':if(all){facDice();toast('dice: 공장 배치');}else facDiceSel();break;case 'rack':{if(!m)return;let keys;if(all){keys=[];m.model.pages.forEach(([n,k])=>(pgKeys(k,1)||[]).forEach(x=>x&&keys.push(x)));keys=keys.filter(k=>!NODICE.has(k));}else keys=curItems().map(q=>q&&q.s?q.s.k:null).filter(k=>k&&m.p[k]!==undefined);diceMachine(m,keys,all?1:.7);m.preset=-1;toast(all?'dice: whole machine':'dice: page');break;}
- case 'fx':{const{t,f}=curFx();if(!f)return;f.d.p.forEach(q=>{if(['mix','run','learn','on','src','ir'].includes(q.k))return;const v=diceSpec(q,f.P[q.k],.8);if(t.midi)f.set(q.k,v,t.m);else f.set(q.k,v);});toast('dice: '+f.d.n);break;}
+/* ---------- dice ----------
+   누르면 굴리고, 길게 누르면 주사위 판(범위: 이 페이지 / 모델 전체, 세기: 지금 값에서 얼마나 멀리)이 뜬다. 설정은 기억한다.
+   음량, 튜닝, 샘플 구간 같은 구조 값은 건드리지 않는다 */
+const DICE={scope:PREF.get('dscope','all'),amt:PREF.get('damt',.5),undo:null};const DAMT=[[.15,'subtle'],[.35,'some'],[.5,'half'],[.75,'lots'],[1,'wild']];
+/* 값 범위가 넓은 정수(0~99 등)는 연속값처럼 세기만큼 움직이고, 선택지는 세기에 비례한 확률로 바뀐다 */
+function diceVal(s,cur,amt){if(s.c==='int'&&s.mx-s.mn>12){const n=(cur-s.mn)/(s.mx-s.mn);const t=amt>=1?rnd(.1,.9):Math.max(0,Math.min(1,n+(Math.random()*2-1)*amt*.6));return Math.round(s.mn+t*(s.mx-s.mn));}return diceSpec(s,cur,amt);}
+function diceKeys(m,scope){if(scope==='page')return curItems().map(q=>q&&q.s?q.s.k:null).filter(k=>k&&m.p[k]!==undefined);const ks=[];m.model.pages.forEach(([n,k])=>(pgKeys(k,1)||[]).forEach(x=>{if(x&&!ks.includes(x)&&m.p[x]!==undefined&&!NODICE.has(x))ks.push(x);}));return ks;}
+function diceRoll(){const m=App.rack[App.sel];if(UI.mode==='rack'&&m){const p=JSON.parse(JSON.stringify(m.p)),pre=m.preset;DICE.undo={m,p,pre};const ks=diceKeys(m,DICE.scope);if(m.model.e==='rom')diceMachine(m,ks,DICE.amt);else ks.forEach(k=>{const sp=m.spec(k);if(sp)m.setP(k,diceVal(sp,m.p[k],DICE.amt));});m.preset=-1;toast('dice '+(DICE.scope==='page'?'page':'all '+ks.length)+' · '+DAMT.find(q=>q[0]===DICE.amt)[1]);return;}
+ if(UI.mode==='fx'){const{t,f}=curFx();if(!f)return;const P=JSON.parse(JSON.stringify(f.P));DICE.undo={f,t,P};f.d.p.forEach(q=>{if(['mix','run','learn','on','src','ir'].includes(q.k))return;const v=diceSpec(q,f.P[q.k],DICE.amt);if(t.midi)f.set(q.k,v,t.m);else f.set(q.k,v);});toast('dice: '+f.d.n);return;}}
+function diceUndo(){const u=DICE.undo;if(!u){toast('되돌릴 주사위가 없음');return;}if(u.m){u.m.p=u.p;u.m.preset=u.pre;u.m.node.port.postMessage({t:'eng',e:u.m.e,p:u.m.full()});if(u.m.model.e==='rom')u.m.applyRom();u.m.sendMods();}else if(u.f){for(const k in u.P){if(u.t.midi)u.f.set(k,u.P[k],u.t.m);else u.f.set(k,u.P[k]);}}DICE.undo=null;toast('주사위 전으로 되돌림');}
+function diceOv(){const o=$('ov');o.classList.add('on');const draw=()=>{const m=App.rack[App.sel];const fxm=UI.mode==='fx';const n=!fxm&&m?diceKeys(m,DICE.scope).length:0;
+  o.innerHTML=`<span class="ovx" data-x="1">close</span><div class="dv"><div class="dt">dice  ·  ${fxm?(curFx().f?curFx().f.d.n:''):m.model.code+'  '+(m.model.region?m.model.name.split(' · ')[1]:m.model.name)}</div>
+  ${fxm?'':`<div class="dr"><span class="dl">range</span>${[['page','this page'],['all','all parameters']].map(([k,l])=>`<span class="db ${DICE.scope===k?'on':''}" data-sc="${k}">${l}</span>`).join('')}</div>`}
+  <div class="dr"><span class="dl">amount</span>${DAMT.map(([v,l])=>`<span class="db ${DICE.amt===v?'on':''}" data-am="${v}">${l}</span>`).join('')}</div>
+  <div class="dr"><span class="dl"></span><span class="db go" data-roll="1">roll</span><span class="db ${DICE.undo?'':'off'}" data-un="1">undo</span></div>
+  <div class="dh">${fxm?'mix와 입력 선택은 그대로 둡니다':(DICE.scope==='all'?n+'개 파라미터':'지금 페이지 노브 4개')+'  ·  음량, 튜닝, 기준음, 샘플 구간은 그대로  ·  subtle은 지금 소리 근처, wild는 처음부터 새로'}</div></div>`;};draw();
+ o.onclick=e=>{const t=e.target;if(t.closest('[data-x]')){closeOv();return;}if(t.dataset.sc){DICE.scope=t.dataset.sc;PREF.set('dscope',DICE.scope);}if(t.dataset.am){DICE.amt=+t.dataset.am;PREF.set('damt',DICE.amt);}if(t.dataset.roll)diceRoll();if(t.dataset.un)diceUndo();draw();};}
+function dice(long){const m=App.rack[App.sel];switch(UI.mode){case 'factory':if(long){facDice();toast('dice: 공장 배치');}else facDiceSel();break;case 'rack':if(!m)return;if(long)diceOv();else diceRoll();break;
+ case 'fx':if(long)diceOv();else diceRoll();break;
  case 'board':App.rack.forEach(m=>{if(!m)return;m.setStrip('pan',Math.round((Math.random()*1.4-.7)*20)/20);m.setStrip('sb',Math.random()*.4);m.setStrip('sa',Math.random()<.4?Math.random()*.35:0);});toast('dice: mix');break;
  case 'tape':{const S2=[1,1,.5,2,-1,.75];setSpeed(S2[Math.floor(Math.random()*S2.length)]);toast('dice: tape speed '+T.tspd+'x');break;}}}
 function toast(s){UI.toastS=s;UI.toastT=performance.now();$('toast').textContent=s;}

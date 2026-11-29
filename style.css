@@ -183,3 +183,12 @@ html,body{margin:0;height:100%;background:#b9b7b1;overflow:hidden;font-family:va
 #mkey .mh.dn{background:#e4e2dc;}
 #mkey svg{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;}
 #mkey .lab{position:absolute;left:0;right:0;bottom:3px;text-align:center;font-size:var(--f9);color:var(--g5);pointer-events:none;}
+/* dice 판 */
+.dv{display:flex;flex-direction:column;gap:12px;padding:18px 20px;width:100%;}
+.dv .dt{font-size:var(--f14);color:#9a9a9a;}
+.dv .dr{display:flex;gap:6px;align-items:center;flex-wrap:wrap;}
+.dv .dl{width:70px;font-size:var(--f11);color:#777;}
+.dv .db{background:#1c1c1c;color:#ddd;border-radius:3px;padding:8px 12px;font-size:var(--f11);cursor:pointer;}
+.dv .db.on{background:#ececec;color:#000;} .dv .db.go{background:var(--orange);color:#fff;padding:8px 22px;} .dv .db.off{color:#555;}
+.dv .dh{font-size:var(--f9);color:#666;line-height:1.4;}
+#u_dice::after{content:'';position:absolute;right:3px;bottom:3px;border-left:5px solid transparent;border-bottom:5px solid currentColor;opacity:.35;}
