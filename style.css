@@ -204,3 +204,10 @@ html,body{margin:0;height:100%;background:#b9b7b1;overflow:hidden;font-family:va
 /* 출력 모니터 */
 #mon{position:relative;border-radius:6px;background:#000;overflow:hidden;cursor:pointer;box-shadow:inset 0 0 0 1px #000;}
 #mon canvas{position:absolute;inset:0;width:100%;height:100%;display:block;}
+/* 시퀀서 칸 표시: 확률(점선), 래칫(점), 파라미터 락(모서리), 조건(아래 줄), 고른 스텝 */
+#surf .cell.on.pr{opacity:.6;outline:1px dashed rgba(255,255,255,.7);outline-offset:-3px}
+#surf .cell i{position:absolute;left:0;right:0;bottom:2px;text-align:center;font-style:normal;font-size:12px;line-height:1;color:#fff;letter-spacing:1px}
+#surf .cell.on.lk::after{content:'';position:absolute;right:2px;top:2px;width:6px;height:6px;background:#ffd24a;border-radius:1px}
+#surf .cell.on.cd::before{content:'';position:absolute;left:3px;right:3px;bottom:1px;height:2px;background:#7fd0ff}
+#surf .cell.sel{box-shadow:none;outline:2px solid #ff6c30;outline-offset:-1px}
+.pb.nw{min-width:30px;padding:0 8px;}/* 시퀀서 막대의 좁은 버튼 */

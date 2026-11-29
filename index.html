@@ -211,6 +211,13 @@ html,body{margin:0;height:100%;background:#b9b7b1;overflow:hidden;font-family:va
 /* 출력 모니터 */
 #mon{position:relative;border-radius:6px;background:#000;overflow:hidden;cursor:pointer;box-shadow:inset 0 0 0 1px #000;}
 #mon canvas{position:absolute;inset:0;width:100%;height:100%;display:block;}
+/* 시퀀서 칸 표시: 확률(점선), 래칫(점), 파라미터 락(모서리), 조건(아래 줄), 고른 스텝 */
+#surf .cell.on.pr{opacity:.6;outline:1px dashed rgba(255,255,255,.7);outline-offset:-3px}
+#surf .cell i{position:absolute;left:0;right:0;bottom:2px;text-align:center;font-style:normal;font-size:12px;line-height:1;color:#fff;letter-spacing:1px}
+#surf .cell.on.lk::after{content:'';position:absolute;right:2px;top:2px;width:6px;height:6px;background:#ffd24a;border-radius:1px}
+#surf .cell.on.cd::before{content:'';position:absolute;left:3px;right:3px;bottom:1px;height:2px;background:#7fd0ff}
+#surf .cell.sel{box-shadow:none;outline:2px solid #ff6c30;outline-offset:-1px}
+.pb.nw{min-width:30px;padding:0 8px;}/* 시퀀서 막대의 좁은 버튼 */
 </style></head><body>
 <div id="dev">
  <div id="top">
@@ -964,6 +971,7 @@ class SynthP extends AudioWorkletProcessor{
   case 'eng':this.e=m.e;this.vs=[];this.held=[];this.p=Object.assign({},m.p);this.base=Object.assign({},m.p);if(m.e==='wtx'){buildWT(this.p.wa);buildWT(this.p.wb);}if(m.e==='va'||m.e==='inp'){buildWT(this.p.wt);}break;
   case 'p':this.base[m.k]=m.v;this.p[m.k]=m.v;if(m.k==='wt'||m.k==='wa'||m.k==='wb')buildWT(m.v);break;
   case 'ev':this.q.push(m);if(this.q.length>1)this.q.sort((a,b)=>a.at-b.at);break;
+  case 'pa':/* 시간 지정 파라미터(시퀀서 파라미터 락): base는 두고 p만 바꾼다 */if(!m.at){this.p[m.k]=m.v;break;}this.q.push({k:'p',key:m.k,v:m.v,at:m.at});if(this.q.length>1)this.q.sort((a,b)=>a.at-b.at);break;
   case 'panic':this.q=[];this.vs=[];this.held=[];if(this.tk)this.tk.on=false;break;
   case 'soft':this.q=this.q.filter(x=>x.k==='off');this.held=[];this.vs.forEach(v=>this.rel(v));break;
   case 'reg':this.reg=m.r||[];break;
@@ -1041,7 +1049,7 @@ class SynthP extends AudioWorkletProcessor{
    if(this.arpOn()){if(!this.held.length)this.rel(v);return;}
    if(this.held.length){if(e==='mgd'){v.tn=Math.min(...this.held);v.sl=true;}else if(v.tn===n){v.tn=this.held[this.held.length-1];v.sl=true;}}else this.rel(v);return;}
   for(const v of this.vs)if(v.n===n&&!v.rel)this.rel(v);}
- handle(m){switch(m.k){case 'on':this.on(m);break;case 'off':this.off(m);break;
+ handle(m){switch(m.k){case 'on':this.on(m);break;case 'off':this.off(m);break;case 'p':this.p[m.key]=m.v;break;
   case 'tplay':if(this.song){this.tk=new Trk(this.song);this.tk.on=true;}break;case 'tstop':this.tk=null;break;}}
  process(ins,outs){const o=outs[0];const L=o[0],R=o[1]||o[0];const n=L.length;const inp=ins[0]&&ins[0][0];this.prep();const p=this.p,k=this.k;const t0=currentTime;const R_=(ENG[this.e]||ENG.va)[1];
   let nextT=this.q.length?this.q[0].at:1e9;const arp=this.arpOn();let pk=0;
@@ -1978,6 +1986,7 @@ class SynthP extends AudioWorkletProcessor{
   case 'eng':this.e=m.e;this.vs=[];this.held=[];this.p=Object.assign({},m.p);this.base=Object.assign({},m.p);if(m.e==='wtx'){buildWT(this.p.wa);buildWT(this.p.wb);}if(m.e==='va'||m.e==='inp'){buildWT(this.p.wt);}break;
   case 'p':this.base[m.k]=m.v;this.p[m.k]=m.v;if(m.k==='wt'||m.k==='wa'||m.k==='wb')buildWT(m.v);break;
   case 'ev':this.q.push(m);if(this.q.length>1)this.q.sort((a,b)=>a.at-b.at);break;
+  case 'pa':/* 시간 지정 파라미터(시퀀서 파라미터 락): base는 두고 p만 바꾼다 */if(!m.at){this.p[m.k]=m.v;break;}this.q.push({k:'p',key:m.k,v:m.v,at:m.at});if(this.q.length>1)this.q.sort((a,b)=>a.at-b.at);break;
   case 'panic':this.q=[];this.vs=[];this.held=[];if(this.tk)this.tk.on=false;break;
   case 'soft':this.q=this.q.filter(x=>x.k==='off');this.held=[];this.vs.forEach(v=>this.rel(v));break;
   case 'reg':this.reg=m.r||[];break;
@@ -2055,7 +2064,7 @@ class SynthP extends AudioWorkletProcessor{
    if(this.arpOn()){if(!this.held.length)this.rel(v);return;}
    if(this.held.length){if(e==='mgd'){v.tn=Math.min(...this.held);v.sl=true;}else if(v.tn===n){v.tn=this.held[this.held.length-1];v.sl=true;}}else this.rel(v);return;}
   for(const v of this.vs)if(v.n===n&&!v.rel)this.rel(v);}
- handle(m){switch(m.k){case 'on':this.on(m);break;case 'off':this.off(m);break;
+ handle(m){switch(m.k){case 'on':this.on(m);break;case 'off':this.off(m);break;case 'p':this.p[m.key]=m.v;break;
   case 'tplay':if(this.song){this.tk=new Trk(this.song);this.tk.on=true;}break;case 'tstop':this.tk=null;break;}}
  process(ins,outs){const o=outs[0];const L=o[0],R=o[1]||o[0];const n=L.length;const inp=ins[0]&&ins[0][0];this.prep();const p=this.p,k=this.k;const t0=currentTime;const R_=(ENG[this.e]||ENG.va)[1];
   let nextT=this.q.length?this.q[0].at:1e9;const arp=this.arpOn();let pk=0;
@@ -3521,10 +3530,10 @@ class Machine{constructor(slot,id){this.slot=slot;this.uid=++MID;this.node=new A
   if(this.seqType===4&&this.seqOn){arpInput(this,n,on);return;}
   if(this.seqType===2&&this.seqOn&&on){tomAdd(this,n,v);}
   if(this.seqType===1&&this.precord&&on&&!T.running){this.sq.endless.push(n);}
-  if(on){if(FAC.on&&this.slot===App.sel&&facIn()>=0)facFeed(this,n,v,true);else this.noteOn(n,v);this.held.add(n);if(this.precord&&isRunning()&&this.seqType===0)recordStep(this,n,v);if(this.precord&&isRunning()&&this.seqType===1)this.sq.endless.push(n);}else{if(FAC.srcN.has(n))facFeed(this,n,0,false);else this.noteOff(n);this.held.delete(n);}}
+  if(on){if(FAC.on&&this.slot===App.sel&&facIn()>=0)facFeed(this,n,v,true);else this.noteOn(n,v);this.held.add(n);if(this.precord&&isRunning()&&this.seqType===0)recordStep(this,n,v);if(this.precord&&isRunning()&&this.seqType===1)this.sq.endless.push(n);}else{if(FAC.srcN.has(n))facFeed(this,n,0,false);else this.noteOff(n);this.held.delete(n);if(this.precord&&isRunning()&&this.seqType===0)recordEnd(this,n);}}
  panic(){this.node.port.postMessage({t:'panic'});this.held.clear();this.arpHeld=[];}
  soft(){this.node.port.postMessage({t:'soft'});}
- save(){return{id:this.id,p:Object.assign({},this.p),st:Object.assign({},this.st),fx:this.chain.save(),midi:this.midi.map(f=>({id:f.id,P:Object.assign({},f.P),byp:f.byp})),mods:this.mods,pats:this.pats,cur:this.cur,seqOn:this.seqOn,seqType:this.seqType,sq:Object.assign({},this.sq,{hold:[],tom:Object.assign({},this.sq.tom,{balls:[]})}),reg:this.reg,song:this.song,preset:this.preset};}
+ save(){return{id:this.id,p:Object.assign({},this.p),st:Object.assign({},this.st),fx:this.chain.save(),midi:this.midi.map(f=>({id:f.id,P:Object.assign({},f.P),byp:f.byp})),mods:this.mods,pats:this.pats,cur:this.cur,seqOn:this.seqOn,seqType:this.seqType,sq:Object.assign({},this.sq,{hold:[],undo:[],/* 되돌리기 기록은 저장하지 않음 */tom:Object.assign({},this.sq.tom,{balls:[]})}),reg:this.reg,song:this.song,preset:this.preset};}
  load(o){this.reg=o.reg||null;this.song=o.song||null;this.setModel(o.id,false);this.p=Object.assign(this.p,o.p);if(this.model.e==='rom')this.applyRom();else this.node.port.postMessage({t:'eng',e:this.e,p:this.full()});this.preset=o.preset??-1;
   for(const k in o.st)this.setStrip(k,o.st[k]);this.chain.load(o.fx);this.midi=(o.midi||[]).map(q=>makeMfx(q.id,q.P,q.byp)).filter(Boolean);this.mods=o.mods||this.mods;this.pats=o.pats||this.pats;this.cur=o.cur||0;this.seqOn=!!o.seqOn;this.seqType=o.seqType||0;
   if(o.sq){Object.assign(this.sq,o.sq);this.sq.hold=new Set();this.sq.tom.balls=[];}this.sendMods();if(this.reg)this.node.port.postMessage({t:'reg',r:this.reg});if(this.song)this.node.port.postMessage({t:'song',s:this.song});}
@@ -3611,16 +3620,14 @@ function songPat(m,bar){if(bar<0||bar>=64)return -1;return SONG.cells[m.slot][ba
 function stepMachine(m,g,t,dur){let tt=t;if(g%2===1)tt+=App.swing*dur*0.6;
  m.midi.forEach(f=>{if(!f.byp&&f.tick)f.tick(g,tt,dur,m);});
  if(m.seqType===4&&m.seqOn){arpTick(m,g,tt,dur);return;}
- let pat=null,idx=0;const bar=Math.floor(g/16);
- if(SONG.on&&m.seqType===0&&songPat(m,bar%Math.max(1,SONG.len))>=0){const pi=songPat(m,bar%Math.max(1,SONG.len));pat=m.pats[pi];idx=((g-bar*16)%pat.len+pat.len)%pat.len;}
- else if(m.seqType===5){if(m.sq.finger>=0){pat=m.pats[m.sq.finger];idx=g%pat.len;}}
+ const bar=Math.floor(g/16);
+ /* 패턴 재생은 seq.js의 sqTick(속도·방향·조건·확률·래칫·마이크로·락·체인) */
+ if(SONG.on&&m.seqType===0&&songPat(m,bar%Math.max(1,SONG.len))>=0){sqTick(m,g,t,dur,m.pats[songPat(m,bar%Math.max(1,SONG.len))],bar*16);return;}
+ else if(m.seqType===5){if(m.sq.finger>=0)sqTick(m,g,t,dur,m.pats[m.sq.finger],0);return;}
  else if(m.seqOn){
-  if(m.seqType===0){pat=m.pats[m.cur];idx=g%pat.len;}
+  if(m.seqType===0){sqTick(m,g,t,dur);return;}
   else if(m.seqType===1){const E=m.sq.endless;const div=[1,2,4][m.sq.erate|0]||1;if(E.length&&g%div===0){const n=E[(m.epos++)%E.length];if(n>=0)m.play(n,.85,tt,dur*div*0.8);}return;}
-  else if(m.seqType===3){const S=m.sq.sketch;const n=S[g%m.sq.skLen];if(n>=0){let k=1;while(k<8&&S[(g+k)%m.sq.skLen]===n)k++;if((g%m.sq.skLen)===0||S[(g-1+m.sq.skLen)%m.sq.skLen]!==n)m.play(n,.8,tt,dur*k*0.95);}return;}}
- if(!pat)return;const st=pat.st[idx];if(!st||!st.n.length){m.slideNext=false;return;}
- const sl2=m.slideNext;const d=st.l?dur*st.l*.96:st.s?dur*1.05+0.01:dur*(m.gate||0.55);st.n.forEach(n=>m.play(n,st.v!=null?st.v:(st.a?1:.78),tt,d,{sl:sl2,ac:st.a}));m.slideNext=!!st.s;}
-function recordStep(m,n,v){const L=sl();const p=posAt(X.currentTime);const gf=p/L;const g=Math.round(gf);const pat=m.pats[m.cur];const idx=((g%pat.len)+pat.len)%pat.len;const st=pat.st[idx];if(!st.n.includes(n))st.n.push(n);}
+  else if(m.seqType===3){const S=m.sq.sketch;const n=S[g%m.sq.skLen];if(n>=0){let k=1;while(k<8&&S[(g+k)%m.sq.skLen]===n)k++;if((g%m.sq.skLen)===0||S[(g-1+m.sq.skLen)%m.sq.skLen]!==n)m.play(n,.8,tt,dur*k*0.95);}return;}}}
 /* ---------- pad roll (independent of transport) ---------- */
 const ROLL=new Map();
 function rollStart(id,m,n,v,div){ROLL.set(id,{m,n,v,div,next:X.currentTime+0.005,k:0});}
@@ -3788,12 +3795,13 @@ function tapePages(){const B=barLen();const tr=T.tr[T.track];return[
  {n:'time',it:[it('tempo',S('bpm',40,240,120),()=>App.bpm,v=>{App.bpm=Math.round(v*10)/10;bpmChanged();},v=>v.toFixed(1)),it('swing',S('sw',0,.6,0),()=>App.swing,v=>App.swing=v,v=>(v*100).toFixed(0)+'%'),it('metro',S('mv',0,1,.5),()=>T.mvol,v=>{T.mvol=v;App.click.gain.value=v;},v=>(v*100).toFixed(0)),it('snap',S('snap',0,1,1,'sel',['free','bar']),()=>T.snap,v=>T.snap=v)]},
  {n:'deck',it:[it('speed',S('spd',-2,2,1),()=>T.tspd,v=>{setSpeed(Math.abs(v-1)<.03?1:Math.abs(v+1)<.03?-1:v);},v=>(v>0?'+':'')+v.toFixed(2)+'x'),it('style',S('st',0,3,0,'sel',['studio','vintage','portastudio','tape stop']),()=>T.style,v=>setStyle(v)),it('trk vol',S('tv',0,1.2,.8),()=>tr.vol,v=>{tr.vol=v;sp(App.tg[T.track].gain,v);},v=>(v*100).toFixed(0)),it('trk pan',S('tp',-1,1,0),()=>tr.pan,v=>{tr.pan=v;sp(App.tp[T.track].pan,v);},v=>v.toFixed(2))]},
  {n:'rec',it:[it('source',S('src',0,3,0,'sel',['machine','rack mix','line in','bounce']),()=>T.recSrc,v=>setRecSrc(v)),it('mode',S('rm',0,1,0,'sel',['replace','overdub']),()=>T.rmode,v=>{T.rmode=v;sendRec();}),it('latency',S('lat',0,200,0,'int'),()=>T.lat,v=>{T.lat=v;sendRec();},v=>v+'ms'),it('track',S('trk',0,7,0,'sel',['1','2','3','4','5','6','7','8']),()=>T.track,v=>{T.track=v;sendRec();})]}];}
-function mItem(m,k){const s=m.spec(k);if(!s)return null;return it(s.l,s,()=>m.p[k],v=>m.setP(k,v),v=>fmtV(s,v));}
+function mItem(m,k){const s=m.spec(k);if(!s)return null;return it(s.l,s,()=>{if(UI.sqLock&&UI.perf==='seq'&&m.seqType===0){const st=m.pats[m.cur].st[UI.selStep|0];if(st&&st.pl&&k in st.pl)return st.pl[k];}return m.p[k];},v=>{if(UI.sqLock&&UI.perf==='seq'&&m.seqType===0)sqLock(m,k,v);else m.setP(k,v);},v=>fmtV(s,v));}/* lock 모드: 노브가 고른 스텝의 파라미터 락을 쓴다 */
 /* 페이지 키의 #은 지금 고른 오퍼레이터 번호(DX7 화면의 op 선택기)로 바뀐다 */
 const opSel=()=>(UI.dxOp|0)+1;function pgKeys(keys,all){if(!keys)return keys;if(all)return keys.flatMap(k=>k&&k.includes('#')?[1,2,3,4,5,6].map(i=>k.replace('#',i)):[k]);return keys.map(k=>k&&k.includes('#')?k.replace('#',opSel()):k);}
 function rackPages(m){if(!m)return[];const P=[];m.model.pages.forEach(([n,keys])=>{if(!keys){const p=App.selPad;keys=['t'+p,'d'+p,'l'+p,'n'+p];n='pad '+(p+1);}else if(keys.some(k=>k&&k.includes('#'))){keys=pgKeys(keys);n=n.replace('#',opSel());}P.push({n,it:keys.map(k=>k?mItem(m,k):null)});});
  const tg=modTargets(m);[0,1].forEach(j=>{const q=m.mods[j];const tp=MODT[q.type];P.push({n:'lfo '+(j+1),it:[it('type',S('mt',0,7,0,'sel',MODT),()=>q.type,v=>{q.type=v;if(MODT[v]==='element')enableElement();m.sendMods();}),it('target',S('tg',0,Math.max(0,tg.length-1),0,'sel',tg.map(k=>(m.spec(k)||{l:k}).l)),()=>Math.max(0,tg.indexOf(q.k)),v=>{q.k=tg[v|0];m.sendMods();}),it('depth',S('dp',-1,1,.3),()=>q.d,v=>{q.d=v;m.sendMods();},v=>(v*100).toFixed(0)),
   tp==='element'?it('sensor',S('sh',0,1,0,'sel',['tilt','mic']),()=>q.sh,v=>{q.sh=v;m.sendMods();}):it('rate',S('rt',.02,30,1,'exp'),()=>q.rate,v=>{q.rate=v;m.sendMods();},v=>v.toFixed(2)+'hz')]});});
+ P.push(...seqPages(m));
  P.push({n:'seq',it:[it('gate',S('gt',.05,1,.55),()=>m.gate||.55,v=>m.gate=v,v=>(v*100).toFixed(0)+'%'),it('length',S('ln',1,64,16,'int'),()=>m.pats[m.cur].len,v=>{m.pats[m.cur].len=v;renderPerf();}),it('pattern',S('pt',0,7,0,'sel',['1','2','3','4','5','6','7','8']),()=>m.cur,v=>{m.cur=v;renderPerf();}),it('swing',S('sw',0,.6,0),()=>App.swing,v=>App.swing=v,v=>(v*100).toFixed(0)+'%')]});return P;}
 function modTargets(m){const ks=[];m.model.pages.forEach(([n,keys])=>(pgKeys(keys,1)||[]).forEach(k=>{if(!k)return;const s=m.spec(k);if(s&&s.c!=='sel'&&!ks.includes(k))ks.push(k);}));if(!ks.includes('vol'))ks.push('vol');return ks;}
 function boardPages(){const b=UI.bsel;if(b<8){const m=App.rack[b];if(!m)return[];const st=(k,l,mn,mx,f)=>it(l,S(k,mn,mx,k==='vol'?.8:0),()=>m.st[k],v=>m.setStrip(k,v),f||(v=>v.toFixed(2)));
@@ -4322,7 +4330,7 @@ function updateChrome(now){wfUtil();wfChrome();document.querySelectorAll('#modes
  const sd=softDefs();const key=sd.map(q=>q[0]).join('|');if(key!==UI.lastSoft){UI.lastSoft=key;for(let i=0;i<5;i++){const sp=$('sk'+i).firstChild;sp.textContent=sd[i]?sd[i][0]:'';fitDom(sp,8);}}
  const items=curItems();document.querySelectorAll('.knob').forEach(kb=>{const i=+kb.dataset.i;if(i>=4){const a=UI.navA[i];if(kb._a!==a){kb._a=a;kb.querySelector('.ind').style.transform=`rotate(${a}deg)`;}return;}const q=items[i];let n=-1;if(q&&!q.delta&&q.s)n=Math.max(0,Math.min(1,norm(q.s,q.v())));const a1=-135+270*Math.max(0,n);kb.querySelector('.ind').style.transform=`rotate(${a1}deg)`;const arc=kb.querySelector('.arc');
   if(n>=0){const r=40,p=a=>[50+r*Math.sin(a*Math.PI/180),50-r*Math.cos(a*Math.PI/180)];const[x0,y0]=p(-135),[x1,y1]=p(a1);arc.setAttribute('d',`M${x0} ${y0}A${r} ${r} 0 ${a1+135>180?1:0} 1 ${x1} ${y1}`);}else arc.setAttribute('d','');kb.style.opacity=q?1:.5;});
- const m=App.rack[App.sel];if(UI.perf==='seq'&&m&&m.seqType===0&&isRunning()){const pat=m.pats[m.cur];const idx=UI.step%pat.len;if(UI._ph!==idx){UI._ph=idx;document.querySelectorAll('#surf .cell.ph').forEach(e=>e.classList.remove('ph'));document.querySelectorAll(`#surf [data-st="${idx}"]`).forEach(e=>e.classList.add('ph'));}}
+ const m=App.rack[App.sel];if(UI.perf==='seq'&&m&&m.seqType===0&&isRunning()){const pat=m.pats[m.cur];const idx=m.playIdx!=null&&m.playPat===m.cur?m.playIdx:(m.playPat>=0&&m.playPat!==m.cur?-1:UI.step%pat.len);/* 속도·방향·체인을 따른 실제 재생 칸 */if(UI._ph!==idx){UI._ph=idx;document.querySelectorAll('#surf .cell.ph').forEach(e=>e.classList.remove('ph'));document.querySelectorAll(`#surf [data-st="${idx}"]`).forEach(e=>e.classList.add('ph'));}}
  if(UI.perf==='pads'||UI.perf==='keys'||UI.perf==='launch'||UI.perf==='factory'){document.querySelectorAll('#surf [data-n]').forEach(el=>{if(el._held)return;const f=UI.flash[+el.dataset.n];el.classList.toggle('on',!!(f&&now-f<110)||(UI.lat.has(+el.dataset.n)));});}
  if(UI.perf==='seq'&&m&&m.seqType===6)document.querySelectorAll('#surf [data-n]').forEach(el=>el.classList.toggle('on',m.sq.hold.has(+el.dataset.n)));
  const sc=$('scv');if(sc&&m)drawSeqCanvas(sc,m);if(UI.perf==='audio')ainTick();}
@@ -4836,7 +4844,7 @@ function renderPerf(){const m=App.rack[App.sel];const dv=$('dev');const fm=['fac
  if(UI.perf==='launch')b+=kk+`<div class="pb sep" data-a="grow">rows +${UI.grow||3}</div>`;
  if(UI.perf==='pads')b+=['play','roll','xy'].map(p=>`<div class="pb ${UI.pmode===p?'on o':''} ${p==='play'?'sep':''}" data-a="pmode:${p}">${p}</div>`).join('')+kk;
  if(UI.perf==='seq'&&m){b+=`<div class="pb sep o" data-a="stype">${SQT[m.seqType]} ▾</div><div class="pb ${m.seqOn?'on':''}" data-a="seqon">seq ${m.seqOn?'on':'off'}</div>`;
-  if(m.seqType===0)b+=`<div class="pb ${m.precord?'on':''}" data-a="prec">● rec</div>`+[0,1,2,3,4,5,6,7].map(i=>`<div class="pb ${m.cur===i?'on':''}" data-a="pat:${i}">${i+1}</div>`).join('')+`<div class="pb" data-a="len-">len −</div><div class="pb" data-a="len+">${m.pats[m.cur].len} +</div><div class="pb" data-a="rows-">▾</div><div class="pb" data-a="rows+">▴</div>`+(m.pats[m.cur].len>16?`<div class="pb" data-a="spg">page ${UI.spg+1}</div>`:'')+`<div class="pb" data-a="pdice">dice</div><div class="pb" data-a="rot">rotate</div><div class="pb" data-a="pcopy">copy → ${(m.cur+1)%8+1}</div><div class="pb" data-a="pclr">clear</div>`;
+  if(m.seqType===0)b+=seqBarHtml(m);
   if(m.seqType===1)b+=`<div class="pb ${m.precord?'on':''}" data-a="prec">● rec</div><div class="pb" data-a="erest">rest</div><div class="pb" data-a="edel">del</div><div class="pb" data-a="erate">${['1/16','1/8','1/4'][m.sq.erate]}</div><div class="pb" data-a="edice">dice</div><div class="pb" data-a="eclr">clear</div>`;
   if(m.seqType===2)b+=`<div class="pb" data-a="tsides">${m.sq.tom.sides} sides</div><div class="pb" data-a="trot">spin ${m.sq.tom.rot.toFixed(2)}</div><div class="pb" data-a="tgrav">gravity ${m.sq.tom.grav.toFixed(1)}</div><div class="pb" data-a="tdice">dice</div><div class="pb" data-a="tclr">clear</div>`;
   if(m.seqType===3)b+=`<div class="pb" data-a="skdice">dice</div><div class="pb" data-a="skclr">clear</div>`;
@@ -4850,7 +4858,7 @@ function renderPerf(){const m=App.rack[App.sel];const dv=$('dev');const fm=['fac
 function perfAction(a){const m=App.rack[App.sel];const[c,v]=a.split(':');switch(c){
  case 'grp':{if(UI.fold)setFold(false);const g=PGR.find(x=>x.id===v)||PGR[0];UI.perf=(UI.gsub&&UI.gsub[v])||g.s[0];if(UI.perf==='factory'&&UI.mode!=='rack')setMode('rack');break;}case 'tab':UI.perf=v;if(v==='factory'&&UI.mode!=='rack')setMode('rack');break;case 'game':gmSel(GM.i+1);break;case 'cvplay':if(CV.pv)cvStop();else cvPreview();break;case 'cvapply':cvApply();break;case 'cvm':cvSlots();CV.ms=(CV.ms+1)%8;break;case 'cvc':cvSlots();CV.cs=(CV.cs+1)%8;break;case 'cvbars':CV.bars=CV.bars%4+1;cvGen();break;case 'cvdice':if(UI.perf==='text'){const T=['광주의 밤은 빛으로 노래한다.','바다가 열리면 섬과 섬이 손을 잡는다!','오늘 점심은 뭐 먹을까?','Hello, little robot. Shall we dance?','대숲에 바람이 불면 마림바가 운다.','Every city has a song.'];CV.txt=T[Math.floor(Math.random()*T.length)];}else cvSample();cvGen();break;case 'gplay':if(m.seqOn)setSeq(m,false);else gmRun();break;case 'gundo':gmUndo();break;case 'gclr':gmClear();break;case 'fdice':facDiceSel();break;case 'gpat':m.cur=(m.cur+1)%8;break;case 'glen':{const p=m.pats[m.cur];const L=[16,32,64];gmLen(L[(L.indexOf(p.len)+1)%3]||16);break;}case 'ghelp':GM.help=!GM.help;break;case 'oct-':App.oct=Math.max(1,App.oct-1);break;case 'oct+':App.oct=Math.min(8,App.oct+1);break;case 'key':App.key=(App.key+1)%12;break;case 'scale':App.scale=(App.scale+1)%SCALES.length;break;
  case 'kfold':UI.kfold^=1;break;case 'kglide':UI.kglide^=1;break;case 'klatch':UI.klatch^=1;if(!UI.klatch){UI.lat.forEach(n=>m.live(n,0,false));UI.lat.clear();}break;case 'pmode':UI.pmode=v;break;case 'grow':UI.grow=((UI.grow||3)%5)+1;break;
- case 'stype':m.seqType=(m.seqType+1)%SQT.length;m.soft();m.sq.hold.clear();break;case 'seqon':setSeq(m,!m.seqOn);break;case 'prec':m.precord=!m.precord;if(m.precord&&!m.seqOn)setSeq(m,true);break;
+ case 'stype':m.seqType=(m.seqType+1)%SQT.length;m.soft();m.sq.hold.clear();break;case 'seqon':setSeq(m,!m.seqOn);break;case 'prec':m.precord=!m.precord;m._recPass=false;if(m.precord&&!m.seqOn)setSeq(m,true);break;
  case 'pat':m.cur=+v;break;case 'len-':{const p=m.pats[m.cur];p.len=Math.max(1,p.len-1);break;}case 'len+':{const p=m.pats[m.cur];p.len=Math.min(64,p.len+1);break;}case 'spg':UI.spg=(UI.spg+1)%Math.ceil(m.pats[m.cur].len/16);break;
  case 'rows-':UI.sv=isDrum(m)?0:Math.max(-14,UI.sv-1);break;case 'rows+':UI.sv=isDrum(m)?8:Math.min(21,UI.sv+1);break;
  case 'pdice':dicePattern(m);if(!m.seqOn)setSeq(m,true);break;case 'pclr':m.pats[m.cur]=newPat(m.pats[m.cur].len);break;case 'pcopy':{const j=(m.cur+1)%8;m.pats[j]=JSON.parse(JSON.stringify(m.pats[m.cur]));m.cur=j;break;}
@@ -4864,7 +4872,8 @@ function perfAction(a){const m=App.rack[App.sel];const[c,v]=a.split(':');switch(
  case 'hclr':m.sq.hold.forEach(n=>m.noteOff(n));m.sq.hold.clear();break;
  case 'chq':UI.chq=(UI.chq+1)%5;break;case 'cinv':UI.cinv=(UI.cinv+1)%3;break;case 'cbass':UI.cbass^=1;break;case 'strum':UI.strum^=1;break;case 'cadd':CP.add^=1;break;case 'crh':CP.rh=(CP.rh+1)%CRH.length;break;case 'cpre':openPick('cpre');return;case 'cdice':cpSetDeg(diceChords());break;
  case 'son':SONG.on=!SONG.on;if(SONG.on&&!isRunning())seqFree(true);break;case 'br':SONG.brush=+v;break;case 'slen-':SONG.len=Math.max(1,SONG.len-1);break;case 'slen+':SONG.len=Math.min(64,SONG.len+1);break;case 'sscr':UI.sscroll=(UI.sscroll+16)%64;break;
- case 'sdice':{for(let s=0;s<8;s++){for(let b=0;b<SONG.len;b++)SONG.cells[s][b]=Math.random()<(s<2?.85:.45)?(Math.random()<.5?0:1):-1;}break;}}
+ case 'sdice':{for(let s=0;s<8;s++){for(let b=0;b<SONG.len;b++)SONG.cells[s][b]=Math.random()<(s<2?.85:.45)?(Math.random()<.5?0:1):-1;}break;}
+ default:if(c==='sqtools'){openPick('sqtools');return;}if(SQA[c]&&m)SQA[c](m,v);}
  renderPerf();}
 function buildSurface(){const s=$('surf');s.innerHTML='';const W=s.clientWidth,H=s.clientHeight;const m=App.rack[App.sel];const gap=Math.max(4,W*.005);
  const add=(cls,x,y,w,h2,html,data)=>{const e=h('div',cls,html);e.style.cssText=`left:${x}px;top:${y}px;width:${w}px;height:${h2}px`;if(data)for(const k in data)e.dataset[k]=data[k];s.appendChild(e);return e;};
@@ -4890,7 +4899,7 @@ function buildSurface(){const s=$('surf');s.innerHTML='';const W=s.clientWidth,H
  else if(UI.perf==='seq'&&m){const t=m.seqType;
   if(t===0){const pat=m.pats[m.cur],dr=isDrum(m);const lw=W*.08,acc=dr?1:2,rows=8,ch=H/(rows+acc*.55+.2),cw=(W-lw)/16;const off=UI.spg*16;
    for(let r=0;r<rows;r++){const yy=(rows-1-r)*ch;let n,lab;if(dr){n=36+(UI.sv>=8?8:0)+r;lab=padName(m,n-36);}else{n=scaleNote(r+UI.sv,App.oct*12);lab=nn(n);}add('rl',0,yy,lw,ch,lab);
-    for(let c=0;c<16;c++){const i=off+c;const on=pat.st[i]&&pat.st[i].n.includes(n);add('cell'+(on?' on':'')+(c%4===0?' b4':'')+(i>=pat.len?' out':''),lw+c*cw+1,yy+1,cw-2,ch-2,'',{st:i,n});}}
+    for(let c=0;c<16;c++){const i=off+c;const q=pat.st[i];const on=q&&q.n.includes(n);const mk=on&&q?((q.p!=null&&q.p<1?' pr':'')+((q.r|0)>1?' rt':'')+(q.pl?' lk':'')+(q.c?' cd':'')):'';add('cell'+(on?' on':'')+mk+(UI.sqEdit&&UI.selStep===i?' sel':'')+(c%4===0?' b4':'')+(i>=pat.len?' out':''),lw+c*cw+1,yy+1,cw-2,ch-2,on&&q&&(q.r|0)>1?'<i>'+'·'.repeat(q.r)+'</i>':'',{st:i,n});}}
    const yA=rows*ch+ch*.1;['acc','sld'].slice(0,acc).forEach((k,j)=>{add('rl',0,yA+j*ch*.55,lw,ch*.5,k==='acc'?'accent':'slide');for(let c=0;c<16;c++){const i=off+c;const on=pat.st[i]&&(k==='acc'?pat.st[i].a:pat.st[i].s);add('cell '+k+(on?' on':''),lw+c*cw+1,yA+j*ch*.55,cw-2,ch*.5-2,'',{[k]:i});}});}
   else if(t===1){const E=m.sq.endless;const cw=Math.max(40,W/16),chh=Math.min(40,H*.18);E.forEach((n,i)=>{add('chip',(i%16)*cw+2,Math.floor(i/16)*(chh+4),cw-4,chh,n<0?'—':nn(n),{ei:i});});keyboard(0,H*.42,W,H*.58,App.oct);}
   else if(t===2){const cs=Math.min(H,W*.42);const cv=h('canvas');cv.id='scv';cv.style.cssText=`left:0;top:0;width:${cs}px;height:${cs}px`;cv.width=cs*2;cv.height=cs*2;s.appendChild(cv);keyboard(cs+gap*2,0,W-cs-gap*2,H,App.oct,10);}
@@ -4982,6 +4991,7 @@ function bindSurface(){const s=$('surf');const P=new Map();
   if(d.ab){const b=ABT.find(q=>q.id===d.ab);if(b)b.f();setTimeout(ainTick,60);return;}
   if(el.id==='fcv'){st.fac=1;const q=fpt(el,e);facDown(q[0],q[1]);return;}
   if(d.rib){ribbon(el,e);return;}if(el.tagName==='CANVAS'){canvasDraw(st,el,e,true);return;}
+  if(d.st!=null&&UI.sqEdit){/* 스텝 편집: 칸을 누르면 그 스텝을 고르고 노브가 step 페이지로 */UI.selStep=+d.st;const pg=rackPages(m).findIndex(q=>q.n==='step');if(pg>=0&&UI.mode==='rack')UI.page.rack=pg;renderPerf();return;}
   if(d.st!=null){const pat=m.pats[m.cur];const i=+d.st,n=+d.n;const stp=pat.st[i];if(st.paint===null)st.paint=!stp.n.includes(n);if(st.paint){if(!stp.n.includes(n)){if(!isDrum(m)&&(m.p.mode===1||m.p.mode===2||m.model.acc))stp.n=[];stp.n.push(n);}m.play(n,.75,0,.12);}else stp.n=stp.n.filter(x=>x!==n);refreshCells();return;}
   if(d.acc!=null||d.sld!=null){const pat=m.pats[m.cur];const i=+(d.acc??d.sld);const k=d.acc!=null?'a':'s';if(st.paint===null)st.paint=!pat.st[i][k];pat.st[i][k]=st.paint?1:0;el.classList.toggle('on',!!st.paint);return;}
   if(d.sc!=null){const[r,b]=d.sc.split(',').map(Number);SONG.cells[r][b]=SONG.brush;el.classList.toggle('on',SONG.brush>=0);el.innerHTML=SONG.brush>=0?`<span style="color:#fff;font-size:var(--f9);padding:3px 5px;display:block">${SONG.brush+1}</span>`:'';return;}
@@ -5125,5 +5135,97 @@ function syxImport(m){pickFile('.syx,.SYX,.mid,application/octet-stream',false,a
  if(m.model.e!==tgt){const id=tgt==='dx7'?'dx7':'juno';m.panic();m.chain.load([]);m.setModel(id,true);}
  const md=m.model;md.pre=md.pre.filter(x=>!x.syx);const at=md.pre.length;L.forEach(x=>{const pr=[x.name,x.p];pr.syx=1;md.pre.push(pr);});
  m.applyPreset(at);toast(fs[0].name+': '+L.length+'개 음색'+(L.bad?' (체크섬 불일치, 그대로 읽음)':''));renderPerf&&renderPerf();});}
+
+/* ===== 패턴 시퀀서 강화 =====
+   스텝마다: 노트들 n, 액센트 a, 슬라이드 s, 길이 l(스텝), 벨로시티 v, 확률 p(0–1), 조건 c, 래칫 r(1–4), 마이크로 타이밍 o(-0.5–0.5 스텝), 파라미터 락 pl{키:값}
+   패턴마다: 길이 len, 속도 spd(SQSPD 인덱스), 방향 dir. 기기마다: 패턴 체인 sq.chain, 되돌리기 sq.undo
+   예전 프로젝트의 스텝(n, a, s, l, v만 있음)은 그대로 재생된다 */
+const SQSPD=[.25,.5,.75,1,1.5,2],SQSPDN=['1/4','1/2','3/4','1','3/2','2'];
+const SQDIR=['fwd','rev','ping','rnd'];
+const SQCOND=['always','1:2','2:2','1:3','2:3','3:3','1:4','2:4','3:4','4:4','fill','not fill','first','not first','prev','not prev'];
+App.fill=false;
+/* 방향에 따라 k번째 스텝의 칸 번호 */
+function sqIdx(k,len,dir){const i=((k%len)+len)%len;if(dir===1)return len-1-i;if(dir===2){const c=Math.max(1,2*len-2),j=((k%c)+c)%c;return j<len?j:c-j;}if(dir===3){let x=Math.imul(k+1,2654435761)>>>0;x^=x>>>15;return x%len;}return i;}
+/* 조건: 반복 횟수 it(0부터), fill 버튼, 처음 한 번, 같은 트랙의 바로 앞 조건 스텝 결과 */
+function sqCond(m,c,it){if(!c)return true;const s=SQCOND[c]||'always';
+ if(s.includes(':')){const[a,b]=s.split(':').map(Number);return it%b===a-1;}
+ switch(s){case 'fill':return App.fill;case 'not fill':return!App.fill;case 'first':return it===0;case 'not first':return it>0;case 'prev':return!!m._prev;case 'not prev':return!m._prev;}return true;}
+/* 스텝 하나 재생: 조건·확률·래칫·마이크로 타이밍·파라미터 락 */
+function sqPlayStep(m,st,it,tt,sdur){
+ const pl=st&&st.pl,had=m._pl||{};const now=X.currentTime;
+ /* 앞 스텝에서 락이 걸렸고 이번 스텝에는 없는 키는 원래 값으로 */
+ for(const k in had)if(!pl||!(k in pl)){m.node.port.postMessage({t:'pa',k,v:m.p[k],at:Math.max(now,tt)});}
+ m._pl={};
+ if(!st||!st.n.length){m.slideNext=false;return;}
+ if(st.c){const ok=sqCond(m,st.c,it);const s=SQCOND[st.c];if(s!=='prev'&&s!=='not prev')m._prev=ok;if(!ok){m.slideNext=false;return;}}
+ if(st.p!=null&&st.p<1&&Math.random()>=st.p){m.slideNext=false;if(st.c)m._prev=false;return;}
+ let t0=tt+(st.o||0)*sdur;if(t0<now)t0=now;
+ if(pl)for(const k in pl){m.node.port.postMessage({t:'pa',k,v:pl[k],at:t0});m._pl[k]=1;}
+ const sl2=m.slideNext;const r=Math.max(1,Math.min(4,st.r|0||1));const vel=st.v!=null?st.v:(st.a?1:.78);
+ const d=st.l?sdur*st.l*.96:st.s?sdur*1.05+.01:sdur*(m.gate||.55);
+ if(r===1)st.n.forEach(n=>m.play(n,vel,t0,d,{sl:sl2,ac:st.a}));
+ else for(let j=0;j<r;j++){const tj=t0+j*sdur/r;st.n.forEach(n=>m.play(n,Math.max(.1,vel*(1-.12*j)),tj,sdur/r*.8,{ac:st.a&&j===0}));}
+ m.slideNext=!!st.s;}
+/* 격자 한 칸(g)에 해당하는 이 기기의 스텝들. 패턴 속도가 1이 아니면 한 칸에 0개, 1개 또는 여러 개 */
+function sqTick(m,g,t,dur,fixed,gBase){
+ const first=m.cur,ch=m.sq.chain&&m.sq.chain.length&&!fixed?m.sq.chain:null;
+ const p0=fixed||m.pats[ch?ch[0]:first];const spd=SQSPD[p0.spd??3];
+ if(m._lg==null||g!==m._lg+1){m._k0=Math.floor((g-(gBase||0))*spd+1e-9);m._prev=false;}m._lg=g;
+ const gg=g-(gBase||0);const k0=Math.floor(gg*spd+1e-9),k1=Math.floor((gg+1)*spd+1e-9);
+ for(let k=k0;k<k1;k++){const sdur=dur/spd;let tt=t+(k/spd-gg)*dur;const kk=k-(fixed?0:m._k0);if(kk%2===1)tt+=App.swing*sdur*.6;
+  let pat=p0,pi=ch?ch[0]:first,local=kk;
+  if(ch){const tot=ch.reduce((a,i)=>a+m.pats[i].len,0)||1;let r=((kk%tot)+tot)%tot;for(const i of ch){const L=m.pats[i].len;if(r<L){pat=m.pats[i];pi=i;local=r+Math.floor(kk/tot)*L;break;}r-=L;}m.playPat=pi;}else m.playPat=fixed?-1:first;
+  const len=Math.max(1,pat.len),idx=sqIdx(local,len,pat.dir|0),it=Math.floor(local/len);m.playIdx=idx;
+  sqPlayStep(m,pat.st[idx],it,tt,sdur);}}
+/* ---- 녹음: 벨로시티, 길이(손을 뗄 때), 세게 친 음은 액센트. 녹음을 켤 때마다 되돌리기 지점 ---- */
+function sqSnap(m){const u=m.sq.undo||(m.sq.undo=[]);u.push({i:m.cur,p:JSON.stringify(m.pats[m.cur])});if(u.length>16)u.shift();}
+function sqUndo(m){const u=m.sq.undo;if(!u||!u.length){toast('되돌릴 것이 없음');return;}const s=u.pop();m.pats[s.i]=JSON.parse(s.p);m.cur=s.i;toast('패턴 '+(s.i+1)+' 되돌림');}
+function recordStep(m,n,v){if(!m._recPass){sqSnap(m);m._recPass=true;}const L=sl();const p=posAt(X.currentTime);const pat=m.pats[m.cur];const spd=SQSPD[pat.spd??3];
+ const g=Math.round(p/L*spd);const idx=sqIdx(g,pat.len,pat.dir|0);const st=pat.st[idx];if(!st.n.includes(n))st.n.push(n);st.v=Math.round((v??.8)*100)/100;if(v>.95)st.a=1;
+ (m._rec||(m._rec={}))[n]={st,t:X.currentTime};}
+function recordEnd(m,n){const r=m._rec&&m._rec[n];if(!r)return;delete m._rec[n];const pat=m.pats[m.cur];const sd=slS()/SQSPD[pat.spd??3];const k=Math.round((X.currentTime-r.t)/sd);if(k>=2)r.st.l=Math.min(16,k);}
+/* ---- 패턴 도구 ---- */
+function sqRange(m){const p=m.pats[m.cur];return{p,s:p.st.slice(0,p.len)};}
+function sqShift(m,d){sqSnap(m);const{p,s}=sqRange(m);if(d>0)s.unshift(s.pop());else s.push(s.shift());p.st.splice(0,p.len,...s);}
+function sqTrans(m,d){sqSnap(m);const{s}=sqRange(m);const dr=isDrum(m);s.forEach(st=>{st.n=st.n.map(n=>dr?n:Math.max(0,Math.min(127,n+d)));});}
+function sqRev(m){sqSnap(m);const{p,s}=sqRange(m);s.reverse();p.st.splice(0,p.len,...s);}
+function sqDouble(m){sqSnap(m);const p=m.pats[m.cur];const L=p.len;if(L>32){toast('64칸이 최대');return;}for(let i=0;i<L;i++)p.st[i+L]=JSON.parse(JSON.stringify(p.st[i]));p.len=L*2;}
+function sqHuman(m){sqSnap(m);const{s}=sqRange(m);s.forEach(st=>{if(!st.n.length)return;st.o=Math.round((Math.random()-.5)*.16*100)/100;st.v=Math.round(Math.max(.3,Math.min(1,(st.v??.78)+(Math.random()-.5)*.25))*100)/100;});}
+/* 유클리드 리듬(Bjorklund): len 칸에 k번을 고르게. 드럼은 고른 패드 줄, 선율은 으뜸음 줄에 */
+function euclid(k,n){const out=[];for(let i=0;i<n;i++)out.push(((i*k)%n)<k?1:0);return out;}
+function sqEuclid(m,k){sqSnap(m);const{s}=sqRange(m);const n=isDrum(m)?36+App.selPad:scaleNote(0,App.oct*12);const e=euclid(k,s.length);s.forEach((st,i)=>{st.n=st.n.filter(x=>x!==n);if(e[i])st.n.push(n);});}
+/* ---- 스텝 편집 페이지(노브 4개 × 2): 고른 스텝의 벨로시티·확률·래칫·마이크로, 길이·조건·패턴 속도·방향 ---- */
+function sqSel(m){const p=m.pats[m.cur];const i=Math.max(0,Math.min(p.len-1,UI.selStep|0));return{p,i,st:p.st[i]};}
+function seqPages(m){if(!m||m.seqType!==0)return[];const S_=(l,mn,mx,d,c,o)=>S(l,mn,mx,d,c,o);const g=()=>sqSel(m);
+ return[{n:'step',it:[it('velocity',S_('sv',.05,1,.78),()=>g().st.v??(g().st.a?1:.78),v=>{g().st.v=Math.round(v*100)/100;},v=>(v*100|0)+''),
+   it('chance',S_('sp',0,1,1),()=>g().st.p??1,v=>{g().st.p=Math.round(v*100)/100;},v=>(v*100|0)+'%'),
+   it('ratchet',S_('sr',1,4,1,'int'),()=>g().st.r||1,v=>{g().st.r=v|0;},v=>'×'+(v|0)),
+   it('nudge',S_('so',-.5,.5,0),()=>g().st.o||0,v=>{g().st.o=Math.round(v*100)/100;},v=>(v>0?'+':'')+(v*100|0)+'%')]},
+  {n:'step+',it:[it('length',S_('sl',0,16,0,'int'),()=>g().st.l||0,v=>{g().st.l=v|0;},v=>v?(v|0)+' st':'gate'),
+   it('condition',S_('sc',0,SQCOND.length-1,0,'sel',SQCOND),()=>g().st.c||0,v=>{g().st.c=v|0;}),
+   it('speed',S_('ss',0,5,3,'sel',SQSPDN),()=>g().p.spd??3,v=>{g().p.spd=v|0;}),
+   it('direction',S_('sd',0,3,0,'sel',SQDIR),()=>g().p.dir|0,v=>{g().p.dir=v|0;})]}];}
+/* 파라미터 락: lock을 켜고 스텝을 고른 채 노브를 돌리면 그 스텝에만 값이 걸린다(소리는 바로 미리 듣기) */
+function sqLock(m,k,v){const{st}=sqSel(m);(st.pl||(st.pl={}))[k]=v;m.node.port.postMessage({t:'pa',k,v,at:0});}
+function sqUnlock(m){const{st}=sqSel(m);delete st.pl;m.node.port.postMessage({t:'eng',e:m.e,p:m.full()});}
+/* ---- 시퀀서 막대 버튼 동작 ---- */
+const SQA={sqlen:m=>setTimeout(()=>openPick('sqlen'),0),sqpat:m=>setTimeout(()=>openPick('sqpat'),0),sqedit:m=>{if(!UI.sqEdit){UI.sqEdit=1;UI.sqLock=0;}else if(!UI.sqLock)UI.sqLock=1;else{UI.sqEdit=0;UI.sqLock=0;}},sqlock:m=>{UI.sqLock^=1;if(UI.sqLock)UI.sqEdit=1;},sqfill:()=>{App.fill=!App.fill;},
+ sqspd:m=>{const p=m.pats[m.cur];p.spd=((p.spd??3)+1)%SQSPD.length;},sqdir:m=>{const p=m.pats[m.cur];p.dir=((p.dir|0)+1)%SQDIR.length;},
+ sqshl:m=>sqShift(m,-1),sqshr:m=>sqShift(m,1),'sqtr-':m=>sqTrans(m,-1),'sqtr+':m=>sqTrans(m,1),sqrev:sqRev,sqdbl:sqDouble,sqhum:sqHuman,squndo:sqUndo,
+ sqcadd:m=>{const c=m.sq.chain||(m.sq.chain=[]);if(c.length<16)c.push(m.cur);toast('체인: '+c.map(i=>i+1).join(' → '));},sqcclr:m=>{m.sq.chain=[];toast('체인 비움');},
+ squnlock:m=>sqUnlock(m)};
+/* 시퀀서 막대: 녹음, 패턴 1–8, 길이, 스텝 편집·락·fill, 속도·방향, 체인, 도구 메뉴. 줄 이동(▾▴)은 선율 악기만 */
+function seqBarHtml(m){if(m.seqType!==0)return'';const p=m.pats[m.cur],c=m.sq.chain||[];const pb=(a,l,on,o,nw)=>`<div class="pb${on?' on':''}${o?' o':''}${nw?' nw':''}" data-a="${a}">${l}</div>`;
+ const tag=((p.spd??3)!==3?' ×'+SQSPDN[p.spd]:'')+((p.dir|0)?['','←','↔','?'][p.dir]:'');/* 속도·방향은 step+ 노브 페이지, 바뀌었으면 패턴 버튼에 표시 */
+ return pb('prec','● rec',m.precord)+pb('sqpat','P'+(m.cur+1)+tag+(m.playPat>=0&&m.playPat!==m.cur&&isRunning()?' ▸'+(m.playPat+1):''),0,1)+pb('sqlen',p.len+' st',0,1)+(p.len>16?pb('spg','pg'+(UI.spg+1),0,0,1):'')+(isDrum(m)?'':pb('rows-','▾',0,0,1)+pb('rows+','▴',0,0,1))
+  +`<div class="pb sep${UI.sqEdit?' on':''}${UI.sqLock?' o':''}" data-a="sqedit">${UI.sqLock?'lock':'step'}</div>`+pb('sqfill','fill',App.fill)/* step 버튼: 끔 → 스텝 편집 → 파라미터 락 → 끔 */
+  +pb('sqcadd',c.length?'ch '+c.map(i=>i+1).join(''):'chain +',c.length)+(c.length?pb('sqcclr','×',0,0,1):'')+pb('sqtools','tools',0,1);}
+/* 도구 고르기 창 */
+if(typeof PICK!=='undefined'){
+ PICK.sqtools=m=>({t:'패턴 도구',o:[{l:'undo',d:'녹음·도구 전으로'},{l:'dice',d:'무작위 패턴'},{l:'copy → '+((m.cur+1)%8+1),d:'다음 칸에 복사'},{l:'clear',d:'패턴 비우기'},{l:'← shift',d:'한 칸 앞으로'},{l:'shift →',d:'한 칸 뒤로'},{l:'transpose −',d:'반음 내림'},{l:'transpose +',d:'반음 올림'},{l:'reverse',d:'거꾸로'},{l:'double',d:'길이 두 배로 복사'},{l:'humanize',d:'타이밍·세기를 조금씩'},{l:'euclid …',d:'고른 줄에 고르게 찍기'},{l:'unlock step',d:'고른 스텝의 파라미터 락 지우기'}],cur:-1,cols:3,
+  set:i=>{const f=[()=>sqUndo(m),()=>{sqSnap(m);dicePattern(m);if(!m.seqOn)setSeq(m,true);},()=>{const j=(m.cur+1)%8;m.pats[j]=JSON.parse(JSON.stringify(m.pats[m.cur]));m.cur=j;},()=>{sqSnap(m);m.pats[m.cur]=newPat(m.pats[m.cur].len);},()=>sqShift(m,-1),()=>sqShift(m,1),()=>sqTrans(m,-1),()=>sqTrans(m,1),()=>sqRev(m),()=>sqDouble(m),()=>sqHuman(m),()=>setTimeout(()=>openPick('sqeuc'),0),()=>sqUnlock(m)][i];f&&f();}});
+ PICK.sqpat=m=>({t:'패턴 (체인 안에 든 것은 ·)',o:[0,1,2,3,4,5,6,7].map(i=>({l:(i+1)+((m.sq.chain||[]).includes(i)?' ·':''),d:m.pats[i].st.slice(0,m.pats[i].len).filter(q=>q.n.length).length+' steps · '+m.pats[i].len})),cur:m.cur,cols:4,set:i=>{m.cur=i;}});
+ PICK.sqlen=m=>({t:'패턴 길이',o:[1,2,3,4,5,6,7,8,12,16,24,32,48,64].map(n=>({l:String(n)})),cur:[1,2,3,4,5,6,7,8,12,16,24,32,48,64].indexOf(m.pats[m.cur].len),cols:7,set:i=>{m.pats[m.cur].len=[1,2,3,4,5,6,7,8,12,16,24,32,48,64][i];UI.spg=0;}});
+ PICK.sqeuc=m=>({t:'유클리드: 몇 번 칠까 ('+m.pats[m.cur].len+'칸)',o:[2,3,4,5,6,7,8,9,10,11,12,13].map(k=>({l:k+' / '+m.pats[m.cur].len})),cur:-1,cols:6,set:i=>sqEuclid(m,i+2)});}
 </script>
 </body></html>

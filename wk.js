@@ -741,6 +741,7 @@ class SynthP extends AudioWorkletProcessor{
   case 'eng':this.e=m.e;this.vs=[];this.held=[];this.p=Object.assign({},m.p);this.base=Object.assign({},m.p);if(m.e==='wtx'){buildWT(this.p.wa);buildWT(this.p.wb);}if(m.e==='va'||m.e==='inp'){buildWT(this.p.wt);}break;
   case 'p':this.base[m.k]=m.v;this.p[m.k]=m.v;if(m.k==='wt'||m.k==='wa'||m.k==='wb')buildWT(m.v);break;
   case 'ev':this.q.push(m);if(this.q.length>1)this.q.sort((a,b)=>a.at-b.at);break;
+  case 'pa':/* 시간 지정 파라미터(시퀀서 파라미터 락): base는 두고 p만 바꾼다 */if(!m.at){this.p[m.k]=m.v;break;}this.q.push({k:'p',key:m.k,v:m.v,at:m.at});if(this.q.length>1)this.q.sort((a,b)=>a.at-b.at);break;
   case 'panic':this.q=[];this.vs=[];this.held=[];if(this.tk)this.tk.on=false;break;
   case 'soft':this.q=this.q.filter(x=>x.k==='off');this.held=[];this.vs.forEach(v=>this.rel(v));break;
   case 'reg':this.reg=m.r||[];break;
@@ -818,7 +819,7 @@ class SynthP extends AudioWorkletProcessor{
    if(this.arpOn()){if(!this.held.length)this.rel(v);return;}
    if(this.held.length){if(e==='mgd'){v.tn=Math.min(...this.held);v.sl=true;}else if(v.tn===n){v.tn=this.held[this.held.length-1];v.sl=true;}}else this.rel(v);return;}
   for(const v of this.vs)if(v.n===n&&!v.rel)this.rel(v);}
- handle(m){switch(m.k){case 'on':this.on(m);break;case 'off':this.off(m);break;
+ handle(m){switch(m.k){case 'on':this.on(m);break;case 'off':this.off(m);break;case 'p':this.p[m.key]=m.v;break;
   case 'tplay':if(this.song){this.tk=new Trk(this.song);this.tk.on=true;}break;case 'tstop':this.tk=null;break;}}
  process(ins,outs){const o=outs[0];const L=o[0],R=o[1]||o[0];const n=L.length;const inp=ins[0]&&ins[0][0];this.prep();const p=this.p,k=this.k;const t0=currentTime;const R_=(ENG[this.e]||ENG.va)[1];
   let nextT=this.q.length?this.q[0].at:1e9;const arp=this.arpOn();let pk=0;
