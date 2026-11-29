@@ -31,9 +31,10 @@ html,body{margin:0;height:100%;background:#b9b7b1;overflow:hidden;font-family:va
 .k .led.a{background:var(--orange);} .k .led.r{background:var(--red);} .k .led.g{background:var(--green);} .k .led.m{background:#8a8882;}
 .k .num{font-size:var(--f14);font-weight:400;}
 .k.soft{font-size:var(--f11);color:var(--ink);}
-.k.soft span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:92%;}
+.k.soft span{white-space:nowrap;overflow:hidden;display:block;max-width:94%;text-align:center;}
 .slot b{font-weight:500;font-size:var(--f11);white-space:nowrap;}
-.slot small{font-size:var(--f9);color:var(--g5);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:92%;}
+.slot b{display:block;max-width:94%;overflow:hidden;text-align:center;}
+.slot small{font-size:var(--f9);color:var(--g5);display:block;width:94%;max-height:2.3em;line-height:1.12;overflow:hidden;text-align:center;word-break:keep-all;overflow-wrap:normal;}
 .slot.on small{color:#9a9894;}
 .slot .lv{position:absolute;left:4px;right:4px;bottom:3px;height:2px;background:transparent;}
 .slot .lv i{display:block;height:100%;width:0;background:var(--orange);}
