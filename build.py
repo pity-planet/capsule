@@ -13,4 +13,6 @@ dxa=wk_src[wk_src.index('/*DXA*/'):wk_src.index('/*DXA-END*/')]
 wtm+='\n'+dxa
 js='\n'.join(open(f).read() for f in ['awshim.js','defs.js',*DEFF,'fx.js','pedals.js','games.js','games2.js','convert.js','app.js','ui.js','ui2.js','fxchar.js','panels.js','wxscene.js','pianoscene.js','regions.js','ui3.js','workflow.js','syx.js'])
 assert '</script' not in wk and '</script' not in js
+# 서버에서 열 때 AudioWorklet이 바로 읽는 파일(index.html 안에도 같은 내용이 들어간다)
+open('worklet.js','w').write(wk)
 open('index.html','w').write(shell.replace('/*CSS*/',css).replace('/*WK*/',wk).replace('/*WK2*/',wk).replace('/*JS*/',wtm+'\n'+js))
