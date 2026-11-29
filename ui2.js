@@ -58,10 +58,11 @@ function drawParams(g,W,H,Ly){const items=curItems();const cw=(W*.95)/4;const fl
   T_fit(g,q.l,x+fl*1.1,y+fl*.95,fl,cw*.92-fl*1.1,'#a5a5a5','left',0,tabShort);T_fit(g,String(txt),x,y+fl*1.25+fv*.92,fv,cw*.92,'#ffffff','left',1);
   if(n>=0){g.fillStyle='#262626';g.fillRect(x,y+Ly.ph*.9,cw*.9,Math.max(3,Ly.ph*.04));g.fillStyle=LC[i];g.fillRect(x,y+Ly.ph*.9,cw*.9*n,Math.max(3,Ly.ph*.04));}}}
 /* ---------- boot ---------- */
-function drawBoot(g,W,H,t){const cx=W/2,cy=H*.44,r=H*.13;const a=Math.min(1,t*2.4),fade=t>.82?1-(t-.82)*5.5:1;g.globalAlpha=Math.max(0,fade);g.strokeStyle='#ececec';g.lineWidth=Math.max(1.5,H*.006);
- [-1,1].forEach((s,i)=>{g.save();g.translate(cx+s*r*1.5,cy);g.rotate(t*6*(i?1:-1));g.beginPath();g.arc(0,0,r*a,0,Math.PI*2);g.stroke();for(let k=0;k<3;k++){const an=k*2.094;L(g,Math.cos(an)*r*.2,Math.sin(an)*r*.2,Math.cos(an)*r*.55*a,Math.sin(an)*r*.55*a);}g.restore();});
- L(g,cx-r*1.5,cy+r,cx-r*1.5+r*3*Math.min(1,t*1.8),cy+r);g.fillStyle='#ff6c30';Ci(g,cx,cy+r,H*.012*a,1);
- T_(g,'OR–4',cx,cy+r*2.4,H*.085,'#f2f2f2','center',1);T_(g,'8 track tape workstation  v.2.0.0',cx,cy+r*2.4+H*.07,H*.038,'#777','center');g.globalAlpha=1;}
+function drawBoot(g,W,H,t){const cx=W/2,cy=H*.44;const fade=t>.82?1-(t-.82)*5.5:1;g.globalAlpha=Math.max(0,fade);
+ /* 캡슐 윤곽이 그려지고, 안쪽 불이 켜진 뒤 이름이 뜬다 */const pw=Math.min(W*.46,H*.95),ph=pw*.34,r=ph/2,x0=cx-pw/2,y0=cy-ph/2;const per=2*(pw-ph)+Math.PI*ph;const a=Math.min(1,t*2.2);
+ g.strokeStyle='#ececec';g.lineWidth=Math.max(1.5,H*.005);g.setLineDash([per*a,per]);g.beginPath();g.moveTo(x0+r,y0);g.lineTo(x0+pw-r,y0);g.arc(x0+pw-r,cy,r,-Math.PI/2,Math.PI/2);g.lineTo(x0+r,y0+ph);g.arc(x0+r,cy,r,Math.PI/2,Math.PI*1.5);g.stroke();g.setLineDash([]);
+ const on=Math.max(0,Math.min(1,(t-.3)*4));g.fillStyle=`rgba(255,108,48,${on})`;Ci(g,x0+r,cy,ph*.09,1);g.globalAlpha=Math.max(0,fade)*Math.max(0,Math.min(1,(t-.4)*3));
+ T_(g,'capsule',cx+ph*.18,cy+ph*.15,ph*.42,'#f2f2f2','center');T_(g,'@yhk',cx,y0+ph+H*.1,H*.042,'#8a8a8a','center');g.globalAlpha=1;}
 /* ---------- tape ---------- */
 function drawTape(g,W,H,Ly){const p=tapePos(),sr=X.sampleRate,Lt=T.len,prog=p/Lt;const top=Ly.sy,rh=Ly.sh*.3;const rr2=rh*.44,cy=top+rh*.5;const xs=[W*.3,W*.7];T.reelA=(T.reelA||0)+(T.playing?T.spd:0.003)*.07;
  [0,1].forEach(i=>{const x=xs[i],fill=i===0?1-prog*.7:.3+prog*.7;g.strokeStyle='#2a2a2a';g.lineWidth=1;Ci(g,x,cy,rr2);g.fillStyle='#151515';Ci(g,x,cy,rr2*(.38+.58*fill),1);g.strokeStyle=i?'#ff6c30':'#4a8dff';g.lineWidth=Math.max(1.5,H*.005);

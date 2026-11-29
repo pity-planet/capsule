@@ -79,7 +79,7 @@ function demoMod(){/* tiny generated 4ch module */const sr=8287,mkS=(len,fn,vol)
  const sq=mkS(64,i=>i<32?.5:-.5,48);sq.ll=64;const saw=mkS(64,i=>i/32-1,40);saw.ll=64;const kick=mkS(3000,i=>Math.sin(2*Math.PI*i/sr*(60+300*Math.exp(-i/300)))*Math.exp(-i/1200),64);const hat=mkS(900,i=>(Math.random()*2-1)*Math.exp(-i/150),40);
  const P=[428,381,339,320,285,254,226,214];const pat=new Uint8Array(64*4*4);const put=(r,c,per,s,ef,pr)=>{const o=(r*4+c)*4;pat[o]=(s&0xf0)|((per>>8)&15);pat[o+1]=per&255;pat[o+2]=((s&15)<<4)|(ef&15);pat[o+3]=pr||0;};
  const bass=[0,0,3,0,5,0,3,4];const mel=[7,5,4,2,4,5,7,7];for(let r=0;r<64;r++){if(r%8===0)put(r,0,856,3);if(r%4===2)put(r,3,214,4,12,30);if(r%2===0)put(r,1,P[bass[(r/2|0)%8]]*2,1,0,0);if(r%8===0)put(r,2,P[mel[(r/8|0)%8]],2,0,0x37);}
- return{nch:4,smp:[sq,saw,kick,hat],ord:[0,0],len:2,rst:0,pats:[pat],name:'or4 demo'};}
+ return{nch:4,smp:[sq,saw,kick,hat],ord:[0,0],len:2,rst:0,pats:[pat],name:'capsule demo'};}
 /* ---------- mic ---------- */
 App.getMic=function(){if(App.mic)return Promise.resolve(App.mic);if(App.micP)return App.micP;if(!navigator.mediaDevices)return Promise.resolve(null);
  App.micP=navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}}).then(s=>{App.mic=X.createMediaStreamSource(s);App.micG=G(1);App.mic.connect(App.micG);return App.mic;}).catch(e=>{UI.toast&&UI.toast('입력 장치를 열 수 없음');App.micP=null;return null;});return App.micP;};
