@@ -9,7 +9,7 @@ global.sampleRate=+(process.env.SR||48000);global.currentTime=0;
 global.AudioWorkletProcessor=class{constructor(){this.port={postMessage(){},onmessage:null};}};
 const PR={};global.registerProcessor=(n,c)=>PR[n]=c;
 {const R=path.join(__dirname,'../..');const fl=fs.readdirSync(path.join(R,'eng')).filter(f=>f.endsWith('.js')&&!f.endsWith('.defs.js')).sort().map(f=>path.join(R,'eng',f));
- const src=[path.join(R,'wk.js'),...fl].map(f=>fs.readFileSync(f,'utf8')).join('\n')+'\n;globalThis.FXM=FXM;globalThis.FZ={FzOS4,FzDio,FzBQ};';
+ const src=[path.join(R,'wk.js'),...fl].map(f=>fs.readFileSync(f,'utf8')).join('\n')+'\n;globalThis.FXM=FXM;globalThis.FZ={FzOS4,FzDio,FzBQ,FzTS};';
  new Function('sampleRate','currentTime','AudioWorkletProcessor','registerProcessor',src.replace(/\bcurrentTime\b/g,'globalThis.currentTime'))(sampleRate,0,global.AudioWorkletProcessor,global.registerProcessor);}
 const SR=sampleRate,FXM=globalThis.FXM;
 const only=process.argv.slice(2);
@@ -177,6 +177,19 @@ T.flt=()=>{console.log('[필터]');
  {const r=proc(mk('flt',{type:0,cut:800,res:25}),noise(.01,2));note('lp24 최대 공진 잡음 입력 최대 '+peak(r.L).toFixed(2));ok(!r.bad&&peak(r.L)<3,'래더 공진');}
  {const g=pos=>{let best=0,bf=0;for(let f=200;f<4000;f*=1.08){const v=resp({type:4,pos,res:8},f);if(v>best){best=v;bf=f;}}return bf;};const a=g(0),b=g(1);note('wah 봉우리: 발 뒤 '+a.toFixed(0)+' Hz, 발 앞 '+b.toFixed(0)+' Hz (350~2200)');ok(a<450&&b>1700,'wah 범위');}
  {const r=proc(mk('flt',{type:2,cut:1000,res:6,ldep:1,lhz:2}),noise(.3,6));const h=new FZ.FzBQ().set('bp',1000,4);const y=new Float32Array(r.L.length);for(let i=0;i<y.length;i++)y[i]=h.run(r.L[i]);const rr=amRate(y.subarray(SR),.8,5);note('autofilter LFO 2 Hz -> '+rr.toFixed(2)+' Hz');ok(Math.abs(rr/2-1)<.12,'autofilter LFO');}};
+/* 앰프: 톤 스택 아날로그 식과 쌍선형 결과 비교, 노브 응답, 안정성 */
+T.amp=()=>{console.log('[앰프]');
+ const ana=(T_,f)=>{const[,b1,b2,b3,a0,a1,a2,a3]=T_.an;const w=2*Math.PI*f;const nr=-b2*w*w,ni=b1*w-b3*w*w*w,dr=a0-a2*w*w,di=a1*w-a3*w*w*w;return 20*Math.log10(Math.hypot(nr,ni)/Math.hypot(dr,di));};
+ const dig=(T_,f)=>{const w=2*Math.PI*f/SR;let nr=0,ni=0,dr=1,di=0;for(let k=0;k<4;k++){nr+=T_.b[k]*Math.cos(w*k);ni-=T_.b[k]*Math.sin(w*k);}for(let k=1;k<4;k++){dr+=T_.a[k]*Math.cos(w*k);di-=T_.a[k]*Math.sin(w*k);}return 20*Math.log10(Math.hypot(nr,ni)/Math.hypot(dr,di));};
+ for(const kind of['fender','marshall']){const t=new FZ.FzTS().set(kind,.5,.5,.5);let w=0;const rows=[];for(const f of[50,100,300,500,1000,3000,8000]){const a=ana(t,f),d=dig(t,f);w=Math.max(w,Math.abs(a-d)*(f<5000?1:0));rows.push(f+':'+d.toFixed(1));}
+  note(kind+' 톤 스택(모두 중간) dB '+rows.join(' ')+' / 아날로그와 최대 차(5 kHz 아래) '+w.toFixed(2));ok(w<.5,'톤 스택 쌍선형 '+kind);
+  const m0=new FZ.FzTS().set(kind,.5,0,.5),m1=new FZ.FzTS().set(kind,.5,1,.5),b0=new FZ.FzTS().set(kind,.5,.5,0),b1=new FZ.FzTS().set(kind,.5,.5,1);note(kind+' mid 0->1 @500 Hz '+dig(m0,500).toFixed(1)+' -> '+dig(m1,500).toFixed(1)+' dB, bass 0->1 @80 Hz '+dig(b0,80).toFixed(1)+' -> '+dig(b1,80).toFixed(1)+' dB');ok(dig(m1,500)>dig(m0,500)+4&&dig(b1,80)>dig(b0,80)+5,'톤 스택 노브 '+kind);}
+ for(let m=0;m<8;m++)common('amp m'+m,'amp',{model:m,gain:.5,bass:0,mid:0,treb:0,pres:.3,cab:0,level:.7},{gain:[0,1],bass:[-12,12],mid:[-12,12],treb:[-12,12],pres:[0,1],cab:[0,4],level:[0,1.5]},{nx:6,pmax:6,gmin:-24});
+ {const ih=inharm(proc(mk('amp',{model:3,gain:1,cab:4}),sine(1733,.3,1)).L,1733);note('hi-gain gain 1, 1.73 kHz 사인 비고조파 '+ih.toFixed(1)+' dB');ok(ih<-30,'amp 앨리어싱');}};
+/* 처리 부하: 실시간 대비 CPU 비율 (이 컴퓨터 node 기준, 브라우저는 다를 수 있음) */
+T.perf=()=>{console.log('[부하]');const L=[['verb',{alg:0}],['verb',{alg:1}],['spring',{}],['tape',{}],['bbd',{}],['sdly',{}],['taps',{}],['chor',{voices:2,bbd:1}],['chor',{voices:3,bbd:1,ens:1}],['chor',{juno:1,dry:1}],['flng',{bbd:1}],['phas',{stages:12}],['rot',{drive:.3}],['vib',{}],['trem',{}],['cmp',{}],['lim',{}],['mband',{}],['dess',{}],['drv',{type:2}],['drv',{type:0}],['ped',{m:0}],['ped',{m:4}],['flt',{type:0}],['amp',{model:3}]];
+ const x=music(4,.3);const rows=[];for(const[m,p]of L){const d=mk(m,p);proc(d,x.subarray(0,SR/2));const t0=process.hrtime.bigint();proc(d,x);const ms=Number(process.hrtime.bigint()-t0)/1e6;const pc=ms/4000*100;rows.push(m+(p.alg?'/plate':p.type!=null?'/t'+p.type:p.m!=null?'/m'+p.m:'')+' '+pc.toFixed(1)+'%');ok(pc<15,'부하 '+m+' '+pc.toFixed(1));}
+ note(rows.join(', '));};
 for(const k in T)if(want(k)){try{T[k]();}catch(e){FAIL.push(k+' 예외 '+e.stack);}}
 console.log('\nFAIL',JSON.stringify(FAIL,null,1));process.exitCode=FAIL.length?1:0;
 module.exports={T,mk,proc,common,ok,note,sine,noise,imp,music,rms,peak,db,rt60,first,modRate,amRate};

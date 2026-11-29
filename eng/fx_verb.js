@@ -41,7 +41,8 @@ Object.assign(FXM,{
    for(let i=0;i<n;i++){const xl=fr?0:iL[i],xr=fr?0:iR[i];this.pdL.push(xl);this.pdR.push(xr);let ul=this.pdL.lin(pre),ur=this.pdR.lin(pre);
     if(sh>0){const s=this.shf.lp(this.ps.run(this.shv,2,.07*SR))*sh*.55;ul+=s;ur+=s;}
     for(let k=0;k<4;k++){const a=this.dl[k],b=this.dr[k];ul=a.run(ul,DLn[k],dg);ur=b.run(ur,DRn[k],dg);}
-    for(let j=0;j<N;j++){this.lfo[j].tick(this.lr[j]);const m=md>0?(this.lfo[j].sin()*.7+this.lfo[j].rnd()*.3)*md:0;O[j]=F[j].her(ln[j]+m+2);}
+    if((i&7)===0||!this.mv){const mv=this.mv||(this.mv=new Float64Array(8));for(let j=0;j<N;j++){this.lfo[j].tick(this.lr[j]*8);mv[j]=md>0?(this.lfo[j].sin()*.7+this.lfo[j].rnd()*.3)*md:0;}}/* 느린 변조라 8표본마다 갱신 */
+    for(let j=0;j<N;j++)O[j]=F[j].her(ln[j]+this.mv[j]+2);
     /* 아다마르 변환(고속), 1/sqrt(8) 정규화 */
     for(let j=0;j<N;j++)Y[j]=O[j];
     for(let h=1;h<N;h<<=1)for(let a=0;a<N;a+=h<<1)for(let b=a;b<a+h;b++){const u=Y[b],v=Y[b+h];Y[b]=u+v;Y[b+h]=u-v;}

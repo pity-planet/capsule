@@ -27,12 +27,9 @@ const SYNC=['free','1/2','1/4','1/8','1/8d','1/16','1/4t'];const SYNCB=[0,2,1,.5
 function syncT(sel,ms){return sel>0?SYNCB[sel]*60/App.bpm:ms/1000;}
 function hzD(v){return v>=1000?(v/1000).toFixed(v>=10000?0:1)+'k':v.toFixed(v<10?1:0);}
 /* ---- shared builders ---- */
-function ampSim(gainK,curveK,toneQ){const i=G(),pre=G(1),hp=BQ('highpass',90),sh=SH(curveK,.5),lo=BQ('lowshelf',120,1,0),mid=BQ('peaking',700,.7,0),hi=BQ('highshelf',3000,1,0),sh2=SH('tanh',.1),c1=BQ('lowpass',5200,.7),c2=BQ('peaking',2400,1.2,3),c3=BQ('highpass',85),pr=BQ('highshelf',5000,1,0),o=G(.7);
- chain(i,pre,hp,sh,lo,mid,hi,sh2,c1,c2,c3,pr,o);return{i,o,pre,sh,lo,mid,hi,c1,c2,c3,pr};}
+/* 앰프는 eng/fx_amp.js amp: 3극관 프리앰프(4배 오버샘플) + Yeh·Smith 톤 스택(Fender/Marshall 부품값) + 푸시풀 파워앰프와 새그 + 캐비닛 필터 */
 const AMPM=[['clean','tanh',0.1,2],['crunch','asym',0.35,8],['british','tube',0.55,18],['hi-gain','asym',0.9,40],['boutique','tube',0.45,12]];
-function bldAmp(models){return x=>{const a=ampSim();const S={};const upd=()=>{const P=x.P;const md=models[P.model|0]||models[0];a.sh.curve=curve(md[1],md[2]*P.gain+0.05);a.pre.gain.value=1+P.gain*md[3];};
- S.model=upd;S.gain=upd;S.bass=v=>sp(a.lo.gain,v);S.mid=v=>sp(a.mid.gain,v);S.treb=v=>sp(a.hi.gain,v);S.pres=v=>sp(a.pr.gain,v*9);S.level=v=>sp(a.o.gain,v);
- S.cab=v=>{const C=[[5200,2400,3],[6000,2000,2],[4500,1800,4],[8000,3000,1],[18000,1000,0]][v|0];a.c1.frequency.value=C[0];a.c2.frequency.value=C[1];a.c2.gain.value=C[2];};return{i:a.i,o:a.o,s:S};};}
+function bldAmp(models,off){return x=>{const w=WK('amp',{model:off||0});const S={model:v=>w.set('model',(off||0)+Math.min(models.length-1,v|0))};['gain','bass','mid','treb','pres','cab','level'].forEach(k=>S[k]=v=>w.set(k,v));return{i:w,o:w,s:S};};}
 const AMPP=[['model','model',0,4,1,'sel',AMPM.map(m=>m[0])],['gain','gain',0,1,.5],['bass','bass',-12,12,0],['mid','mid',-12,12,0],['treb','treble',-12,12,0],['pres','presence',0,1,.3],['cab','cabinet',0,4,0,'sel',['4x12','2x12','1x12','open back','direct']],['level','level',0,1.5,.7]];
 /* 드라이브는 eng/fx_drv.js drv (4배 오버샘플, 다이오드는 상미분방정식). kind 이름 -> type 번호 */
 const DRVT={tanh:0,asym:1,hard:2,fuzz:3,tube:4,tape:5,xfmr:6,fold:7,oct:8,console:9};
@@ -79,7 +76,7 @@ fx('vocod','vocoder (mic)','tape fx',[['bands','bands',8,24,16,'int'],['q','reso
 fx('jchor','juno chorus','modulation',[['mode','mode',0,2,0,'sel',['i','ii','i+ii']],MIX],x=>{/* Juno-60 BBD 코러스 (원음 포함) */const w=WK('chor',{juno:1,dry:1});return{i:w,o:w,s:{mode:v=>w.set('juno',(v|0)+1)}};});
 /* ---- amps & pedals ---- */
 fx('amp','amp designer','amps & pedals',AMPP,bldAmp(AMPM));
-fx('bamp','bass amp designer','amps & pedals',[['model','model',0,2,0,'sel',['tube','modern','vintage']],['gain','gain',0,1,.4],['bass','bass',-12,12,2],['mid','mid',-12,12,0],['treb','treble',-12,12,-2],['pres','presence',0,1,.1],['cab','cabinet',0,4,1,'sel',['8x10','4x10','1x15','open','direct']],['level','level',0,1.5,.7]],bldAmp([['tube','tube',.4,6],['modern','asym',.6,10],['vintage','tape',.5,4]]));
+fx('bamp','bass amp designer','amps & pedals',[['model','model',0,2,0,'sel',['tube','modern','vintage']],['gain','gain',0,1,.4],['bass','bass',-12,12,2],['mid','mid',-12,12,0],['treb','treble',-12,12,-2],['pres','presence',0,1,.1],['cab','cabinet',0,4,1,'sel',['8x10','4x10','1x15','open','direct']],['level','level',0,1.5,.7]],bldAmp([['tube','tube',.4,6],['modern','asym',.6,10],['vintage','tape',.5,4]],5));
 const STOMP=[['st-fuzz','fuzz','fuzz',2500],['st-octf','octa fuzz','oct',3000],['st-tube','tube burner','tube',5000],['st-dist','dist pedal','asym',4500],['st-metal','hi-drive','hard',6000],['st-boost','clean boost','tanh',14000]];
 STOMP.forEach(s=>fx(s[0],s[1],'pedalboard',DISTP,dist(s[2],s[3])));
 fx('st-comp','squash stomp','pedalboard',[['sus','sustain',0,1,.6],['level','level',0,2,1]],x=>{/* OTA 컴프 (Dyna Comp 계열) */const c=WK('cmp',{model:7,th:-30,ratio:8,atk:5,rel:200}),o=G();c.connect(o);return{i:c,o,s:{sus:v=>c.set('th',-10-v*40),level:v=>sp(o.gain,v)},gr:WKGR(c)};});

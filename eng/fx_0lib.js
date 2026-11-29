@@ -71,7 +71,8 @@ class FzDio{constructor(kind,R,C,a,fs,m){this.v=0;this.xp=0;this.set(kind,R,C,a,
  id(v){const p=Math.min(80,v/this.nVt),q=Math.min(80,-v*this.im);return this.Is*(Math.exp(p)-Math.exp(q));}
  f(v,x){return this.a*x-v/this.R-this.id(v);}
  run(x){const v0=this.v;let v=v0;const h=this.T/this.C,Is=this.Is,nv=1/this.nVt,im=this.im,ax=this.a*x,iR=1/this.R;
-  for(let it=0;it<10;it++){const ep=Math.exp(Math.min(80,v*nv)),eq=Math.exp(Math.min(80,-v*im));const F=v-v0-h*(ax-v*iR-Is*(ep-eq));const dF=1+h*(iR+Is*(ep*nv+eq*im));let dv=F/dF;if(dv>.25)dv=.25;else if(dv<-.25)dv=-.25;v-=dv;if(Math.abs(dv)<1e-8)break;}
+  const sym=this.m===1;/* 직전 해에서 시작. 대칭이면 exp 한 번으로 */
+  for(let it=0;it<10;it++){const ep=Math.exp(Math.max(-80,Math.min(80,v*nv))),eq=sym?1/ep:Math.exp(Math.min(80,-v*im));const F=v-v0-h*(ax-v*iR-Is*(ep-eq));const dF=1+h*(iR+Is*(ep*nv+eq*im));let dv=F/dF;if(dv>.25)dv=.25;else if(dv<-.25)dv=-.25;v-=dv;if(Math.abs(dv)<2e-6)break;}
   this.v=v;this.xp=x;return v;}}
 /* LFO: 사인·삼각·랜덤(부드러운) */
 class FzLFO{constructor(ph){this.ph=ph||0;this.r0=0;this.r1=0;this.rs=0;}
