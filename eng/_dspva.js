@@ -32,3 +32,5 @@ function lfoS(w,st){const ph=st.ph;switch(w){case 0:return Math.sin(2*Math.PI*ph
 function lfoAdv(st,hz){st.ph+=hz*ISR;if(st.ph>=1){st.ph-=Math.floor(st.ph);st.o=st.sh||0;st.sh=Math.random()*2-1;}st.sg=(st.o||0)+((st.sh||0)-(st.o||0))*st.ph;}
 /* 유니슨 보이스 팬: 렌더 함수는 가운데(M) 값을 돌려주고 옆(S) 성분을 v.sd에 둔다(SynthP가 L += sd, R -= sd) */
 const dUni=(n,i)=>n>1?(i/(n-1))*2-1:0;
+/* 출력 직류 차단(약 8Hz 1극 고역 통과): 좁은 펄스·정류 포화가 만드는 직류를 뺀다 */
+function dDC(S,L,R,n){const a=.999;if(!S.dcS)S.dcS=[0,0,0,0];const z=S.dcS;for(let i=0;i<n;i++){const x=L[i],y=R[i];z[1]=x-z[0]+a*z[1];z[0]=x;z[3]=y-z[2]+a*z[3];z[2]=y;L[i]=z[1];R[i]=z[3];}}
