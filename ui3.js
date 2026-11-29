@@ -220,7 +220,7 @@ const PICK={
  grow:()=>({t:'줄 사이 간격',o:[1,2,3,4,5].map(i=>({l:'+'+i,d:'윗줄이 스케일로 '+i+'칸 위'})),cur:(UI.grow||3)-1,set:i=>{UI.grow=i+1;},cols:5}),
  'len+':m=>{const L=[4,8,12,16,24,32,48,64];return{t:'패턴 길이',o:L.map(v=>({l:v+'칸'})),cur:L.indexOf(m.pats[m.cur].len),set:i=>{m.pats[m.cur].len=L[i];},cols:4};},
  'len-':m=>PICK['len+'](m),
- game:()=>({t:'factory 미니게임',o:GMS.map(G=>({l:G.n,d:G.k+'  ·  '+G.how.split('.')[0]})),cur:GM.i,set:i=>{gmSel(i);},cols:3}),
+ game:()=>({t:'factory 도구',o:GMS.map(G=>({l:G.n,d:G.k+'  ·  '+G.how.split('.')[0]})),cur:GM.i,set:i=>{gmSel(i);},cols:3}),
  gpat:m=>({t:'패턴',o:[...Array(8)].map((_,i)=>({l:'패턴 '+(i+1)})),cur:m.cur,set:i=>{m.cur=i;},cols:8}),
  glen:m=>{const L=[16,32,64];return{t:'길이',o:L.map(v=>({l:v/16+'마디'})),cur:L.indexOf(m.pats[m.cur].len),set:i=>{gmLen(L[i]);},cols:3};},
  cvm:()=>({t:'멜로디 보낼 슬롯',o:App.rack.map((x,i)=>({l:(i+1)+'  '+(x?x.model.code:''),d:x?x.model.name:''})),cur:CV.ms,set:i=>{CV.ms=i;},cols:4}),
