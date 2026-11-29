@@ -167,6 +167,16 @@ T.drv=()=>{console.log('[드라이브]');const NM=['tanh','asym diode','si diode
  common('pdist','pdst',{amt:.5,cut:600},{amt:[0,1],cut:[50,5000]});
  common('exciter','drv',{exc:1,type:1,f:4500,drive:.5,col:.3},{f:[1000,12000],drive:[0,1],col:[0,1]});};
 const fzD=d=>Math.pow(10,d/20);
+/* 필터: 컷오프 위치, 공진 봉우리, 자기 발진 안정성, LFO·엔벨로프 쓸기 */
+T.flt=()=>{console.log('[필터]');
+ for(const t of[0,1,2,3,4])common('flt t'+t,'flt',{type:t,cut:1200,res:4,ldep:.3,lhz:1,edep:.3,pos:t===4?.5:-1},{type:[0,4],cut:[30,16000],res:[.5,25],ldep:[0,1],lhz:[.05,20],edep:[-1,1],drv:[0,1]},{nx:8,pmax:10,gmin:-30});
+ const resp=(p,f)=>{const r=proc(mk('flt',p),sine(f,.05,.4));return db(peak(r.L,SR*.25)/.05);};
+ {const a=resp({type:0,cut:1000,res:.5},250),b=resp({type:0,cut:1000,res:.5},4000);note('lp24 1 kHz: 250 Hz '+a.toFixed(1)+' dB, 4 kHz '+b.toFixed(1)+' dB (24 dB/옥타브면 약 -48)');ok(Math.abs(a)<1.5&&b<-38,'lp24 기울기');}
+ {const a=resp({type:1,cut:1000,res:.707},250),b=resp({type:1,cut:1000,res:.707},4000);note('lp12 1 kHz: 250 Hz '+a.toFixed(1)+' dB, 4 kHz '+b.toFixed(1)+' dB (약 -24)');ok(Math.abs(a)<.5&&b<-20&&b>-28,'lp12 기울기');}
+ {const pk=resp({type:1,cut:1000,res:8},1000);note('lp12 Q 8 봉우리 '+pk.toFixed(1)+' dB (이론 18)');ok(Math.abs(pk-18)<1.5,'svf Q');}
+ {const r=proc(mk('flt',{type:0,cut:800,res:25}),noise(.01,2));note('lp24 최대 공진 잡음 입력 최대 '+peak(r.L).toFixed(2));ok(!r.bad&&peak(r.L)<3,'래더 공진');}
+ {const g=pos=>{let best=0,bf=0;for(let f=200;f<4000;f*=1.08){const v=resp({type:4,pos,res:8},f);if(v>best){best=v;bf=f;}}return bf;};const a=g(0),b=g(1);note('wah 봉우리: 발 뒤 '+a.toFixed(0)+' Hz, 발 앞 '+b.toFixed(0)+' Hz (350~2200)');ok(a<450&&b>1700,'wah 범위');}
+ {const r=proc(mk('flt',{type:2,cut:1000,res:6,ldep:1,lhz:2}),noise(.3,6));const h=new FZ.FzBQ().set('bp',1000,4);const y=new Float32Array(r.L.length);for(let i=0;i<y.length;i++)y[i]=h.run(r.L[i]);const rr=amRate(y.subarray(SR),.8,5);note('autofilter LFO 2 Hz -> '+rr.toFixed(2)+' Hz');ok(Math.abs(rr/2-1)<.12,'autofilter LFO');}};
 for(const k in T)if(want(k)){try{T[k]();}catch(e){FAIL.push(k+' 예외 '+e.stack);}}
 console.log('\nFAIL',JSON.stringify(FAIL,null,1));process.exitCode=FAIL.length?1:0;
 module.exports={T,mk,proc,common,ok,note,sine,noise,imp,music,rms,peak,db,rt60,first,modRate,amRate};
