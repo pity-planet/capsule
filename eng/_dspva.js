@@ -34,3 +34,7 @@ function lfoAdv(st,hz){st.ph+=hz*ISR;if(st.ph>=1){st.ph-=Math.floor(st.ph);st.o=
 const dUni=(n,i)=>n>1?(i/(n-1))*2-1:0;
 /* 출력 직류 차단(약 8Hz 1극 고역 통과): 좁은 펄스·정류 포화가 만드는 직류를 뺀다 */
 function dDC(S,L,R,n){const a=.999;if(!S.dcS)S.dcS=[0,0,0,0];const z=S.dcS;for(let i=0;i<n;i++){const x=L[i],y=R[i];z[1]=x-z[0]+a*z[1];z[0]=x;z[3]=y-z[2]+a*z[3];z[2]=y;L[i]=z[1];R[i]=z[3];}}
+/* 자기 발진 SVF(TPT): 상태를 부드럽게 제한해 공진 최대에서도 진폭이 묶인다 */
+class VSVF{constructor(){this.a=0;this.b=0;this.lp=0;this.bp=0;this.hp=0;}
+ run(x,g,k){const v1=(this.a+g*(x-this.b))/(1+g*(g+k));const v2=this.b+g*v1;this.a=2*v1-this.a;this.b=2*v2-this.b;if(this.a>3||this.a<-3)this.a=3*th(this.a/3);if(this.b>3||this.b<-3)this.b=3*th(this.b/3);
+  this.lp=v2;this.bp=v1;this.hp=x-k*v1-v2;return v2;}}

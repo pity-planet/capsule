@@ -22,10 +22,6 @@ const VRW=(()=>{const N=256,T=[];for(let w=0;w<64;w++){const lv=[];for(const H o
 function vrWave(w,ph,f){const t=VRW[w&63][f*32>SR*.45?1:0];const x=ph*256,i=x|0;return t[i]+(t[i+1]-t[i])*(x-i);}
 /* 클래식 발진기 한 표본: SHAPE 0–1(0.5 = 톱니) */
 function vrOsc(sh,ws,pw,ph,dt,f){if(sh<=.5){const u=sh*2;const s=sawB(ph,dt);return u>=1?s:vrWave(ws,ph,f)*(1-u)+s*u;}const u=(sh-.5)*2;return sawB(ph,dt)*(1-u)+sqB(ph,dt,pw)*u;}
-/* 자기 발진 SVF: 상태를 부드럽게 제한 */
-class VSVF{constructor(){this.a=0;this.b=0;this.lp=0;this.bp=0;this.hp=0;}
- run(x,g,k){const v1=(this.a+g*(x-this.b))/(1+g*(g+k));const v2=this.b+g*v1;this.a=2*v1-this.a;this.b=2*v2-this.b;if(this.a>3||this.a<-3)this.a=3*th(this.a/3);if(this.b>3||this.b<-3)this.b=3*th(this.b/3);
-  this.lp=v2;this.bp=v1;this.hp=x-k*v1-v2;return v2;}}
 function vrF(f,m,x,g,k){f.run(x,g,k);return m===0?f.lp:m===1?f.hp:m===2?f.bp:f.lp+f.hp;}
 const VRSAT=[x=>x,x=>x*(1-.15*x*x/(1+x*x)),x=>th(x),x=>x/Math.sqrt(1+x*x),x=>x>1?1:x<-1?-1:x,x=>{const y=x>1?1:x<-1?-1:x;return Math.round(y*32)/32;},x=>Math.sin(x*Math.PI/2),x=>Math.abs(x)*2-.6];
 function vrU(){return{p1:Math.random(),p2:Math.random(),p3:Math.random(),ps:0,sb:1,hp:Float64Array.from({length:9},Math.random),hs:new Float64Array(9),hsg:new Float64Array(9).fill(1),
