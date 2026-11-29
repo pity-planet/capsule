@@ -41,7 +41,7 @@ async def main():
         # screens
         for mode in ['rack','board','fx']:
             await pg.evaluate(f"setMode('{mode}')"); await pg.wait_for_timeout(400); await pg.screenshot(path=f'/tmp/m_{mode}.png')
-        await pg.evaluate("UI.ft=4;UI.fs=0;App.rack[2].chain.add('ceq');App.rack[2].chain.fx[App.rack[2].chain.fx.length-1].set('p2g',8);UI.fs=App.rack[2].chain.fx.length-1;renderAll();App.rack[2].raw({k:'on',n:48,v:.9,at:0})")
+        await pg.evaluate("setMode('fx');selMachine(2);chainSel(2);App.rack[2].chain.add('ceq');App.rack[2].chain.fx[App.rack[2].chain.fx.length-1].set('p2g',8);chainSel(2,chainOf(2).devs.length-1);renderAll();App.rack[2].raw({k:'on',n:48,v:.9,at:0})")
         await pg.wait_for_timeout(500); await pg.screenshot(path='/tmp/m_fx2.png')
         for tab in ['pads','seq','chord','song']:
             await pg.evaluate(f"setMode('rack');selMachine(0);UI.perf='{tab}';renderPerf()"); await pg.wait_for_timeout(300); await pg.screenshot(path=f'/tmp/p_{tab}.png')

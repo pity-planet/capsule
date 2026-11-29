@@ -1,5 +1,5 @@
 /* ===== OR–4 ui v2 ===== */
-const UI={mode:'rack',page:{tape:0,rack:0,board:0,fx:0,factory:0},navA:[0,0,0,0,0,0],perf:'keys',bsel:0,ft:0,fs:0,step:-1,sv:0,spg:0,chq:0,cinv:0,cbass:0,strum:0,sscroll:0,boot:0,flash:{},toastT:0,toastS:'',progI:0,prog:null,
+const UI={mode:'rack',page:{tape:0,rack:0,board:0,fx:0,factory:0},navA:[0,0,0,0,0,0],perf:'keys',bsel:0,ft:0,fs:0,ch:0,dv:0,step:-1,sv:0,spg:0,chq:0,cinv:0,cbass:0,strum:0,sscroll:0,boot:0,flash:{},toastT:0,toastS:'',progI:0,prog:null,
  kfold:0,kglide:1,klatch:0,pmode:'play',lat:new Set(),lastSoft:'',touchXY:null};
 const $=id=>document.getElementById(id);
 /* 기기 안에 남겨 두는 화면 설정(접기, 마지막 탭 등) */
@@ -21,13 +21,13 @@ function key(cls,html,lab,down,up,long){const k=h('div','k '+(cls||''),html+(lab
 function buildUI(){const sf=$('soft');for(let i=0;i<5;i++){const k=key('soft','<span></span>','',()=>softAct(i));k.id='sk'+i;sf.appendChild(k);}
  const en=$('encs');for(let i=0;i<6;i++){const nav=i>=4;const e=h('div','enc'+(nav?' nav':''));let ticks='';for(let t=0;t<=30;t++){const a=(-135+t*9)*Math.PI/180;const r1=48,r2=t%5===0?43:45.5;ticks+=`<line x1="${50+r1*Math.sin(a)}" y1="${50-r1*Math.cos(a)}" x2="${50+r2*Math.sin(a)}" y2="${50-r2*Math.cos(a)}" stroke="#9e9c96" stroke-width="${t%5===0?1.2:.7}"/>`;}
   const kb=h('div','knob',`<svg viewBox="0 0 100 100">${ticks}<path class="arc" fill="none" stroke="${ECOL[i]||'#000'}" stroke-width="2.4" stroke-linecap="round"/></svg><div class="body"></div><div class="cap" style="background:${nav?'#3b3a37':ECOL[i]};${i===2?'box-shadow:inset 0 0 0 1px #cfcdc7':''}"></div><div class="ind"${nav?' style="background:#f3f2ee"':''}></div>`);e.appendChild(kb);if(nav)e.appendChild(h('span','kl',i===4?'page':'select'));kb.dataset.i=i;(nav?$('navk'):en).appendChild(e);bindKnob(kb,i);}
- const md=$('modes');[['tape','tape'],['rack','rack'],['board','board'],['fx','fx']].forEach(([m,l])=>{const k=key('',ICON[m],l,()=>setMode(m));k.dataset.mode=m;md.appendChild(k);});md.appendChild(key('',ICON.menu,'file',()=>fileMenu()));
+ const md=$('modes');[['tape','tape'],['rack','rack'],['board','board'],['fx','chain']].forEach(([m,l])=>{const k=key('',ICON[m],l,()=>setMode(m));k.dataset.mode=m;md.appendChild(k);});md.appendChild(key('',ICON.menu,'file',()=>fileMenu()));
  /* 모델 로커 키: 왼쪽 반은 같은 분류의 앞 모델, 오른쪽 반은 다음 모델, 길게 누르면 모델 목록 */
  {const mk=$('mkey');mk.innerHTML='<div class="mh" data-d="-1"><svg viewBox="0 0 24 24"><path d="M14 6l-6 6 6 6"/></svg></div><div class="mh" data-d="1"><svg viewBox="0 0 24 24"><path d="M10 6l6 6-6 6"/></svg></div><span class="lab">model</span>';
   mk.querySelectorAll('.mh').forEach(hf=>{let lp=null;hf.addEventListener('pointerdown',e=>{e.preventDefault();ensure();hf.classList.add('dn');lp=setTimeout(()=>{lp=-1;modelBrowser(App.sel);},480);});
    const end=()=>{hf.classList.remove('dn');if(lp!==-1&&lp!==null){clearTimeout(lp);modelStep(+hf.dataset.d);}lp=null;};hf.addEventListener('pointerup',end);hf.addEventListener('pointercancel',()=>{hf.classList.remove('dn');clearTimeout(lp);lp=null;});});}
  const tr=$('tracks');for(let i=0;i<8;i++){const k=key('','<span class="led"></span><span class="num">'+(i+1)+'</span>','',()=>{T.track=i;sendRec();if(UI.mode==='board'){UI.bsel=8+i;}},null,()=>{T.tr[i].mute=T.tr[i].mute?0:1;updateSolo();});k.dataset.tr=i;tr.appendChild(k);}
- const sl=$('slots');for(let i=0;i<8;i++){const s=key('slot','<span class="led"></span><b></b><small></small><span class="lv"><i></i></span>','',()=>{selMachine(i);if(UI.mode==='board')UI.bsel=i;if(UI.mode==='fx'){UI.ft=i*2;UI.fs=0;}UI.page.rack=0;renderPerf();},null,()=>{selMachine(i);modelBrowser(i);});s.dataset.slot=i;sl.appendChild(s);}
+ const sl=$('slots');for(let i=0;i<8;i++){const s=key('slot','<span class="led"></span><b></b><small></small><span class="lv"><i></i></span>','',()=>{selMachine(i);if(UI.mode==='board')UI.bsel=i;if(UI.mode==='fx')chainSel(i);UI.page.rack=0;renderPerf();},null,()=>{selMachine(i);modelBrowser(i);});s.dataset.slot=i;sl.appendChild(s);}
  const ut=$('util');[['dice',ICON.dice,'dice',()=>dice(false),()=>dice(true)],['fine','<span>fine</span>','',()=>{App.fine=!App.fine;}],['help','<span>?</span>','',()=>help()],['panic','<span>panic</span>','',()=>{facAllOff();App.rack.forEach(m=>m&&m.panic());ROLL.clear();}]].forEach(([id,ic,lab,f,lf])=>{const k=lf?key('',ic,lab,f,null,lf):key('',ic,lab,f);k.id='u_'+id;(id==='dice'?$('sdice'):ut).appendChild(k);});
  const t=$('trans');const T_=[['rec','rec',()=>{T.armed=!T.armed;sendRec();}],['play','play',()=>play()],['stop','stop',()=>{if(!T.playing&&!T.free)locate(T.loop.on?T.loop.i:0);else stop();}],null,
   ['loop','loop',()=>{T.loop.on=!T.loop.on;if(T.loop.o<=T.loop.i){T.loop.i=Math.floor(tapePos()/barLen())*barLen();T.loop.o=T.loop.i+barLen()*4;}sendLoop();}],['in','in',()=>{T.loop.i=Math.round(snapPos(tapePos()));if(T.loop.o<=T.loop.i)T.loop.o=T.loop.i+barLen()*4;sendLoop();}],['out','out',()=>{const p=Math.round(snapPos(tapePos()));if(p>T.loop.i){T.loop.o=p;T.loop.on=true;sendLoop();}}],null,
@@ -42,7 +42,7 @@ function buildUI(){const sf=$('soft');for(let i=0;i<5;i++){const k=key('soft','<
  window.addEventListener('keydown',kbd);window.addEventListener('keyup',kbd);sizeCanvas();}
 function sizeCanvas(){const c=$('cv'),r=$('lcd').getBoundingClientRect(),d=Math.min(2,window.devicePixelRatio||1);c.width=Math.max(10,Math.round(r.width*d));c.height=Math.max(10,Math.round(r.height*d));UI.dpr=d;}
 function renderAll(){renderPerf();}
-function setMode(m){UI.mode=m;if(m==='board'&&UI.bsel>=8&&UI.bsel<16){}else if(m==='board')UI.bsel=App.sel;closeOv();}
+function setMode(m){if(m==='fx'&&UI.mode!=='fx'&&(UI.ch|0)<8&&UI.ch!==App.sel)chainSel(App.sel);UI.mode=m;if(m==='board'&&UI.bsel>=8&&UI.bsel<16){}else if(m==='board')UI.bsel=App.sel;closeOv();}
 function ensure(){if(!X||X.state==='running'||X.state==='closed')return;try{const p=X.resume();if(p&&p.catch)p.catch(()=>{});}catch(e){}try{const b=X.createBuffer(1,1,X.sampleRate),src=X.createBufferSource();src.buffer=b;src.connect(X.destination);src.start(0);}catch(e){}}
 /* ---------- knobs ---------- */
 const KACC=[0,0,0,0,0,0];
@@ -52,7 +52,7 @@ function bindKnob(kb,i){let y0=0,x0=0,id=null,lt=0;kb.addEventListener('pointerd
 function navTurn(i,px){KACC[i]+=px*(App.fine?.4:1);const st=Math.trunc(KACC[i]/14);if(!st)return;KACC[i]-=st*14;UI.navA[i]+=st*24;
  if(i===4){const n=Math.max(1,getPages().length);UI.page[UI.mode]=((UI.page[UI.mode]||0)+st+n*99)%n;return;}
  switch(UI.mode){case 'tape':T.track=(T.track+st+80)%8;sendRec();break;case 'rack':selMachine((App.sel+st+80)%8);UI.page.rack=0;renderPerf();break;case 'board':UI.bsel=(UI.bsel+st+170)%17;if(UI.bsel<8)selMachine(UI.bsel);break;
-  case 'fx':{const{list}=curFx();if(list&&list.length){UI.fs=(UI.fs+st+list.length*99)%list.length;UI.page.fx=0;}break;}case 'factory':facSelStep(st);break;}}
+  case 'fx':{const n=chainOf(UI.ch).devs.length;if(n){UI.dv=(UI.dv+st+n*99)%n;UI.page.fx=0;}break;}case 'factory':facSelStep(st);break;}}
 function turn(i,px){UI.kt={i,t:performance.now()};if(i>=4){navTurn(i,px);return;}const it=curItems()[i];if(!it)return;const fine=App.fine?.2:1;if(it.delta){KACC[i]+=px*fine;const st=Math.trunc(KACC[i]/10);if(st){KACC[i]-=st*10;it.delta(st);}return;}const s=it.s;if(!s)return;
  if(s.c==='sel'||s.c==='int'){KACC[i]+=px*fine;const span=s.mx-s.mn;const step=span>40?5:13;const st=Math.trunc(KACC[i]/step);if(st){KACC[i]-=st*step;it.set(Math.max(s.mn,Math.min(s.mx,Math.round(it.v())+st)));}}
  else{const n=norm(s,it.v())+px*fine/230;it.set(denorm(s,n));}}
@@ -81,9 +81,17 @@ function boardPages(){const b=UI.bsel;if(b<8){const m=App.rack[b];if(!m)return[]
  if(b<16){const t=b-8,tr=T.tr[t];return[{n:'tape '+(t+1),it:[it('level',S('v',0,1.2,.8),()=>tr.vol,v=>{tr.vol=v;sp(App.tg[t].gain,v);},v=>(v*100).toFixed(0)),it('pan',S('p',-1,1,0),()=>tr.pan,v=>{tr.pan=v;sp(App.tp[t].pan,v);},v=>v.toFixed(2)),masterIt(),null]}];}
  return[{n:'master',it:[masterIt(),it('send a ret',S('ra',0,1.5,1),()=>App.sendA.out.gain.value,v=>sp(App.sendA.out.gain,v),v=>(v*100).toFixed(0)),it('send b ret',S('rb',0,1.5,1),()=>App.sendB.out.gain.value,v=>sp(App.sendB.out.gain,v),v=>(v*100).toFixed(0)),it('tape bus',S('tb',0,1.5,1),()=>App.tapeSum.gain.value,v=>sp(App.tapeSum.gain,v),v=>(v*100).toFixed(0))]}];}
 function masterIt(){return it('master',S('mv',0,1.2,.9),()=>App.mVol.gain.value,v=>sp(App.mVol.gain,v),v=>(v*100).toFixed(0));}
-function fxTargets(){const L=[];for(let i=0;i<8;i++){const m=App.rack[i];L.push({n:'m'+(i+1)+' fx',c:m&&m.chain,m});L.push({n:'m'+(i+1)+' midi',midi:true,m});}L.push({n:'send a',c:App.sendA},{n:'send b',c:App.sendB},{n:'master',c:App.master});return L;}
-function curFx(){const t=fxTargets()[UI.ft];if(!t)return{};const list=t.midi?(t.m?t.m.midi:[]):(t.c?t.c.fx:[]);UI.fs=Math.min(UI.fs,Math.max(0,list.length-1));return{t,list,f:list[UI.fs]};}
-function fxPages(){const{t,f}=curFx();if(!f)return[{n:'empty',it:[null,null,null,null]}];if(f.id==='pboard')return pbPages(t,f);const P=[];const ps=f.d.p;for(let i=0;i<ps.length;i+=4){P.push({n:ps[i].l,it:ps.slice(i,i+4).map(q=>it(q.l,q,()=>f.P[q.k],v=>{if(t.midi)f.set(q.k,v,t.m);else{f.set(q.k,v);if(f.d.rebuild&&f.d.rebuild.includes(q.k))t.c.replace(UI.fs,f.id,f.P);}},v=>fmtV(q,v)))});}
+/* ---------- device chain (에이블턴식): 트랙마다 [미디 이펙트] → 악기 → [오디오 이펙트]가 한 줄로 이어진다 ----------
+   UI.ch: 0~7 슬롯, 8 send a, 9 send b, 10 master. UI.dv: 그 체인의 장치 번호 */
+const CHN=['send a','send b','master'];
+function chainOf(ch){ch=ch|0;if(ch<8){const m=App.rack[ch];if(!m)return{devs:[]};return{m,name:String(ch+1),devs:[...m.midi.map((f,i)=>({k:'midi',f,i})),{k:'inst'},...m.chain.fx.map((f,i)=>({k:'fx',f,i}))]};}const c=[App.sendA,App.sendB,App.master][ch-8];return{c,name:CHN[ch-8],devs:c?c.fx.map((f,i)=>({k:'fx',f,i})):[]};}
+function chainName(ch){if(ch<8){const m=App.rack[ch];return(ch+1)+'  '+(m?(m.model.region?m.model.name.split(' · ')[0]:m.model.code):'');}return CHN[ch-8];}
+function chainSel(ch,dv){UI.ch=ch;const C=chainOf(ch);if(dv==null){const fi=C.devs.findIndex(d=>d.k==='fx');dv=fi>=0?fi:Math.max(0,C.devs.findIndex(d=>d.k==='inst'));}UI.dv=Math.max(0,Math.min(dv,C.devs.length-1));UI.page.fx=0;}
+function curDev(){const C=chainOf(UI.ch);if(UI.dv>=C.devs.length)UI.dv=Math.max(0,C.devs.length-1);return{C,d:C.devs[UI.dv]};}
+/* 예전 코드와 맞춤: t(midi, c, m), list(그 장치가 들어 있는 목록), f(장치), 그리고 UI.fs = 목록 안 번호 */
+function curFx(){const{C,d}=curDev();const t=C.m?(d&&d.k==='midi'?{n:'midi',midi:true,m:C.m}:{n:'fx',c:C.m.chain,m:C.m}):{n:C.name,c:C.c};if(!d)return{t,list:C.c?C.c.fx:[],f:null};if(d.k==='inst')return{t,list:[],f:null,inst:C.m};UI.fs=d.i;return{t,list:d.k==='midi'?C.m.midi:(C.m?C.m.chain.fx:C.c.fx),f:d.f};}
+function fxTargets(){const L=[];for(let i=0;i<11;i++)L.push({n:chainName(i),ch:i});return L;}
+function fxPages(){const{t,f,inst}=curFx();if(inst)return rackPages(inst);if(!f)return[{n:'empty',it:[null,null,null,null]}];if(f.id==='pboard')return pbPages(t,f);const P=[];const ps=f.d.p;for(let i=0;i<ps.length;i+=4){P.push({n:ps[i].l,it:ps.slice(i,i+4).map(q=>it(q.l,q,()=>f.P[q.k],v=>{if(t.midi)f.set(q.k,v,t.m);else{f.set(q.k,v);if(f.d.rebuild&&f.d.rebuild.includes(q.k))t.c.replace(UI.fs,f.id,f.P);}},v=>fmtV(q,v)))});}
  if(P.length)while(P[P.length-1].it.length<4)P[P.length-1].it.push(null);return P;}
 /* ---------- soft keys ---------- */
 function softDefs(){const m=App.rack[App.sel];switch(UI.mode){
@@ -91,7 +99,7 @@ function softDefs(){const m=App.rack[App.sel];switch(UI.mode){
  case 'rack':{if(!m)return[];const md=m.model;return[['model','model'],['◂ preset','pprev'],['preset ▸','pnext'],md.samp?['sample','smic']:md.trk?['load .mod','load']:['presets','preset'],md.samp?['load','load']:['init','init']];}
  case 'board':{const b=UI.bsel;const ms=b<8?App.rack[b].st:b<16?T.tr[b-8]:null;return[[ms&&ms.mute?'muted':'mute','mute'],[ms&&ms.solo?'soloed':'solo','solo'],['◂','bprev'],['▸','bnext'],['reset','bres']];}
  case 'factory':return facSoft();
- case 'fx':{const{f}=curFx();return[['target','tlist'],['+ add','add'],[f?(f.byp?'bypassed':'bypass'):'—','byp'],(f&&f.id==='pboard'?['stomp '+((UI.page.fx|0)+1),'stomp']:[f&&f.d.file==='ir'?'load ir':f&&f.id==='script'?'edit':'move ▸','x']),[f?'remove':'—','del']];}}return[];}
+ case 'fx':{const{f,inst}=curFx();const{C,d}=curDev();const reg=d?C.devs.filter(q=>q.k===d.k).length:0;const mv=d&&d.k!=='inst'&&reg>1;return[['+ add','add'],[inst?'rack ▸':f?(f.byp?'off':'on'):'—','byp'],[mv?'◂ move':'—','mvl'],[mv?'move ▸':'—','mvr'],[f?'remove':'—','del']];}}return[];}
 function softAct(i){const d=softDefs()[i];if(!d)return;const a=d[1];if(UI.mode==='factory'){facSoftAct(a);return;}const m=App.rack[App.sel];switch(a){
  case 'rmode':T.rmode=T.rmode?0:1;sendRec();break;case 'style':setStyle((T.style+1)%4);break;case 'undo':tapeOp('undo');break;case 'redo':tapeOp('redo');break;case 'import':pickFile('audio/*',false,f=>importToTape(f[0]));break;
  case 'model':modelBrowser(App.sel);break;case 'preset':presetBrowser(m);break;case 'pprev':case 'pnext':{if(m.model.e==='rom'){const mx=m.model.rom==='gm'?128:19;m.setP('prog',((m.p.prog|0)+(a==='pnext'?1:-1)+mx+1)%(mx+1));}else if(m.model.pre.length){const n=m.model.pre.length;m.applyPreset(((m.preset+(a==='pnext'?1:-1))%n+n)%n);toast(m.model.pre[m.preset][0]);}break;}
@@ -99,9 +107,9 @@ function softAct(i){const d=softDefs()[i];if(!d)return;const a=d[1];if(UI.mode==
  case 'smic':micSample(m);break;case 'init':case 'bres':wfReset(true);break;case 'stomp':{const f=pbFx();if(f)pbToggle(f,UI.page.fx|0);break;}
  case 'mute':case 'solo':{const B=UI.bsel;if(B<8){const st=App.rack[B].st;App.rack[B].setStrip(a,st[a]?0:1);}else if(B<16){T.tr[B-8][a]=T.tr[B-8][a]?0:1;updateSolo();}break;}
  case 'bprev':UI.bsel=(UI.bsel+16)%17;break;case 'bnext':UI.bsel=(UI.bsel+1)%17;break;
- case 'tlist':targetBrowser();break;case 'add':fxBrowser(false);break;case 'byp':{const{t,f}=curFx();if(f){f.byp=!f.byp;if(!t.midi)t.c.rebuild();}break;}
- case 'del':{const{t,list}=curFx();if(!list.length)break;if(t.midi)list.splice(UI.fs,1);else t.c.remove(UI.fs);UI.fs=Math.max(0,UI.fs-1);break;}
- case 'x':{const{t,list,f}=curFx();if(!f)break;if(f.d.file==='ir'){pickFile('audio/*',false,async fs=>{const s=await decodeFile(fs[0]);f.core.loadIR(s.buf);toast('ir: '+fs[0].name);});}else if(f.id==='script')scriptEditor();else{if(t.midi){const j=(UI.fs+1)%list.length;[list[UI.fs],list[j]]=[list[j],list[UI.fs]];UI.fs=j;}else UI.fs=t.c.move(UI.fs,UI.fs+1<list.length?1:-(list.length-1));}break;}}}
+ case 'tlist':targetBrowser();break;case 'add':fxBrowser(false);break;case 'byp':{const{inst}=curFx();if(inst){setMode('rack');break;}devToggle(UI.dv);break;}
+ case 'del':devRemove(UI.dv);break;case 'mvl':devMove(UI.dv,-1);break;case 'mvr':devMove(UI.dv,1);break;
+ case 'x':devSpecial();break;}}
 /* ---------- overlays ---------- */
 function closeOv(){const o=$('ov');o.classList.remove('on');o.innerHTML='';}
 function listOv(cats,ci,onPick){const o=$('ov');o.classList.add('on');let cur=ci||0;const draw=()=>{o.innerHTML=`<span class="ovx" data-x="1">close</span><div class="ovc"><div class="ovl">${cats.map((c,i)=>`<div data-c="${i}" class="${i===cur?'on':''}">${c.n}</div>`).join('')}</div><div class="ovr">${cats[cur].items.map((q,i)=>`<div data-i="${i}" class="${q.on?'on':''}">${q.n}${q.sub?`<small>${q.sub}</small>`:''}</div>`).join('')}</div></div>`;};draw();
@@ -114,9 +122,16 @@ function modelBrowser(slot){const m=App.rack[slot];const cats=CATS.map(c=>({n:c,
 function presetBrowser(m){if(m.model.e==='rom'){const L=m.model.rom==='gm'?GMN:M1N;const cats=[];if(m.model.rom==='gm'){['piano','chrom perc','organ','guitar','bass','strings','ensemble','brass','reed','pipe','synth lead','synth pad','synth fx','ethnic','percussive','sfx','drums'].forEach((f,i)=>cats.push({n:f,items:L.slice(i*8,i*8+8).map((n,j)=>({n:(i*8+j+1)+' '+n,v:i*8+j,on:(m.p.prog|0)===i*8+j}))}));}else cats.push({n:'programs',items:L.map((n,j)=>({n,v:j,on:(m.p.prog|0)===j}))});
   listOv(cats,Math.min(cats.length-1,Math.floor((m.p.prog|0)/8)),q=>{m.setP('prog',q.v);closeOv();});return;}
  listOv([{n:'presets',items:[{n:'init',v:-1,on:m.preset<0},...m.model.pre.map((p,i)=>({n:p[0],v:i,on:m.preset===i}))]}],0,q=>{if(q.v<0)m.setModel(m.id,false);else m.applyPreset(q.v);m.preset=q.v;closeOv();});}
-function fxBrowser(swap){const{t}=curFx();if(!t)return;if(t.midi){listOv([{n:'midi fx',items:MFX.map(d=>({n:d.n,id:d.id}))}],0,q=>{const f=makeMfx(q.id);if(swap&&t.m.midi[UI.fs])t.m.midi[UI.fs]=f;else{t.m.midi.push(f);UI.fs=t.m.midi.length-1;}if(f.obj.apply)f.obj.apply(t.m);closeOv();});return;}
- listOv(FXCATS.map(c=>({n:c,items:FX.filter(f=>f.c===c).map(f=>({n:f.n,id:f.id}))})),0,q=>{if(swap&&t.c.fx[UI.fs])t.c.replace(UI.fs,q.id);else{t.c.add(q.id);UI.fs=t.c.fx.length-1;}if(FXD[q.id].mic)App.getMic();closeOv();UI.page.fx=0;});}
-function targetBrowser(){const L=fxTargets();listOv([{n:'targets',items:L.map((q,i)=>({n:q.n+(q.m&&!q.midi?'  '+q.m.model.code:''),v:i,on:i===UI.ft,sub:q.midi?(q.m?q.m.midi.length:0)+' fx':(q.c?q.c.fx.length+' fx':'')}))}],0,q=>{UI.ft=q.v;UI.fs=0;closeOv();});}
+/* 장치 브라우저: 미디 이펙트는 악기 앞, 오디오 이펙트는 고른 장치 뒤에 넣는다 */
+function fxBrowser(swap){const{C,d}=curDev();if(!C.m&&!C.c)return;const cats=[];if(C.m)cats.push({n:'midi effects',items:MFX.map(q=>({n:q.n,id:q.id,midi:1}))});FXCATS.forEach(c=>cats.push({n:c,items:FX.filter(f=>f.c===c).map(f=>({n:f.n,id:f.id}))}));
+ listOv(cats,C.m&&d&&d.k==='midi'?0:Math.min(cats.length-1,C.m?1:0),q=>{devInsert(q.id,!!q.midi);closeOv();});}
+function devInsert(id,midi){const{C,d}=curDev();if(midi){if(!C.m)return;const f=makeMfx(id);if(!f)return;const at=d&&d.k==='midi'?d.i+1:C.m.midi.length;C.m.midi.splice(at,0,f);if(f.obj.apply)f.obj.apply(C.m);UI.dv=at;}
+ else{const ch=C.m?C.m.chain:C.c;const at=d&&d.k==='fx'?d.i+1:0;ch.add(id,null,at);if(FXD[id]&&FXD[id].mic)App.getMic();UI.dv=chainOf(UI.ch).devs.findIndex(q=>q.k==='fx'&&q.i===at);}UI.page.fx=0;toast((midi?MFXD[id].n:FXD[id].n)+' 넣음');}
+function devToggle(i){const C=chainOf(UI.ch);const d=C.devs[i];if(!d||d.k==='inst')return;d.f.byp=!d.f.byp;if(d.k==='fx')(C.m?C.m.chain:C.c).rebuild();}
+function devRemove(i){const C=chainOf(UI.ch);const d=C.devs[i];if(!d||d.k==='inst')return;if(d.k==='midi')C.m.midi.splice(d.i,1);else(C.m?C.m.chain:C.c).remove(d.i);UI.dv=Math.max(0,i-1);UI.page.fx=0;}
+function devMove(i,dir){const C=chainOf(UI.ch);const d=C.devs[i];if(!d||d.k==='inst')return;if(d.k==='midi'){const L=C.m.midi,j=d.i+dir;if(j<0||j>=L.length)return;[L[d.i],L[j]]=[L[j],L[d.i]];UI.dv=i+dir;}else{const ch=C.m?C.m.chain:C.c;const j=ch.move(d.i,dir);UI.dv=i+(j-d.i);}}
+function devSpecial(){const{f}=curFx();if(!f)return;if(f.d&&f.d.file==='ir'){pickFile('audio/*',false,async fs=>{const s=await decodeFile(fs[0]);f.core.loadIR(s.buf);toast('ir: '+fs[0].name);});}else if(f.id==='script')scriptEditor();}
+function targetBrowser(){listOv([{n:'chains',items:fxTargets().map(q=>{const C=chainOf(q.ch);const n=C.devs.filter(d=>d.k!=='inst').length;return{n:q.n,v:q.ch,on:q.ch===UI.ch,sub:n?n+' devices':''};})}],0,q=>{chainSel(q.v);if(q.v<8)selMachine(q.v);closeOv();});}
 /* ---------- modal ---------- */
 function modal(html){$('mbox').innerHTML='<span class="x" data-close="1">✕</span>'+html;$('modal').classList.add('on');}
 function closeModal(){$('modal').classList.remove('on');}
@@ -139,9 +154,9 @@ function help(){modal(`<h2>capsule <span style="color:#8d8b86;font-size:var(--f1
 <h3>((2)) 액정</h3><p>rack 모드에서 머신을 고르면 그 악기 전용 애니메이션이 액정에 뜹니다. 연주한 음에 반응하고, 액정 가운데를 손가락으로 문지르면 그 악기의 두 파라미터가 움직입니다. 아래 탭 줄을 누르면 엔코더 페이지가 바뀝니다.</p>
 <h3>((3)) 전남광주 23</h3><p>전남광주 22개 시·군과 광주를 하나씩 악기로 만들었습니다. 소리는 어쿠스틱 악기를 물리 모델과 가산 합성으로 다시 설계한 것입니다. 슬롯 키를 길게 누르거나 rack 화면의 model 키로 고릅니다.</p>
 <h3>((4)) 입력 면</h3><p>탭은 keys, pad, audio, fun 네 개입니다. keys 안에 piano, grid, chord, pad 안에 pads, seq, song, audio는 마이크·라인 입력(샘플링, 모니터, 테이프 녹음, 보코더, 앰프), fun 안에 factory, text, photo가 있습니다. 탭은 마지막에 고른 것을 기억합니다. 오른쪽 hide를 누르면 입력 면을 접고 위 화면을 넓게 씁니다. 모서리에 삼각형이 있는 버튼은 길게 눌러 목록에서 고릅니다.</p>
-<h3>((5)) reset</h3><p>reset을 누르면 지금 페이지의 노브 네 개가 처음 값으로 돌아가고, 길게 누르면 지금 악기, 이펙터, 채널 전체가 돌아갑니다. 4초 안에 다시 누르면 취소됩니다. 노브를 두 번 빠르게 눌러도 그 값만 돌아갑니다. file 메뉴의 new project는 두 번 눌러 새로 시작합니다.</p>
+<h3>((6)) chain</h3><p>슬롯마다 [미디 이펙트] → 악기 → [오디오 이펙트]가 한 줄로 이어집니다. +를 누르면 장치 목록이 뜨고, 미디 이펙트는 악기 앞에, 오디오 이펙트는 고른 장치 뒤에 들어갑니다. 장치 왼쪽 위 점은 켜고 끄기, 장치를 좌우로 끌면 순서가 바뀝니다. 위쪽 이름을 누르면 send a, send b, master 체인으로 옮깁니다.</p><h3>((5)) reset</h3><p>reset을 누르면 지금 페이지의 노브 네 개가 처음 값으로 돌아가고, 길게 누르면 지금 악기, 이펙터, 채널 전체가 돌아갑니다. 4초 안에 다시 누르면 취소됩니다. 노브를 두 번 빠르게 눌러도 그 값만 돌아갑니다. file 메뉴의 new project는 두 번 눌러 새로 시작합니다.</p>
 <h3>((7)) 마이크·센서</h3><p>claude.ai 안에서 열면 브라우저가 마이크와 기울기 센서를 막습니다. line in, vocoder, 마이크 샘플링, element lfo는 단독 창에서 동작합니다. 샘플은 load로 오디오나 sfz 파일을 불러오면 어디서나 쓸 수 있습니다.</p>
-<h3>((8)) 노브와 단축키</h3><p>액정 왼쪽 키는 액정 화면(tape, rack, board, fx, factory, file)을 고르고, 액정 아래 키는 지금 화면의 동작입니다. 액정 오른쪽 검은 노브 두 개는 액정을 넘깁니다. page는 탭, select는 트랙, 슬롯, 채널, 이펙터, 공장 설비를 고릅니다. 색 있는 노브 4개는 액정 맨 아래 같은 색 값 네 개를 돌리고, 돌리는 동안 액정에 그 값의 모양(엔벨롭, 필터 곡선, 파형 등)이 크게 뜹니다.</p><p>왼쪽 아래 model 로커 키는 지금 슬롯의 악기를 같은 분류 안에서 앞뒤로 바꾸고, 길게 누르면 모델 목록이 뜹니다. 넣어 둔 이펙트와 시퀀스는 그대로 남습니다.</p><p>a~k 건반, z/x 옥타브, space 재생/정지, r 녹음 대기, 1~8 슬롯, [ ] 모델 앞뒤, 좌우 화살표 페이지.</p>
+<h3>((8)) 노브와 단축키</h3><p>액정 왼쪽 키는 액정 화면(tape, rack, board, chain, file)을 고르고, 액정 아래 키는 지금 화면의 동작입니다. 액정 오른쪽 검은 노브 두 개는 액정을 넘깁니다. page는 탭, select는 트랙, 슬롯, 채널, 체인 안 장치를 고릅니다. 색 있는 노브 4개는 액정 맨 아래 같은 색 값 네 개를 돌리고, 돌리는 동안 액정에 그 값의 모양(엔벨롭, 필터 곡선, 파형 등)이 크게 뜹니다.</p><p>왼쪽 아래 model 로커 키는 지금 슬롯의 악기를 같은 분류 안에서 앞뒤로 바꾸고, 길게 누르면 모델 목록이 뜹니다. 넣어 둔 이펙트와 시퀀스는 그대로 남습니다.</p><p>a~k 건반, z/x 옥타브, space 재생/정지, r 녹음 대기, 1~8 슬롯, [ ] 모델 앞뒤, 좌우 화살표 페이지.</p>
 <p style="color:#8d8b86;margin-top:16px">capsule · 만든 사람 @yhk</p><p style="color:#8d8b86">모든 악기와 이펙터는 이 페이지 안의 web audio dsp로 새로 만든 모델입니다. 원본 기기의 펌웨어나 롬 샘플은 들어 있지 않습니다.</p>`);}
 /* ---------- files ---------- */
 function pickFile(accept,multi,cb){const i=document.createElement('input');i.type='file';i.accept=accept;i.multiple=!!multi;i.onchange=()=>{if(i.files.length)cb([...i.files]);};i.click();}
