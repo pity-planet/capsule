@@ -15,4 +15,4 @@ SCN.piano=c=>{const{g,x,y,w,h,m,t}=c;const P=m.p;const up=m.model.id==='upright'
  /* lid: opening follows tone */const tn=c.n('tone');g.save();g.translate(px+pw,py);g.rotate(-tn*.25);g.fillStyle='rgba(10,8,6,.85)';g.fillRect(-pw*(.05+tn*.0),-h*.05,pw*.05,h*.02);g.restore();c.tag('tone',px+pw*.98,py+ph*.1,'lid');
  c.tag('dec',px+pw*.3,py+ph*.5,'sustain');c.tag('det',px+pw*.6,py+ph*.4,'unison');c.tag('inh',px+pw*.15,py+ph*.3,'stiffness');c.tag('nz',px+pw*.5,py+ph*.9,'hammer noise');c.tag('r',px+pw*.75,py+ph*.15,'damper');
  /* keyboard strip */const ky=y+h*.86,kh=h*.12;const NK=52;for(let i=0;i<NK;i++){const kx=x+w*.02+i*w*.96/NK;const n=21+[0,2,3,5,7,8,10][i%7]+12*Math.floor(i/7);const on=c.evs.some(e=>e.age<.25&&Math.abs(e.n-n)<1);g.fillStyle=on?'#ff6c30':'#ece8de';g.fillRect(kx+.5,ky,w*.96/NK-1,kh);}
- T_(g,m.model.code,x+w*.98,y+h*.06,h*.05,'#b8923e','right',1);};
+ PTX(g,{ff:'yamaha',uc:1},m.model.code,x+w*.98,y+h*.06,h*.045,'#b8923e','right');};
