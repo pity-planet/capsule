@@ -925,6 +925,41 @@ class FxP extends AudioWorkletProcessor{constructor(o){super();const m=(o.proces
  process(ins,outs){const i=ins[0],o=outs[0];const L=o[0],R=o[1]||o[0];const n=L.length;const iL=(i&&i[0])||ZERO,iR=(i&&i[1])||iL;this.d.run(iL,iR,L,R,n);return true;}}
 registerProcessor('fxp',FxP);
 
+/* ===================== 디지털 VA 공용 부품: jpk(JP-8000), vir(Virus), nl2(Nord Lead), mkg(microKORG), wld(microQ/Microwave XT), wvs(Wavestation) =====================
+   이 기기들은 DSP로 만든 가상 아날로그·웨이브테이블 신스라서 "회로"는 공개된 DSP 구조와 사용 설명서의 동작을 뜻한다.
+   파라미터는 기기 화면 단위(대부분 0–127, Wavestation 0–99)로 받는다. 값을 시간·주파수로 바꾸는 곡선은 공개되지 않은 것이 많아 근사다(엔진마다 표시) */
+/* 0–N 디지털 값을 a..b 사이 지수 곡선으로 */
+function dX(v,a,b,N){return a*Math.pow(b/a,cl(v,0,N||127)/(N||127));}
+/* 디지털 ADSR: 어택 직선, 디케이·릴리스 지수(설정 시간에 -60dB), 서스테인 기울기(초당 변화량, Virus의 sustain time) */
+class DEnv{constructor(){this.v=0;this.st=0;}
+ on(rs){if(rs)this.v=0;this.st=1;}
+ off(){if(this.st&&this.st<4)this.st=4;}
+ tick(ai,dc,s,rc,sl){switch(this.st){
+  case 1:this.v+=ai;if(this.v>=1){this.v=1;this.st=2;}break;
+  case 2:this.v=s+(this.v-s)*dc;if(Math.abs(this.v-s)<1e-4)this.st=3;break;
+  case 3:if(sl){this.v+=sl;if(this.v<0)this.v=0;if(this.v>1)this.v=1;}else this.v=s;break;
+  case 4:this.v*=rc;if(this.v<1e-4){this.v=0;this.st=0;}break;}return this.v;}}
+/* 시간(초) → DEnv 계수 */
+const dAi=t=>1/Math.max(1,t*SR),dEc=t=>Math.exp(-6.9078/Math.max(1,t*SR));
+/* 영지연(TPT) 4단 래더: Zavalishin "The Art of VA Filter Design" 4.x. 단마다 1극, 전체 피드백 k(4에서 자기 발진).
+   y[0..3]은 1–4극 출력. 극 섞기(Oberheim Xpander 방식)로 HP, BP를 만든다. sat>0이면 피드백 경로에 tanh */
+class ZLad{constructor(){this.s=new Float64Array(4);this.y=new Float64Array(4);this.u=0;}
+ run(x,g,k,sat){const G=g/(1+g),s=this.s,y=this.y,ig=1/(1+g);const G2=G*G,G3=G2*G,G4=G3*G;
+  const S=(G3*s[0]+G2*s[1]+G*s[2]+s[3])*ig;let y4=(G4*x+S)/(1+k*G4);
+  let u=x-k*y4;if(sat)u=th(u*sat)/sat;this.u=u;
+  for(let i=0;i<4;i++){const v=(u-s[i])*G;const o=v+s[i];s[i]=o+v;y[i]=o;u=o;}return y[3];}
+ hp4(){const y=this.y;return this.u-4*y[0]+6*y[1]-4*y[2]+y[3];}
+ bp4(){const y=this.y;return 4*(y[1]-2*y[2]+y[3]);}}
+/* 2차 고역 통과(RBJ) 계수를 BQ2에 */
+function bqHP(q,fc,Q,fs){fs=fs||SR;const w=2*Math.PI*Math.min(fc,fs*.45)/fs,c=Math.cos(w),al=Math.sin(w)/(2*Q),a0=1+al;q.b0=(1+c)/2/a0;q.b1=-(1+c)/a0;q.b2=q.b0;q.a1=-2*c/a0;q.a2=(1-al)/a0;return q;}
+/* 2배 오버샘플 디시메이션: 4차 버터워스(0.45·SR) */
+class Dec2{constructor(){this.a=new BQ2().lp(SR*.45,.5412,SR*2);this.b=new BQ2().lp(SR*.45,1.3066,SR*2);}run(x){return this.b.run(this.a.run(x));}}
+/* LFO 파형: 0 사인, 1 삼각, 2 톱니(올라감), 3 사각, 4 S&H, 5 S&G(부드러운 랜덤). st = {ph, sh, sg} */
+function lfoS(w,st){const ph=st.ph;switch(w){case 0:return Math.sin(2*Math.PI*ph);case 1:return 1-4*Math.abs(ph-.5);case 2:return 2*ph-1;case 3:return ph<.5?1:-1;case 4:return st.sh||0;default:return st.sg||0;}}
+function lfoAdv(st,hz){st.ph+=hz*ISR;if(st.ph>=1){st.ph-=Math.floor(st.ph);st.o=st.sh||0;st.sh=Math.random()*2-1;}st.sg=(st.o||0)+((st.sh||0)-(st.o||0))*st.ph;}
+/* 유니슨 보이스 팬: 렌더 함수는 가운데(M) 값을 돌려주고 옆(S) 성분을 v.sd에 둔다(SynthP가 L += sd, R -= sd) */
+const dUni=(n,i)=>n>1?(i/(n-1))*2-1:0;
+
 /* ===================== 드럼 머신 (회로 재현): drm =====================
    기계: 0 TR-808, 1 TR-909, 2 CR-78, 3 Simmons SDS-V. 패드 16개(36번 노트부터)를 기계마다 실제 악기에 대응시킨다.
    기준 자료
@@ -1010,3 +1045,80 @@ function drmR(v,p,k,S){const t=v.t++,ts=t*ISR,mc=v.mc,pad=v.pad,tn=v.tn,dc=v.dc;
 Object.assign(ENG,{drm:[drmI,drmR,drmRel,null]});POLY.drm=24;
 /* 드라이브와 출력 톤(기기 전체) */
 HOOK.drm={post(S,p,k,L,R,n){const dr=p.drv||0;if(dr<=0)return;for(let i=0;i<n;i++){L[i]=th(L[i]*(1+dr*5))/(1+dr*.8);R[i]=th(R[i]*(1+dr*5))/(1+dr*.8);}}};
+
+/* ---------------- Roland JP-8000 (jpk) ----------------
+   기준
+   - 슈퍼 톱니: Adam Szabo, "How to Emulate the Super Saw" (KTH 학사 논문, 2010). 실기 JP-8000을 측정해 맞춘 식을 그대로 쓴다
+     · 톱니 7개, 위상은 노트마다 무작위이고 계속 돈다(free running)
+     · 디튠(CTRL 1) x에 대한 11차 다항식 곡선, 옆 톱니 6개의 상대 오프셋 [-0.11002313, -0.06288439, -0.01952356, +0.01991221, +0.06216538, +0.10745242]
+     · 믹스(CTRL 2) y: 가운데 이득 -0.55366·y + 0.99785, 옆 이득 -0.73764·y² + 1.2841·y + 0.044372
+     · 음 높이(기본음)에 맞춘 고역 통과 필터: 기본음 아래로 접힌 에일리어싱을 지운다
+   - 다른 OSC1 파형의 CTRL 1/2: KVR 포럼 "JP-8000 - extensive oscillator expose"(실기 녹음·오실로스코프 관찰)
+     · TRIANGLE MOD: 오프셋(되감기 파형 정형기, 한계를 넘으면 반대편으로 감겨 WMWM 모양) / LFO1 → 오프셋
+     · FEEDBACK OSC: 하모닉스 / 피드백 양. 톱니가 되먹임 빗살 필터로 들어가는 구조, 고르면 기기가 모노가 된다
+     · NOISE: 발진기 안의 공진 저역 필터 컷오프 / 공진(자기 발진하면 사인이 나온다, 음 높이는 컷오프가 정함)
+     · SQUARE: 펄스 폭 / LFO1 PWM. SAW: 기본음 사인의 크기·위상을 바꾸는 모양 / LFO1. TRIANGLE: FM 같은 일그러짐 / LFO1
+   - X-MOD: OSC2가 OSC1 주파수를 변조(JP-8080 사용 설명서: 슈퍼 톱니와 노이즈에서는 걸리지 않음). SYNC: OSC2가 OSC1에 맞춰 다시 시작
+   - 필터 HPF/BPF/LPF, -12/-24dB, 필터·앰프 ADSR, LFO1(삼각·톱니·사각·S&H, 페이드), LFO2(사인)
+   근사
+   - 내부 표본율이 공개되지 않아 발진기는 비대역제한 파형(실기의 에일리어싱 성격)을 2배 오버샘플로 돌린다
+   - 슈퍼 톱니 고역 통과 필터의 차수(2차로 둠), 필터 구조(TPT SVF, -24는 공진 있는 단 + 버터워스 단), 공진 최대에서 자기 발진하지 않게 둠
+   - TRIANGLE·SAW 모양 곡선, FEEDBACK OSC 지연 길이, 노브 값 → 시간·주파수 곡선, 피치 엔벨로프·LFO 깊이 범위 */
+const JKO=[-0.11002313,-0.06288439,-0.01952356,0,0.01991221,0.06216538,0.10745242];
+function jkDet(x){/* Szabo 디튠 곡선 */return ((((((((((10028.7312891634*x-50818.8652045924)*x+111363.4808729368)*x-138150.6761080548)*x+106649.6679158292)*x-53046.9642751875)*x+17019.951858008)*x-3425.0836591318)*x+404.2703938388)*x-24.1878824391)*x+0.6717417634)*x+0.0030115596;}
+function jkI(v,p,S){v.S=S;v.ph=new Float64Array(7);for(let j=0;j<7;j++)v.ph[j]=Math.random();v.p2=Math.random();v.pc=v.tn;v.fe=new DEnv();v.ae=new DEnv();v.fe.on(1);v.ae.on(1);
+ v.f1=new SVF();v.f2=new SVF();v.nf=new SVF();v.dec=new Dec2();v.hp=new BQ2();v.hpc=0;v.t=0;v.o2=0;v.fb=new Float32Array(2048);v.fw=0;v.fy=0;}
+function jkRT(v){v.fe.on(0);v.ae.on(0);v.t=0;}
+function jkRel(v){v.fe.off();v.ae.off();}
+/* OSC1 한 표본(2배 표본율). d = 위상 증가량(오버샘플 기준), x = CTRL 1, y = CTRL 2 (0–1) */
+function jkO1(v,w,d,x,y,k,f1,nz){const ph=v.ph;
+ switch(w){
+ case 0:{/* 슈퍼 톱니 */const df=k.jkDf;let c=0,sd=0;for(let j=0;j<7;j++){let q=ph[j]+d*(1+df*JKO[j]);if(q>=1)q-=1;ph[j]=q;if(j===3)c=2*q-1;else sd+=2*q-1;}return c*k.jkCg+sd*k.jkSg;}
+ case 1:{/* TRIANGLE MOD: 되감기 정형 */let q=ph[3]+d;if(q>=1)q-=1;ph[3]=q;const t=1-4*Math.abs(q-.5);const g=1+cl(x+k.jkL1*y,0,1)*2;let u=(t*g+1)*.5;u-=Math.floor(u);return 2*u-1;}
+ case 2:{/* NOISE → 공진 저역 필터 */const fc=40*Math.pow(2,x*9);v.nf.run(nz,Math.tan(Math.PI*Math.min(fc,SR*.9)/(2*SR)),2-1.995*y);return v.nf.lp*.8;}
+ case 3:{/* FEEDBACK OSC: 톱니 → 되먹임 빗살. 지연 = 주기 / 2^(하모닉스·4) */let q=ph[3]+d;if(q>=1)q-=1;ph[3]=q;const s=2*q-1;const N=2048,D=Math.min(N-2,Math.max(1,1/d/Math.pow(2,x*4)));
+  let r=v.fw-D;if(r<0)r+=N;const i=r|0,fr=r-i;const dl=v.fb[i]+(v.fb[(i+1)%N]-v.fb[i])*fr;const o=s+y*.97*dl;v.fb[v.fw]=th(o*.7)/.7;v.fw=(v.fw+1)%N;return o*(1-y*.45);}
+ case 4:{let q=ph[3]+d;if(q>=1)q-=1;ph[3]=q;const pw=cl(.5-(x+k.jkL1*y*.5)*.48,.02,.98);return q<pw?1:-1;}
+ case 5:{let q=ph[3]+d;if(q>=1)q-=1;ph[3]=q;const a=cl(x+k.jkL1*y,0,1);return 2*q-1+a*1.2*Math.cos(2*Math.PI*q);}/* 기본음(사인)을 90도 어긋나게 더해 크기·위상을 바꾼다(근사) */
+ default:{let q=ph[3]+d;if(q>=1)q-=1;ph[3]=q;const a=cl(x+k.jkL1*y,0,1);let u=q+a*.18*Math.sin(2*Math.PI*q);u-=Math.floor(u);return 1-4*Math.abs(u-.5);}}}
+function jkR(v,p,k,S){
+ v.pc=(p.port||0)>0?v.tn+k.jkPo*(v.pc-v.tn):v.tn;v.cn=v.pc;v.t++;
+ const fe=v.fe.tick(k.jkFa,k.jkFd,k.jkFs,k.jkFr,0),ae=v.ae.tick(k.jkAa,k.jkAd,k.jkAs,k.jkAr,0);
+ if(v.ae.st===0){v.dead=true;return 0;}
+ /* 피치 엔벨로프: 어택 동안 0→1, 디케이 동안 1→0 */
+ const ta=v.t*ISR;const pe=ta<k.jkPa?ta/k.jkPa:Math.exp(-(ta-k.jkPa)*6.9/k.jkPd);const pd=pe*(p.pdp||0)/63*24;
+ const fade=k.jkFade>0?Math.min(1,ta/k.jkFade):1;const l1=S.jkl1*fade,l2=S.jkl2;
+ const dst=p.l2dst|0;
+ const nb=v.pc+(p.tune||0)+S.bend+l1*(p.l1p||0)/63*12+(dst===0?l2*(p.l2d||0)/63*12:0);
+ const f1=mtof(nb+((p.pdst|0)===0?pd:0)),f2=mtof(nb+(p.o2r||0)+(p.o2f||0)/100+pd);
+ const w1=p.w1|0,x=(p.c1??64)/127,y=(p.c2??64)/127,d1=f1/(2*SR),d2=f2/(2*SR);
+ const xm=(w1===0||w1===2)?0:(p.xm||0)/127*3;/* 슈퍼 톱니·노이즈는 X-MOD 없음 */
+ const g1=Math.min(1,1-(p.bal||0)/64),g2=Math.min(1,1+(p.bal||0)/64);const w2=p.w2|0,sync=(p.sync|0)&&w1!==2;
+ let o=0;for(let i=0;i<2;i++){const nz=Math.random()*2-1;
+  const p3=v.ph[3];const a=jkO1(v,w1,d1*(1+xm*v.o2),x,y,k,f1,nz);const wrap=v.ph[3]<p3;
+  let q=v.p2+d2;if(q>=1)q-=1;if(sync&&wrap)q=v.ph[3]*d2/d1;v.p2=q;
+  const b=w2===0?2*q-1:w2===1?(q<.5?1:-1):w2===2?1-4*Math.abs(q-.5):nz;v.o2=w2===3?0:b;
+  o=v.dec.run(p._mute?0:a*g1+b*g2*.8);}
+ /* 슈퍼 톱니 고역 통과: 기본음 주파수(64표본마다 계수 갱신) */
+ if(w1===0){if((v.t&63)===1||!v.hpc){bqHP(v.hp,f1,.7071);v.hpc=1;}o=v.hp.run(o);}
+ /* 필터 */
+ const kt=(v.pc-60)/12*(p.kf||0)/63;
+ const fc=20*Math.pow(2,(p.cut??90)/127*10+kt+fe*(p.fenv||0)/63*7+l1*(p.l1f||0)/63*3+(dst===1?l2*(p.l2d||0)/63*3:0));
+ const g=gtan(fc),ft=p.ft??2,s24=(p.fsl|0)===1;const r=(p.res||0)/127;
+ const kr=s24?.765*(1-.97*r):2*(1-.985*r);let yv;
+ v.f1.run(o+tiny(),g,kr);yv=ft===2?v.f1.lp:ft===1?v.f1.bp:v.f1.hp;
+ if(s24){v.f2.run(yv,g,1.848);yv=ft===2?v.f2.lp:ft===1?v.f2.bp:v.f2.hp;}
+ const am=1+l1*(p.l1a||0)/63*.5+(dst===2?l2*(p.l2d||0)/63*.5:0);
+ return yv*ae*am*(p.lvl??100)/127*(.55+.45*v.vel)*.3;}
+Object.assign(ENG,{jpk:[jkI,jkR,jkRel,jkRT]});POLY.jpk=8;
+HOOK.jpk={prep(S,p,k){
+  k.jkFa=dAi(dX(p.fa||0,.001,10)*((p.fa||0)<=0?.001:1));k.jkFd=dEc(dX(p.fd??64,.002,20));k.jkFs=(p.fs??64)/127;k.jkFr=dEc(dX(p.fr??40,.002,20));
+  k.jkAa=dAi((p.aa||0)<=0?1e-4:dX(p.aa,.001,10));k.jkAd=dEc(dX(p.ad??64,.002,20));k.jkAs=(p.as??127)/127;k.jkAr=dEc(dX(p.ar??40,.002,20));
+  k.jkPa=Math.max(1e-4,(p.pa||0)<=0?0:dX(p.pa,.001,5));k.jkPd=dX(p.pd??40,.005,10);k.jkFade=(p.l1fd||0)>0?dX(p.l1fd,.02,5):0;
+  k.jkPo=Math.exp(-1/(dX(p.port||0,.002,3)*SR));
+  const x=(p.c1??64)/127,y=(p.c2??64)/127;k.jkDf=jkDet(x);k.jkCg=(-0.55366*y+0.99785)*.5;k.jkSg=(-0.73764*y*y+1.2841*y+0.044372)*.5;
+  k.jkL1r=dX(p.l1r??64,.05,30);k.jkL2r=dX(p.l2r??64,.05,30);
+  /* FEEDBACK OSC를 고르면 기기가 모노로 바뀐다(실기 동작). 다른 파형으로 돌아가면 원래 모드로 */
+  if((p.w1|0)===3){if(S.jkM==null)S.jkM=p.mode|0;if(!(p.mode>0))p.mode=1;}else if(S.jkM!=null){p.mode=S.jkM;S.jkM=null;}},
+ lfo(S,p,k){if(!S.jkL){S.jkL={ph:0};S.jkL2={ph:0};}lfoAdv(S.jkL,k.jkL1r);lfoAdv(S.jkL2,k.jkL2r);
+  const w=p.l1w|0;S.jkl1=lfoS([1,2,3,4][w]??1,S.jkL);S.jkl2=Math.sin(2*Math.PI*S.jkL2.ph);k.jkL1=S.jkl1;}};
