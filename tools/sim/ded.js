@@ -25,8 +25,8 @@ function stats(x,a,b){a=a||0;b=b||x.length;let pk=0,s=0,dc=0;for(let i=a;i<b;i++
 function fft(re,im){const n=re.length;for(let i=1,j=0;i<n;i++){let bit=n>>1;for(;j&bit;bit>>=1)j^=bit;j^=bit;if(i<j){[re[i],re[j]]=[re[j],re[i]];[im[i],im[j]]=[im[j],im[i]];}}
  for(let len=2;len<=n;len<<=1){const a=-2*Math.PI/len,wr=Math.cos(a),wi=Math.sin(a);for(let i=0;i<n;i+=len){let cr=1,ci=0;for(let j=0;j<len/2;j++){const ur=re[i+j],ui=im[i+j],vr=re[i+j+len/2]*cr-im[i+j+len/2]*ci,vi=re[i+j+len/2]*ci+im[i+j+len/2]*cr;re[i+j]=ur+vr;im[i+j]=ui+vi;re[i+j+len/2]=ur-vr;im[i+j+len/2]=ui-vi;const t=cr*wr-ci*wi;ci=cr*wi+ci*wr;cr=t;}}}}
 /* 스펙트럼: 가장 큰 봉우리(포물선 보간), 무게 중심, 배음 레벨(dB, 기본음 기준) */
-function spectrum(x,a,n,f0,fmin){n=n||16384;const re=new Float64Array(n),im=new Float64Array(n);for(let i=0;i<n;i++){const w=.5-.5*Math.cos(2*Math.PI*i/n);re[i]=(x[a+i]||0)*w;}fft(re,im);
- const m=new Float64Array(n/2);const i0=Math.max(1,Math.round((fmin||0)*n/SR));let bi=i0,num=0,den=0;for(let i=1;i<n/2;i++){m[i]=Math.hypot(re[i],im[i]);if(i>=i0&&m[i]>m[bi])bi=i;num+=i*m[i];den+=m[i];}
+function spectrum(x,a,n,f0,fmin,fmax){n=n||16384;const re=new Float64Array(n),im=new Float64Array(n);for(let i=0;i<n;i++){const w=.5-.5*Math.cos(2*Math.PI*i/n);re[i]=(x[a+i]||0)*w;}fft(re,im);
+ const m=new Float64Array(n/2);const i0=Math.max(1,Math.round((fmin||0)*n/SR));let bi=i0,num=0,den=0;for(let i=1;i<n/2;i++){m[i]=Math.hypot(re[i],im[i]);if(i>=i0&&(!fmax||i*SR/n<=fmax)&&m[i]>m[bi])bi=i;num+=i*m[i];den+=m[i];}
  const y0=m[bi-1],y1=m[bi],y2=m[bi+1]||0;const d=(y0-y2)/(2*(y0-2*y1+y2)||1);const peak=(bi+d)*SR/n;const cen=num/(den||1)*SR/n;
  let harm=null;if(f0){harm=[];const ref=bandMax(m,f0,n);for(let h=1;h<=8;h++)harm.push(+(20*Math.log10((bandMax(m,f0*h,n)+1e-12)/(ref+1e-12))).toFixed(1));}
  return{peak,cen,harm};}

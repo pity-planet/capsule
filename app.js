@@ -59,10 +59,10 @@ class Machine{constructor(slot,id){this.slot=slot;this.uid=++MID;this.node=new A
   if(this.seqType===4&&this.seqOn){arpInput(this,n,on);return;}
   if(this.seqType===2&&this.seqOn&&on){tomAdd(this,n,v);}
   if(this.seqType===1&&this.precord&&on&&!T.running){this.sq.endless.push(n);}
-  if(on){if(FAC.on&&this.slot===App.sel&&facIn()>=0)facFeed(this,n,v,true);else this.noteOn(n,v);this.held.add(n);if(this.precord&&isRunning()&&this.seqType===0)recordStep(this,n,v);if(this.precord&&isRunning()&&this.seqType===1)this.sq.endless.push(n);}else{if(FAC.srcN.has(n))facFeed(this,n,0,false);else this.noteOff(n);this.held.delete(n);}}
+  if(on){if(FAC.on&&this.slot===App.sel&&facIn()>=0)facFeed(this,n,v,true);else this.noteOn(n,v);this.held.add(n);if(this.precord&&isRunning()&&this.seqType===0)recordStep(this,n,v);if(this.precord&&isRunning()&&this.seqType===1)this.sq.endless.push(n);}else{if(FAC.srcN.has(n))facFeed(this,n,0,false);else this.noteOff(n);this.held.delete(n);if(this.precord&&isRunning()&&this.seqType===0)recordEnd(this,n);}}
  panic(){this.node.port.postMessage({t:'panic'});this.held.clear();this.arpHeld=[];}
  soft(){this.node.port.postMessage({t:'soft'});}
- save(){return{id:this.id,p:Object.assign({},this.p),st:Object.assign({},this.st),fx:this.chain.save(),midi:this.midi.map(f=>({id:f.id,P:Object.assign({},f.P),byp:f.byp})),mods:this.mods,pats:this.pats,cur:this.cur,seqOn:this.seqOn,seqType:this.seqType,sq:Object.assign({},this.sq,{hold:[],tom:Object.assign({},this.sq.tom,{balls:[]})}),reg:this.reg,song:this.song,preset:this.preset};}
+ save(){return{id:this.id,p:Object.assign({},this.p),st:Object.assign({},this.st),fx:this.chain.save(),midi:this.midi.map(f=>({id:f.id,P:Object.assign({},f.P),byp:f.byp})),mods:this.mods,pats:this.pats,cur:this.cur,seqOn:this.seqOn,seqType:this.seqType,sq:Object.assign({},this.sq,{hold:[],undo:[],/* 되돌리기 기록은 저장하지 않음 */tom:Object.assign({},this.sq.tom,{balls:[]})}),reg:this.reg,song:this.song,preset:this.preset};}
  load(o){this.reg=o.reg||null;this.song=o.song||null;this.setModel(o.id,false);this.p=Object.assign(this.p,o.p);if(this.model.e==='rom')this.applyRom();else this.node.port.postMessage({t:'eng',e:this.e,p:this.full()});this.preset=o.preset??-1;
   for(const k in o.st)this.setStrip(k,o.st[k]);this.chain.load(o.fx);this.midi=(o.midi||[]).map(q=>makeMfx(q.id,q.P,q.byp)).filter(Boolean);this.mods=o.mods||this.mods;this.pats=o.pats||this.pats;this.cur=o.cur||0;this.seqOn=!!o.seqOn;this.seqType=o.seqType||0;
   if(o.sq){Object.assign(this.sq,o.sq);this.sq.hold=new Set();this.sq.tom.balls=[];}this.sendMods();if(this.reg)this.node.port.postMessage({t:'reg',r:this.reg});if(this.song)this.node.port.postMessage({t:'song',s:this.song});}
@@ -79,7 +79,7 @@ function demoMod(){/* tiny generated 4ch module */const sr=8287,mkS=(len,fn,vol)
  const sq=mkS(64,i=>i<32?.5:-.5,48);sq.ll=64;const saw=mkS(64,i=>i/32-1,40);saw.ll=64;const kick=mkS(3000,i=>Math.sin(2*Math.PI*i/sr*(60+300*Math.exp(-i/300)))*Math.exp(-i/1200),64);const hat=mkS(900,i=>(Math.random()*2-1)*Math.exp(-i/150),40);
  const P=[428,381,339,320,285,254,226,214];const pat=new Uint8Array(64*4*4);const put=(r,c,per,s,ef,pr)=>{const o=(r*4+c)*4;pat[o]=(s&0xf0)|((per>>8)&15);pat[o+1]=per&255;pat[o+2]=((s&15)<<4)|(ef&15);pat[o+3]=pr||0;};
  const bass=[0,0,3,0,5,0,3,4];const mel=[7,5,4,2,4,5,7,7];for(let r=0;r<64;r++){if(r%8===0)put(r,0,856,3);if(r%4===2)put(r,3,214,4,12,30);if(r%2===0)put(r,1,P[bass[(r/2|0)%8]]*2,1,0,0);if(r%8===0)put(r,2,P[mel[(r/8|0)%8]],2,0,0x37);}
- return{nch:4,smp:[sq,saw,kick,hat],ord:[0,0],len:2,rst:0,pats:[pat],name:'or4 demo'};}
+ return{nch:4,smp:[sq,saw,kick,hat],ord:[0,0],len:2,rst:0,pats:[pat],name:'capsule demo'};}
 /* ---------- mic ---------- */
 App.getMic=function(){if(App.mic)return Promise.resolve(App.mic);if(App.micP)return App.micP;if(!navigator.mediaDevices)return Promise.resolve(null);
  App.micP=navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}}).then(s=>{App.mic=X.createMediaStreamSource(s);App.micG=G(1);App.mic.connect(App.micG);return App.mic;}).catch(e=>{UI.toast&&UI.toast('입력 장치를 열 수 없음');App.micP=null;return null;});return App.micP;};
@@ -149,16 +149,14 @@ function songPat(m,bar){if(bar<0||bar>=64)return -1;return SONG.cells[m.slot][ba
 function stepMachine(m,g,t,dur){let tt=t;if(g%2===1)tt+=App.swing*dur*0.6;
  m.midi.forEach(f=>{if(!f.byp&&f.tick)f.tick(g,tt,dur,m);});
  if(m.seqType===4&&m.seqOn){arpTick(m,g,tt,dur);return;}
- let pat=null,idx=0;const bar=Math.floor(g/16);
- if(SONG.on&&m.seqType===0&&songPat(m,bar%Math.max(1,SONG.len))>=0){const pi=songPat(m,bar%Math.max(1,SONG.len));pat=m.pats[pi];idx=((g-bar*16)%pat.len+pat.len)%pat.len;}
- else if(m.seqType===5){if(m.sq.finger>=0){pat=m.pats[m.sq.finger];idx=g%pat.len;}}
+ const bar=Math.floor(g/16);
+ /* 패턴 재생은 seq.js의 sqTick(속도·방향·조건·확률·래칫·마이크로·락·체인) */
+ if(SONG.on&&m.seqType===0&&songPat(m,bar%Math.max(1,SONG.len))>=0){sqTick(m,g,t,dur,m.pats[songPat(m,bar%Math.max(1,SONG.len))],bar*16);return;}
+ else if(m.seqType===5){if(m.sq.finger>=0)sqTick(m,g,t,dur,m.pats[m.sq.finger],0);return;}
  else if(m.seqOn){
-  if(m.seqType===0){pat=m.pats[m.cur];idx=g%pat.len;}
+  if(m.seqType===0){sqTick(m,g,t,dur);return;}
   else if(m.seqType===1){const E=m.sq.endless;const div=[1,2,4][m.sq.erate|0]||1;if(E.length&&g%div===0){const n=E[(m.epos++)%E.length];if(n>=0)m.play(n,.85,tt,dur*div*0.8);}return;}
-  else if(m.seqType===3){const S=m.sq.sketch;const n=S[g%m.sq.skLen];if(n>=0){let k=1;while(k<8&&S[(g+k)%m.sq.skLen]===n)k++;if((g%m.sq.skLen)===0||S[(g-1+m.sq.skLen)%m.sq.skLen]!==n)m.play(n,.8,tt,dur*k*0.95);}return;}}
- if(!pat)return;const st=pat.st[idx];if(!st||!st.n.length){m.slideNext=false;return;}
- const sl2=m.slideNext;const d=st.l?dur*st.l*.96:st.s?dur*1.05+0.01:dur*(m.gate||0.55);st.n.forEach(n=>m.play(n,st.v!=null?st.v:(st.a?1:.78),tt,d,{sl:sl2,ac:st.a}));m.slideNext=!!st.s;}
-function recordStep(m,n,v){const L=sl();const p=posAt(X.currentTime);const gf=p/L;const g=Math.round(gf);const pat=m.pats[m.cur];const idx=((g%pat.len)+pat.len)%pat.len;const st=pat.st[idx];if(!st.n.includes(n))st.n.push(n);}
+  else if(m.seqType===3){const S=m.sq.sketch;const n=S[g%m.sq.skLen];if(n>=0){let k=1;while(k<8&&S[(g+k)%m.sq.skLen]===n)k++;if((g%m.sq.skLen)===0||S[(g-1+m.sq.skLen)%m.sq.skLen]!==n)m.play(n,.8,tt,dur*k*0.95);}return;}}}
 /* ---------- pad roll (independent of transport) ---------- */
 const ROLL=new Map();
 function rollStart(id,m,n,v,div){ROLL.set(id,{m,n,v,div,next:X.currentTime+0.005,k:0});}
