@@ -1248,8 +1248,8 @@ RGN.gj_gwangsan={pz:1,room:[.6,1.8,.4,.3],g:1.2,poly:8,
  T(v,p,S){const e=rgEnv(v,p);const f=v.f*Math.pow(2,S.bend/12)*rgVib(v,4.5+p.q4*2,p.q4*12,.3);v.wob+=ISR*(.3+p.q7*2);
   /* 입김(공기 분사)이 병목의 출렁임을 비선형으로 되먹인다. 고리 이득이 1을 넘으면 스스로 운다 */
   const br=e*(.55+p.q1*.6)*(1+p.q7*.12*Math.sin(v.wob*RG2PI));v.nz.run(rgN(),gtan(Math.min(SR*.4,f*(2+p.q3*6))),.9);
-  const jet=th(v.y*(3.2+p.q2*4))*br+v.nz.bp*br*(.06+p.q3*.5);const k=1/(40+p.q6*120);v.res.run(jet,gtan(f),k);v.y=v.res.bp*k*1.9;
-  let y=v.y*.5+v.nz.bp*br*(.05+p.q3*.35);if(p.q8>.02){const k3=1/(20+p.q6*40);v.r3.run(jet,gtan(f*2),k3);y+=v.r3.bp*k3*p.q8*.8;}
+  const jet=th(v.y*(3.2+p.q2*4))*br+v.nz.bp*br*(.04+p.q3*.3);const k=1/(40+p.q6*120);v.res.run(jet,gtan(f),k);v.y=v.res.bp*k*1.9;
+  let y=v.y*.5+v.nz.bp*br*(.02+p.q3*.18);if(p.q8>.02){const k3=1/(20+p.q6*40);v.r3.run(jet,gtan(f*2),k3);y+=v.r3.bp*k3*p.q8*.8;}
   v.t++;return y*.55;},
  L(v,p){}};
 
@@ -1292,12 +1292,12 @@ RGN.suncheon={room:[.45,1.3,.5,.2],g:1.0,poly:6,
  L(v,p){}};
 /* ===== 나주: 에올리언 하프(바람이 줄을 스쳐 생기는 소용돌이가 배음을 고른다). 빛가람 송전선, 배 과수원 =====
    q1 풍속(고르는 배음), q2 줄 울림, q3 소용돌이 고르기(Q), q4 돌풍, q5 차오름, q6 울림통, q7 줄 수, q8 바닥 울림(기본음) */
-RGN.naju={room:[.85,3,.3,.34],g:3,poly:8,
+RGN.naju={room:[.85,3,.3,.34],g:1.5,poly:8,
  I(v,p){const f=rgF(v,p);v.f=f;v.s=new RgStr(f,2.5+p.q2*4,.08,0,0);if(p.q7>.03)v.s2=new RgStr(f*1.0018,2+p.q2*4,.05,0,0);v.bp=new SVF();v.bp2=new SVF();rgEnvI(v,.12+p.q5*1.6);v.gs=Math.random()*10;v.F=rgForm([[420,1.5,.5],[980,2,.3]]);v.lf=new SVF();rgPan(v,p,f);},
  T(v,p,S){const e=rgEnv(v,p,1);v.gs+=ISR*(.15+p.q4*1.2);const gust=.6+.4*Math.sin(v.gs*1.7)*Math.sin(v.gs*.63+1);
   /* 소용돌이 주파수 = 스트로할 수 × 풍속 / 굵기. 바람 노브가 고르는 배음(1–9) 근처를 잡음으로 민다 */
   const h=1+p.q1*8+Math.sin(v.gs*.4)*p.q4*1.2;v.bp.run(rgN(),gtan(Math.min(SR*.42,v.f*h)),1/(4+p.q3*30));
-  const w=e*gust*(.004+.01*p.q1)*(v.rel?0:1);v.lf.run(rgN(),gtan(v.f),.3);let x=v.bp.bp*w+v.lf.bp*w*(.05+p.q8*.6);if(v.t<40)x+=Math.sin(Math.PI*v.t/40)*v.s.N*.004*(1-p.q5*.7);/* 첫 바람이 줄을 한 번 밀어 줄의 고유 진동을 세운다 */
+  const w=e*gust*(.007+.004*p.q1)*(v.rel?0:1);v.lf.run(rgN(),gtan(v.f),.3);let x=v.bp.bp*w+v.lf.bp*w*(.05+p.q8*.6);if(v.t<40)x+=Math.sin(Math.PI*v.t/40)*v.s.N*.0003*(1-p.q5*.7);/* 첫 바람이 줄을 한 번 밀어 줄의 고유 진동을 세운다 */
   let y=v.s.tick(x);if(v.s2){v.bp2.run(rgN(),gtan(Math.min(SR*.42,v.f*(h*1.5+1))),1/(4+p.q3*30));y+=v.s2.tick(v.bp2.bp*w*p.q7)*.9;}y=y+rgFormRun(v.F,y)*p.q6*1.2;v.t++;if(v.rel)rgDone(v,y);return y*2.2;},
  L(v,p){v.s.setT60(Math.max(.1,p.r*2));if(v.s2)v.s2.setT60(Math.max(.1,p.r*2));}};
 /* ===== 광양: 뮤지컬 소(활로 켜는 휘어진 강철 톱). 광양제철소, 매화마을, 이순신대교 =====
@@ -1307,7 +1307,7 @@ RGN.gwangyang={room:[.9,3.2,.35,.32],g:1.4,poly:4,
  T(v,p,S){const e=rgEnv(v,p);const vib=rgVib(v,5+p.q4*2.5,8+p.q4*40,.2);const f=v.f*Math.pow(2,(v.cn-v.n)/12+S.bend/12)*vib;
   v.ph+=f*ISR;if(v.ph>=1)v.ph-=1;/* 활이 톱날을 미는 마찰: 톱을 휜 모양이 고른 한 모드만 크게 울려 거의 순수한 소리가 된다 */
   const d=Math.sin(v.ph*RG2PI)+(p.q2*.3)*Math.sin(v.ph*2*RG2PI)+p.q3*.08*Math.sin(v.ph*3*RG2PI);v.ns.run(rgN(),gtan(Math.min(SR*.4,f*4)),1.4);
-  const s=d*(.4+p.q1*.6)+v.ns.bp*p.q7*.4;let y=s*e*.32+v.mb.tick(s*e)*(.05+p.q8*.4);v.t++;return y*.9;},
+  const s=d*(.4+p.q1*.6)+v.ns.bp*p.q7*.12;let y=s*e*.32+v.mb.tick(s*e)*(.05+p.q8*.4);v.t++;return y*.9;},
  L(v,p){}};
 /* ===== 담양: 대나무 마림바(조율한 대 건반 1:3.9:9.2 + 대통 공명관). 죽녹원 대숲, 메타세쿼이아 길 =====
    q1 말렛, q2 울림 길이, q3 대통 공명, q4 마디 두드림, q5 밝기, q6 쌍대 어긋남, q7 굴림(트레몰로), q8 굵은 대통(옥타브 아래) */
@@ -1453,12 +1453,12 @@ RGN.wando={room:[.8,2.5,.45,.3],g:0.55,poly:6,tr:-12,
   const pr=e*(.5+p.q1*.7);/* 바깥으로 여는 입술 */const z=Math.sin(v.ph*RG2PI);let u=Math.max(0,z-.2+pr*.4);u=u*u;
   if(p.q8>.02){v.ph2+=f*1.006*ISR;if(v.ph2>=1)v.ph2-=1;const u2=Math.max(0,Math.sin(v.ph2*RG2PI)-.2+pr*.4);u+=u2*u2*p.q8*.5;}
   /* 으르렁: 주기마다 펄스 크기를 번갈아 바꿔 아래 옥타브 성분 */if(p.q6>.02){if(v.ph<f*ISR)v.sub^=1;u*=1-p.q6*.5*v.sub;}
-  v.lp.run(u-.2,gtan(Math.min(SR*.42,f*(2+p.q2*8)*(.4+pr))),.9);let y=v.lp.lp*.3+rgFormRun(v.F,v.lp.lp)*1.1;y+=rgN()*p.q7*.03*pr;v.t++;return y*pr*.5;},
+  v.lp.run(u-.2,gtan(Math.min(SR*.42,f*(2+p.q2*8)*(.4+pr))),.9);let y=v.lp.lp*.3+rgFormRun(v.F,v.lp.lp)*1.1;v.nz=v.nz||new SVF();v.nz.run(rgN(),gtan(1400),.8);y+=v.nz.bp*p.q7*.06*pr;v.t++;return y*pr*.5;},
  L(v,p){}};
 /* ===== 진도: 아쟁(개나리 활대로 긁는 저음 찰현) + 징. 씻김굿, 신비의 바닷길 =====
    q1 활 압력, q2 밝기, q3 활 자리, q4 농현, q5 차오름, q6 징, q7 송진 거칠기, q8 징 맥놀이·울림 */
 RGN.jindo={room:[.7,2.2,.5,.28],g:1,poly:4,tr:-12,
- I(v,p){const f=rgF(v,p,-12);v.f=f;v.bw=new RgBow(f,.1+p.q3*.08,1.8,.35-p.q2*.2);v.F=rgForm([[220,1.6,.8],[520,2.2,.6],[1250,3,.35]]);rgEnvI(v,.05+p.q5*.6);
+ I(v,p){const f=rgF(v,p,-12);v.f=f;/* 낮은 줄은 활 마찰 때문에 음이 처진다(Helmholtz 운동의 압력 처짐). 실측한 처짐만큼 미리 올려 조율 */v.bw=new RgBow(f*Math.pow(2,Math.min(8,1.5*Math.pow(130/f,2))/1200),.1+p.q3*.08,1.8,.55-p.q2*.3);v.F=rgForm([[200,1.6,.9],[480,2.2,.7],[1100,3,.3]]);rgEnvI(v,.05+p.q5*.6);
   v.jg=p.q6;if(p.q6>.02){v.mb=new RgMB(10);rgModes(v.mb,f*.5,[[1,1,1,1.8+p.q8*3],[1.73,.35,.6,2.4],[2.33,.3,.5,0],[3.91,.12,.3,0],[4.11,.1,.3,0]],3+p.q8*4,0);rgHit(v,.006,f*.5,.01);}rgPan(v,p,f);},
  T(v,p,S){const e=rgEnv(v,p,1);const tt=v.t*ISR;const bv=(.08+p.q1*.2)*e*(1+p.q4*.18*Math.sin(tt*RG2PI*4.6)*Math.min(1,tt/.5))*(v.rel?0:1);
   let s=v.bw.tick(bv,2.2+p.q1*2.5);s+=rgN()*p.q7*.03*e;let y=s*.35+rgFormRun(v.F,s)*.9;
