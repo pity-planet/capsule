@@ -1010,3 +1010,187 @@ function drmR(v,p,k,S){const t=v.t++,ts=t*ISR,mc=v.mc,pad=v.pad,tn=v.tn,dc=v.dc;
 Object.assign(ENG,{drm:[drmI,drmR,drmRel,null]});POLY.drm=24;
 /* 드라이브와 출력 톤(기기 전체) */
 HOOK.drm={post(S,p,k,L,R,n){const dr=p.drv||0;if(dr<=0)return;for(let i=0;i<n;i++){L[i]=th(L[i]*(1+dr*5))/(1+dr*.8);R[i]=th(R[i]*(1+dr*5))/(1+dr*.8);}}};
+
+/* ===== 이펙트 DSP 공용 부품 (워크릿) =====
+ 이 폴더의 fx_*.js가 함께 쓴다. 이름 앞에 Fz를 붙여 엔진 파일과 겹치지 않게 한다.
+ FXM 모드 클래스 규약: constructor(){this.p={...}} / msg(m) / run(iL,iR,L,R,n)
+ 파라미터는 FxP가 this.p에 바로 써 넣으므로, 계수는 블록마다 this.p에서 다시 계산한다. */
+const FZ_TINY=1e-20;
+const fzDb=d=>Math.pow(10,d/20);
+const fzT60=(smp,t60)=>Math.pow(10,-3*smp/(Math.max(.01,t60)*SR));
+const fzK=(sec)=>1-Math.exp(-1/(Math.max(1e-5,sec)*SR));
+/* 지연선: 2의 거듭제곱 버퍼, 정수·선형·3차 Hermite 읽기 */
+class FzD{constructor(n){let s=4;while(s<n+8)s<<=1;this.b=new Float32Array(s);this.m=s-1;this.w=0;}
+ push(x){this.b[this.w]=x;this.w=(this.w+1)&this.m;}
+ tap(d){return this.b[(this.w-1-(d|0))&this.m];}
+ lin(d){const r=this.w-1-d,i=Math.floor(r),f=r-i,m=this.m,b=this.b;const a=b[i&m];return a+(b[(i+1)&m]-a)*f;}
+ /* Hermite 4점 3차 보간 (Zölzer, DAFX 2판 3장 지연선 보간) */
+ her(d){const r=this.w-1-d,i=Math.floor(r),f=r-i,m=this.m,b=this.b;const y0=b[(i-1)&m],y1=b[i&m],y2=b[(i+1)&m],y3=b[(i+2)&m];
+  const c1=.5*(y2-y0),c2=y0-2.5*y1+2*y2-.5*y3,c3=.5*(y3-y0)+1.5*(y1-y2);return((c3*f+c2)*f+c1)*f+y1;}
+ clear(){this.b.fill(0);}}
+/* TPT 1차 필터 (Zavalishin, The Art of VA Filter Design 2판 3장) */
+class FzOP{constructor(){this.s=0;this.G=0;}set(fc){const g=Math.tan(Math.PI*cl(fc,1,SR*.49)*ISR);this.G=g/(1+g);return this;}
+ lp(x){const v=(x-this.s)*this.G,y=v+this.s;this.s=y+v;return y;}hp(x){return x-this.lp(x);}
+ ap(x){return 2*this.lp(x)-x;}}
+/* TPT 상태변수 필터 (Simper, "Linear trapezoidal integrated SVF", Cytomic 2013) */
+class FzSVF{constructor(){this.i1=0;this.i2=0;this.a1=0;this.a2=0;this.a3=0;this.k=1.414;this.lp=0;this.bp=0;this.hp=0;}
+ set(fc,q){const g=Math.tan(Math.PI*cl(fc,5,SR*.49)*ISR),k=1/Math.max(.05,q);this.k=k;this.a1=1/(1+g*(g+k));this.a2=g*this.a1;this.a3=g*this.a2;return this;}
+ run(x){const v3=x-this.i2,v1=this.a1*this.i1+this.a2*v3,v2=this.i2+this.a2*this.i1+this.a3*v3;this.i1=2*v1-this.i1;this.i2=2*v2-this.i2;this.lp=v2;this.bp=v1;this.hp=x-this.k*v1-v2;return v2;}
+ z(){if(Math.abs(this.i1)<1e-15)this.i1=0;if(Math.abs(this.i2)<1e-15)this.i2=0;}}
+/* RBJ 바이쿼드 (R. Bristow-Johnson, "Cookbook formulae for audio EQ biquad filter coefficients"), 전치 직접형 II */
+class FzBQ{constructor(){this.b0=1;this.b1=0;this.b2=0;this.a1=0;this.a2=0;this.z1=0;this.z2=0;}
+ set(t,f,q,g){const w=2*Math.PI*cl(f,5,SR*.49)*ISR,cs=Math.cos(w),sn_=Math.sin(w),al=sn_/(2*Math.max(.05,q||.707)),A=Math.pow(10,(g||0)/40);let b0,b1,b2,a0,a1,a2;
+  switch(t){case'lp':b0=(1-cs)/2;b1=1-cs;b2=b0;a0=1+al;a1=-2*cs;a2=1-al;break;case'hp':b0=(1+cs)/2;b1=-(1+cs);b2=b0;a0=1+al;a1=-2*cs;a2=1-al;break;
+   case'bp':b0=al;b1=0;b2=-al;a0=1+al;a1=-2*cs;a2=1-al;break;case'notch':b0=1;b1=-2*cs;b2=1;a0=1+al;a1=-2*cs;a2=1-al;break;case'ap':b0=1-al;b1=-2*cs;b2=1+al;a0=1+al;a1=-2*cs;a2=1-al;break;
+   case'peak':b0=1+al*A;b1=-2*cs;b2=1-al*A;a0=1+al/A;a1=-2*cs;a2=1-al/A;break;
+   case'ls':{const s=2*Math.sqrt(A)*al;b0=A*((A+1)-(A-1)*cs+s);b1=2*A*((A-1)-(A+1)*cs);b2=A*((A+1)-(A-1)*cs-s);a0=(A+1)+(A-1)*cs+s;a1=-2*((A-1)+(A+1)*cs);a2=(A+1)+(A-1)*cs-s;break;}
+   case'hs':{const s=2*Math.sqrt(A)*al;b0=A*((A+1)+(A-1)*cs+s);b1=-2*A*((A-1)+(A+1)*cs);b2=A*((A+1)+(A-1)*cs-s);a0=(A+1)-(A-1)*cs+s;a1=2*((A-1)-(A+1)*cs);a2=(A+1)-(A-1)*cs-s;break;}
+   default:b0=a0=1;b1=b2=a1=a2=0;}
+  this.b0=b0/a0;this.b1=b1/a0;this.b2=b2/a0;this.a1=a1/a0;this.a2=a2/a0;return this;}
+ run(x){const y=this.b0*x+this.z1;this.z1=this.b1*x-this.a1*y+this.z2;this.z2=this.b2*x-this.a2*y;return y;}
+ z(){if(Math.abs(this.z1)<1e-15)this.z1=0;if(Math.abs(this.z2)<1e-15)this.z2=0;}}
+/* Linkwitz-Riley 4차 분할: 2차 버터워스 두 번 (LP+HP 합은 2차 전역통과) */
+class FzLR4{constructor(){this.l1=new FzBQ();this.l2=new FzBQ();this.h1=new FzBQ();this.h2=new FzBQ();this.lo=0;this.hi=0;}
+ set(f){this.l1.set('lp',f,.7071);this.l2.set('lp',f,.7071);this.h1.set('hp',f,.7071);this.h2.set('hp',f,.7071);return this;}
+ run(x){this.lo=this.l2.run(this.l1.run(x));this.hi=this.h2.run(this.h1.run(x));}}
+/* 다상 IIR 반대역 필터 2배 업·다운 샘플러
+ 계수 설계는 Laurent de Soras, HIIR 라이브러리(PolyphaseIir2Designer)의 타원 반대역 공식을 옮긴 것.
+ 8계수, 전이대역 0.04: 통과대역 0.23fs까지 평탄, 저지대역 약 -100 dB (fx-check.js에서 확인) */
+function fzHiir(nc,tbw){const order=nc*2+1;let k=Math.tan((1-tbw*2)*Math.PI/4);k*=k;const kk=Math.pow(1-k*k,.25);const e=.5*(1-kk)/(1+kk),e4=e*e*e*e;const q=e*(1+e4*(2+e4*(15+150*e4)));const c=[];
+ for(let ix=0;ix<nc;ix++){const cc=ix+1;let i=0,j=1,an=0,t;do{t=Math.pow(q,i*(i+1))*Math.sin((i*2+1)*cc*Math.PI/order)*j;an+=t;j=-j;i++;}while(Math.abs(t)>1e-100);
+  let ad=0;i=1;j=-1;do{t=Math.pow(q,i*i)*Math.cos(i*2*cc*Math.PI/order)*j;ad+=t;j=-j;i++;}while(Math.abs(t)>1e-100);
+  const ww=an*Math.pow(q,.25)/(ad+.5),w2=ww*ww;const x=Math.sqrt((1-w2*k)*(1-w2/k))/(1+w2);c.push((1-x)/(1+x));}return c;}
+const FZ_HB1=fzHiir(8,.04),FZ_HB2=fzHiir(4,.1);
+class FzHB{constructor(c){this.c0=c.filter((_,i)=>!(i&1));this.c1=c.filter((_,i)=>i&1);this.x0=new Float64Array(this.c0.length);this.y0=new Float64Array(this.c0.length);this.x1=new Float64Array(this.c1.length);this.y1=new Float64Array(this.c1.length);this.h=0;}
+ a0(x){const c=this.c0,X=this.x0,Y=this.y0;for(let i=0;i<c.length;i++){const y=(x-Y[i])*c[i]+X[i];X[i]=x;Y[i]=y;x=y;}return x;}
+ a1(x){const c=this.c1,X=this.x1,Y=this.y1;for(let i=0;i<c.length;i++){const y=(x-Y[i])*c[i]+X[i];X[i]=x;Y[i]=y;x=y;}return x;}
+ /* 업: 입력 1개 -> 출력 2개(o[0],o[1]) */ up(x,o,j){o[j]=this.a0(x);o[j+1]=this.a1(x);}
+ /* 다운: 입력 2개 -> 출력 1개 */ dn(x0,x1){const y=.5*(this.a0(x0)+this.h);this.h=this.a1(x1);return y;}
+ z(){for(const A of[this.x0,this.y0,this.x1,this.y1])for(let i=0;i<A.length;i++)if(Math.abs(A[i])<1e-15)A[i]=0;}}
+/* 4배 오버샘플러: up(x)로 this.u[0..3]을 채우고 비선형 처리 뒤 dn(a,b,c,d) */
+class FzOS4{constructor(){this.u1=new FzHB(FZ_HB1);this.u2=new FzHB(FZ_HB2);this.d2=new FzHB(FZ_HB2);this.d1=new FzHB(FZ_HB1);this.t=new Float64Array(2);this.u=new Float64Array(4);}
+ up(x){const t=this.t;this.u1.up(x,t,0);this.u2.up(t[0],this.u,0);this.u2.up(t[1],this.u,2);return this.u;}
+ dn(a,b,c,d){const y0=this.d2.dn(a,b),y1=this.d2.dn(c,d);return this.d1.dn(y0,y1);}
+ z(){this.u1.z();this.u2.z();this.d2.z();this.d1.z();}}
+/* 다이오드 클리퍼 상미분방정식, 사다리꼴 적분 + 뉴턴 반복
+ C dv/dt = a*vin - v/R - 2 Is sinh(v/(n Vt))
+ Yeh, Abel, Smith, "Simulation of the diode limiter in guitar distortion circuits by numerical solution of ODEs", DAFx-07
+ 피드백형(TS808)은 a=1/Rin(전류원), 분로형(RAT, DS-1)은 a=1/R로 쓴다 */
+const FZ_DIO={si:[2.52e-9,1.752],ge:[2e-7,1.3],led:[2.5e-14,2.6],si3:[4e-9,1.9]};/* 1N914/1N4148, 1N34A(근사), 적색 LED(근사) */
+class FzDio{constructor(kind,R,C,a,fs){this.v=0;this.f0=0;this.set(kind,R,C,a,fs);}
+ set(kind,R,C,a,fs){const d=FZ_DIO[kind]||FZ_DIO.si;this.Is=d[0];this.nVt=d[1]*.02585;this.R=R;this.C=C;this.a=a;this.T=1/(fs||SR*4);this.k=this.T/(2*C);return this;}
+ f(v,x){const s=Math.min(80,Math.max(-80,v/this.nVt));return this.a*x-v/this.R-2*this.Is*Math.sinh(s);}
+ run(x){const v0=this.v,fo=this.f(v0,this.xp||0);let v=v0;const k=this.k;
+  for(let it=0;it<6;it++){const s=Math.min(80,Math.max(-80,v/this.nVt));const ch=Math.cosh(s);const F=v-v0-k*(fo+this.a*x-v/this.R-2*this.Is*Math.sinh(s));const dF=1+k*(1/this.R+2*this.Is*ch/this.nVt);let dv=F/dF;if(dv>.3)dv=.3;else if(dv<-.3)dv=-.3;v-=dv;if(Math.abs(dv)<1e-7)break;}
+  this.v=v;this.xp=x;return v;}}
+/* LFO: 사인·삼각·랜덤(부드러운) */
+class FzLFO{constructor(ph){this.ph=ph||0;this.r0=0;this.r1=0;this.rs=0;}
+ tick(hz){this.ph+=hz*ISR;if(this.ph>=1){this.ph-=1;this.r0=this.r1;this.r1=Math.random()*2-1;}return this.ph;}
+ sin(){return sn(this.ph);}tri(){const p=this.ph;return p<.5?4*p-1:3-4*p;}
+ rnd(){const p=this.ph,t=p*p*(3-2*p);return this.r0+(this.r1-this.r0)*t;}}
+/* 블록 단위 디노멀 정리 */
+function fzZ(a){for(let i=0;i<a.length;i++)if(Math.abs(a[i])<1e-15)a[i]=0;}
+/* 게인 감소량을 화면으로 보내는 도우미 (fx.js의 WKGR이 받아서 gr.reduction에 넣는다) */
+function fzGR(o,db){o._gc=(o._gc||0)+1;if(o._gc>=12&&o.port){o._gc=0;o.port.postMessage({t:'gr',v:db});}}
+
+/* ===== 리버브: FDN 홀·룸, Dattorro 플레이트, 스프링, 시머 =====
+ verb 모드: alg 0 = FDN(8줄), alg 1 = Dattorro 플레이트. 출력은 젖은 소리만 (섞기는 fx.js makeFx가 한다)
+ spring 모드: 분산 전역통과 사슬 스프링 */
+/* 쇼트로더 전역통과 확산기 */
+class FzAP{constructor(n){this.d=new FzD(n);}run(x,len,g){const z=this.d.her(len);const w=x-g*z;this.d.push(w);return z+g*w;}}
+/* 2그레인 피치 시프터 (시머용, 모노). 지연 두 개를 반 주기 어긋나게 읽고 사인 창으로 섞는다 */
+class FzPS{constructor(){this.d=new FzD(SR*.25|0);this.ph=0;}run(x,ratio,W){this.d.push(x);this.ph+=(1-ratio)/W;this.ph-=Math.floor(this.ph);const p1=this.ph,p2=(p1+.5)%1;
+ return this.d.lin(p1*W+2)*sn(p1*.5)+this.d.lin(p2*W+2)*sn(p2*.5);}}
+/* FDN 지연 길이(ms, size=1 기준). 서로 공약수가 적도록 고른 값 */
+const FZ_FDN=[37.3,42.7,49.1,53.9,61.7,67.3,73.9,81.1];
+const FZ_DIL=[4.77,3.59,12.73,9.31],FZ_DIR=[5.13,3.87,11.91,8.79];
+const FZ_ERL=[7.1,11.9,17.3,23.1,29.7,37.3],FZ_ERR=[8.3,13.1,19.7,25.3,31.1,41.9];
+/* Dattorro 표(29761 Hz 기준 샘플). J. Dattorro, "Effect Design Part 1: Reverberator and Other Filters", JAES 45(9), 1997 */
+const FZ_DT={id:[142,107,379,277],tl:[672,4453,1800,3720],tr:[908,4217,2656,3163],
+ oL:[[4,266,1],[4,2974,1],[5,1913,-1],[6,1996,1],[1,1990,-1],[2,187,-1],[3,1066,-1]],/* [버퍼, 위치, 부호] 버퍼 번호: 1 L지연4453, 2 L전역1800, 3 L지연3720, 4 R지연4217, 5 R전역2656, 6 R지연3163 */
+ oR:[[1,353,1],[1,3627,1],[2,1228,-1],[3,2673,1],[4,2111,-1],[5,335,-1],[6,121,-1]]};
+Object.assign(FXM,{
+ verb:class{constructor(){this.p={alg:0,size:.6,decay:2.5,damp:.35,pre:.01,diff:.7,mod:.2,er:.2,lo:1,wid:1,freeze:0,shim:0,lite:0,hc:20000,lc:20,mix:1};
+   this.pdL=new FzD(SR*.32|0);this.pdR=new FzD(SR*.32|0);this.mx=SR/1000*1.75;
+   this.fdn=FZ_FDN.map(ms=>new FzD(Math.ceil(ms*this.mx)+64));this.o=new Float64Array(8);this.y=new Float64Array(8);this.ab=new Float64Array(8);this.lw=new Float64Array(8);
+   this.lfo=FZ_FDN.map((_,i)=>new FzLFO(i/8));this.lr=FZ_FDN.map((_,i)=>.21+i*.093);
+   this.dl=FZ_DIL.map(ms=>new FzAP(Math.ceil(ms*SR/1000*1.4)+8));this.dr=FZ_DIR.map(ms=>new FzAP(Math.ceil(ms*SR/1000*1.4)+8));
+   this.erl=new FzOP(),this.err=new FzOP();this.hl=new FzSVF();this.hr=new FzSVF();this.cl_=new FzOP();this.cr_=new FzOP();this.ps=new FzPS();this.shf=new FzOP();this.shv=0;this.pl=null;this.c=0;}
+  /* Dattorro 플레이트 구조는 처음 쓸 때 만든다 */
+  mkPlate(){const r=SR/29761,R=r*1.6;const D=FZ_DT;this.pl={r,id:D.id.map(l=>new FzAP(Math.ceil(l*r)+8)),a1L:new FzAP(Math.ceil((672+40)*R)),d1L:new FzD(Math.ceil(4453*R)+8),a2L:new FzAP(Math.ceil(1800*R)+8),d2L:new FzD(Math.ceil(3720*R)+8),
+   a1R:new FzAP(Math.ceil((908+40)*R)),d1R:new FzD(Math.ceil(4217*R)+8),a2R:new FzAP(Math.ceil(2656*R)+8),d2R:new FzD(Math.ceil(3163*R)+8),bw:0,dmL:0,dmR:0,fbL:0,fbR:0,lf:new FzLFO(0)};}
+  run(iL,iR,L,R,n){const p=this.p;(p.alg|0)===1?this.plate(iL,iR,L,R,n):this.hall(iL,iR,L,R,n);this.post(L,R,n);}
+  /* 공통 후처리: 시머 되먹임용 신호, 저역·고역 자르기, 폭 */
+  post(L,R,n){const p=this.p,hc=p.hc<19000;if(hc){this.hl.set(p.hc,.707);this.hr.set(p.hc,.707);}const lc=p.lc>21;if(lc){this.cl_.set(p.lc);this.cr_.set(p.lc);}const wd=p.wid==null?1:p.wid;
+   for(let i=0;i<n;i++){let a=L[i],b=R[i];if(hc){a=this.hl.run(a);b=this.hr.run(b);}if(lc){a=this.cl_.hp(a);b=this.cr_.hp(b);}const m=(a+b)*.5,s=(a-b)*.5*wd;L[i]=m+s;R[i]=m-s;}
+   if(hc){this.hl.z();this.hr.z();}}
+  /* FDN 홀: Jot & Chaigne, "Digital delay networks for designing artificial reverberators", AES 90th 1991
+   - 아다마르 8x8 되먹임 행렬, 줄마다 느린 무작위 변조(Hermite 보간)
+   - 줄마다 Jot 흡수 필터(1차 저역통과)로 대역별 잔향 시간: 중역 = decay, 고역 = decay*(1-0.94*damp), 저역 = decay*lo (250 Hz 1차 분할, 근사) */
+  hall(iL,iR,L,R,n){const p=this.p,N=8,sc=.25+cl(p.size,0,1)*1.35,fr=p.freeze>0,dec=Math.max(.1,p.decay);const ln=[],gm=[],ga=[],gl=[];
+   const hf=1-.94*cl(p.damp,0,.98),lo=cl(p.lo==null?1:p.lo,.1,3);
+   for(let j=0;j<N;j++){ln[j]=FZ_FDN[j]*SR/1000*sc;const m=fr?1:fzT60(ln[j],dec),h=fr?1:fzT60(ln[j],dec*hf),l=fr?1:Math.min(.9999,fzT60(ln[j],dec*lo));gm[j]=m;ga[j]=(m-h)/(m+h);gl[j]=l/m-1;}
+   if(!this.lk){this.lk=new FzOP().set(250);this.lks=new Float64Array(8);}const lkG=this.lk.G,LS=this.lks;
+   const md=cl(p.mod,0,1)*14*SR/48000,dg=cl(p.diff==null?.7:p.diff,0,1)*.72,erg=cl(p.er,0,1)*.55,pre=Math.max(0,p.pre*SR),dsc=.4+.6*Math.sqrt(sc);const sh=cl(p.shim||0,0,1);this.erl.set(5500);this.err.set(5500);this.shf.set(7000);
+   const O=this.o,Y=this.y,AB=this.ab,F=this.fdn;const DLn=FZ_DIL.map(v=>v*SR/1000*dsc),DRn=FZ_DIR.map(v=>v*SR/1000*dsc);
+   for(let i=0;i<n;i++){const xl=fr?0:iL[i],xr=fr?0:iR[i];this.pdL.push(xl);this.pdR.push(xr);let ul=this.pdL.lin(pre),ur=this.pdR.lin(pre);
+    if(sh>0){const s=this.shf.lp(this.ps.run(this.shv,2,.07*SR))*sh*.55;ul+=s;ur+=s;}
+    for(let k=0;k<4;k++){const a=this.dl[k],b=this.dr[k];ul=a.run(ul,DLn[k],dg);ur=b.run(ur,DRn[k],dg);}
+    for(let j=0;j<N;j++){this.lfo[j].tick(this.lr[j]);const m=md>0?(this.lfo[j].sin()*.7+this.lfo[j].rnd()*.3)*md:0;O[j]=F[j].her(ln[j]+m+2);}
+    /* 아다마르 변환(고속), 1/sqrt(8) 정규화 */
+    for(let j=0;j<N;j++)Y[j]=O[j];
+    for(let h=1;h<N;h<<=1)for(let a=0;a<N;a+=h<<1)for(let b=a;b<a+h;b++){const u=Y[b],v=Y[b+h];Y[b]=u+v;Y[b+h]=u-v;}
+    let ol=0,or=0;
+    for(let j=0;j<N;j++){let y=Y[j]*.35355339;/* Jot 흡수 */AB[j]=gm[j]*(1-ga[j])*y+ga[j]*AB[j];y=AB[j];
+     if(gl[j]!==0){const v=(y-LS[j])*lkG,lp=v+LS[j];LS[j]=lp+v;y+=gl[j]*lp;}
+     F[j].push((j&1?ur:ul)+y+FZ_TINY);ol+=(j&2?-O[j]:O[j]);or+=(j&4?-O[j]:O[j])*((j&1)?1:-1);}
+    let el=0,erv=0;if(erg>0){for(let q=0;q<6;q++){const gq=Math.pow(.82,q)*(q&1?-1:1);el+=this.pdL.lin(pre+FZ_ERL[q]*SR/1000*sc)*gq;erv+=this.pdR.lin(pre+FZ_ERR[q]*SR/1000*sc)*gq;}el=this.erl.lp(el)*erg;erv=this.err.lp(erv)*erg;}
+    ol=ol*.15+el;or=or*.15+erv;this.shm(ol,or);L[i]=ol;R[i]=or;}
+   fzZ(AB);fzZ(LS);}
+  /* Dattorro 플레이트 (그림 1 그대로, 29761 Hz 표를 SR에 맞춰 늘림)
+   decay 파라미터(초)는 한 바퀴(4번 감쇠 곱)를 기준으로 RT60에 맞춘 근사: g = 10^(-0.75*T/RT60) */
+  plate(iL,iR,L,R,n){if(!this.pl)this.mkPlate();const P=this.pl,p=this.p,D=FZ_DT,fr=p.freeze>0;const sz=.55+cl(p.size,0,1)*1.05,r=P.r,R_=r*sz;
+   const T=(672+4453+1800+3720+908+4217+2656+3163)*R_/SR;const dec=fr?1:Math.min(.9995,Math.pow(10,-.75*T/Math.max(.1,p.decay)));const dd2=cl(dec+.15,.25,.5);
+   const dmp=fr?0:cl(p.damp,0,.95)*.85,bw=.9995-cl(p.damp,0,.95)*.25,dg=cl(p.diff==null?.7:p.diff,0,1);const ex=cl(p.mod,0,1)*16*R_,pre=Math.max(0,p.pre*SR);
+   const tl=D.tl.map(x=>x*R_),tr=D.tr.map(x=>x*R_),oL=D.oL.map(q=>[q[0],q[1]*R_,q[2]]),oR=D.oR.map(q=>[q[0],q[1]*R_,q[2]]);const sh=cl(p.shim||0,0,1);this.shf.set(7000);
+   const B=[null,P.d1L,P.a2L.d,P.d2L,P.d1R,P.a2R.d,P.d2R];const erg=cl(p.er,0,1)*.5;this.erl.set(6000);this.err.set(6000);
+   for(let i=0;i<n;i++){const x=fr?0:(iL[i]+iR[i])*.5;this.pdL.push(x);let u=this.pdL.lin(pre);if(sh>0)u+=this.shf.lp(this.ps.run(this.shv,2,.07*SR))*sh*.5;
+    P.bw+=bw*(u-P.bw);u=P.bw;
+    u=P.id[0].run(u,D.id[0]*r,.75*dg);u=P.id[1].run(u,D.id[1]*r,.75*dg);u=P.id[2].run(u,D.id[2]*r,.625*dg);u=P.id[3].run(u,D.id[3]*r,.625*dg);
+    P.lf.tick(1);const m1=ex*P.lf.sin(),m2=ex*sn(P.lf.ph+.25);
+    /* 왼쪽 탱크 */
+    let a=u+dec*P.fbR;a=P.a1L.run(a,tl[0]+ex+m1+2,-.7);P.d1L.push(a);a=P.d1L.her(tl[1]);P.dmL+=(1-dmp)*(a-P.dmL);a=P.dmL*dec;a=P.a2L.run(a,tl[2],dd2);P.d2L.push(a);
+    /* 오른쪽 탱크 */
+    let b=u+dec*P.fbL;b=P.a1R.run(b,tr[0]+ex+m2+2,-.7);P.d1R.push(b);b=P.d1R.her(tr[1]);P.dmR+=(1-dmp)*(b-P.dmR);b=P.dmR*dec;b=P.a2R.run(b,tr[2],dd2);P.d2R.push(b);
+    P.fbL=P.d2L.her(tl[3])+FZ_TINY;P.fbR=P.d2R.her(tr[3])+FZ_TINY;
+    let ol=0,or=0;for(let k=0;k<7;k++){ol+=B[oL[k][0]].lin(oL[k][1])*oL[k][2];or+=B[oR[k][0]].lin(oR[k][1])*oR[k][2];}
+    let el=0,erv=0;if(erg>0){for(let q=0;q<4;q++){const gq=Math.pow(.8,q)*(q&1?-1:1);el+=this.pdL.lin(pre+FZ_ERL[q]*SR/1000*sz)*gq;erv+=this.pdL.lin(pre+FZ_ERR[q]*SR/1000*sz)*gq;}el=this.erl.lp(el)*erg;erv=this.err.lp(erv)*erg;}
+    ol=ol*.6+el;or=or*.6+erv;this.shm(ol,or);L[i]=ol;R[i]=or;}}
+  /* 시머 되먹임 크기 자동 조절: 젖은 소리 rms가 커질수록 되먹임을 줄여 폭주를 막는다 */
+  shm(a,b){const m=(a+b)*.5;this.sev=(this.sev||0)+(m*m-(this.sev||0))*.0005;this.shv=m/(1+this.sev*40);}},
+ /* 스프링 리버브
+  V. Välimäki, J. Parker, J. Abel, "Parametric spring reverberation effect", JAES 58(7/8), 2010
+  J. Parker, "Efficient dispersion generation structures for spring reverb emulation", EURASIP JASP 2011
+  - 늘인(stretched) 1차 전역통과 A(z)=(a+z^-K)/(1+a z^-K)를 60단 이어 fc(약 4.3 kHz) 아래에 처프를 만든다. K = SR/(2fc)
+  - 그 사슬을 되먹임 고리 안에 두어 왕복할 때마다 더 퍼진다. 고리 안 저역통과로 fc 위 영상 성분 제거
+  - 고역 처프(늘이지 않은 전역통과 사슬)를 따로 약하게 더한다
+  - 스프링 2줄(L/R) 길이는 Accutronics 4형 탱크의 지연(수십 ms)을 참고한 근사값 */
+ spring:class{constructor(){this.p={decay:2,tone:.5,drip:.5,dwell:.3,mix:1};const fc=4300;this.K=Math.max(2,Math.round(SR/(2*fc)));this.M=60;
+   this.S=[0,1].map(c=>({X:new Float64Array(this.M*this.K),Y:new Float64Array(this.M*this.K),pt:0,dl:new FzD(SR*.1|0),T:(c?.0413:.0347)*SR,l1:new FzSVF(),l2:new FzSVF(),st:0,
+    hx:new Float64Array(24),hy:new Float64Array(24),hd:new FzD(SR*.05|0),hs:0,lf:new FzLFO(c*.5)}));this.hp=new FzOP().set(180);this.ohl=new FzOP().set(90);this.ohr=new FzOP().set(90);this.pk=0;}
+  run(iL,iR,L,R,n){const p=this.p,K=this.K,M=this.M,dr=cl(p.drip,0,1),a=.5+dr*.22,tn=cl(p.tone,0,1),dw=cl(p.dwell==null?.3:p.dwell,0,1);
+   const gdc=K*(1-a)/(1+a)*M;const fl=2600+tn*2200;
+   for(const s of this.S){const Le=2*s.T+gdc*1.2;s.g=Math.min(.995,fzT60(Le,Math.max(.2,p.decay)));s.l1.set(fl,.7071);s.l2.set(fl,.7071);s.hg=fzT60(s.T*.5+40,Math.max(.1,p.decay*.35));}
+   const pre=1+dw*5,hl=.04+tn*.12;
+   for(let i=0;i<n;i++){let x=this.hp.hp((iL[i]+iR[i])*.5);x=th(x*pre)/Math.sqrt(pre);/* dwell: 구동 코일 포화 */
+    for(let c=0;c<2;c++){const s=this.S[c];let u=x+s.st*s.g;const X=s.X,Y=s.Y,pt=s.pt;
+     for(let j=0,o=0;j<M;j++,o+=K){const q=o+pt;const y=a*u+X[q]-a*Y[q];X[q]=u;Y[q]=y;u=y;}
+     s.pt=(pt+1)%K;s.lf.tick(.7+c*.23);s.dl.push(u);const md=s.lf.rnd()*1.5;const ot=s.dl.lin(s.T+md+2);let d=s.dl.lin(2*s.T+md+2);d=s.l2.run(s.l1.run(d));s.st=d+FZ_TINY;
+     /* 고역 처프 */let h=x*hl+s.hs*s.hg;for(let j=0;j<24;j++){const y=-.6*h+s.hx[j]+.6*s.hy[j];s.hx[j]=h;s.hy[j]=y;h=y;}s.hd.push(h);s.hs=s.hd.lin(s.T*.5)+FZ_TINY;h=s.hd.lin(s.T*.25);
+     const o=ot*.6+h*.5;if(c)R[i]=this.ohr.hp(o);else L[i]=this.ohl.hp(o);}}
+   for(const s of this.S){s.l1.z();s.l2.z();}}}
+});
+
+/* 이펙트 모드 확인용: {t:'id'} 메시지에 실제로 돌고 있는 FXM 모드 이름을 돌려준다.
+ FxP는 모르는 모드를 crush로 대신 돌리므로, 브라우저 검사에서 새 모드가 제대로 실렸는지 이것으로 본다 */
+for(const k of Object.keys(FXM)){const C=FXM[k],om=C.prototype.msg;C.prototype.msg=function(m,port){if(m&&m.t==='id'){if(this.port)this.port.postMessage({t:'id',m:k});return;}if(om)return om.call(this,m,port);};}

@@ -28,8 +28,8 @@ const PDC={
   return{i,o,s:[v=>{sh.curve=curve('fuzz',.1+v*.85);pre.gain.value=1+v*6;},v=>{sp(og.gain,v*1.4);sp(dg.gain,1-v*.6);},v=>sp(o.gain,v*.8)]};},
  dd3:()=>{const i=G(),dry=G(1),d=DL(.3,2),fb=G(.4),hp=BQ('highpass',120),wet=G(.6),o=G();i.connect(dry);dry.connect(o);i.connect(d);chain(d,hp,fb);fb.connect(d);d.connect(wet);wet.connect(o);
   return{i,o,s:[v=>sp(d.delayTime,PXE(v,.02,.8)),v=>sp(fb.gain,v*.88),v=>sp(wet.gain,v*1.2)]};},
- grail:()=>{const i=G(),dry=G(1),c=conv(3,2.4,.5,.012,0),lp=BQ('lowpass',6000),wet=G(.4),o=G();i.connect(dry);dry.connect(o);chain(i,c,lp,wet,o);
-  return{i,o,s:[deb(v=>{c.buffer=revIR(.6+v*4.4,.4+v*4,.5,.012,0);}),v=>sp(lp.frequency,PXE(v,1200,14000)),v=>{sp(wet.gain,v*1.1);sp(dry.gain,1-v*.35);}]};}};
+ grail:()=>{/* FDN 홀 (eng/fx_verb.js). 페달처럼 원음을 안에서 섞는다 */const i=G(),dry=G(1),w=WK('verb',{alg:0,size:.7,er:.25,mod:.35,damp:.3}),wet=G(.4),o=G();i.connect(dry);dry.connect(o);chain(i,w,wet,o);
+  return{i,o,s:[v=>w.set('decay',.4+v*4.6),v=>w.set('hc',PXE(v,1200,14000)),v=>{sp(wet.gain,v*1.1);sp(dry.gain,1-v*.35);}]};}};
 /* n: enclosure print, sub: what it is, col: enclosure, ink: print colour, kn: knob colour, shp: box|round|wah|wide */
 const PEDALS=[
  {n:'SQUASH',sub:'Dyna Comp 계열 컴프레서',col:'#d22b25',ink:'#fff',kn:'#121212',k:['sustain','attack','level'],d:[5,3,5],cat:'dyn',mk:PDC.comp},
