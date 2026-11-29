@@ -4,8 +4,8 @@ const PXL=(v,a,b)=>a+(b-a)*v,PXE=(v,a,b)=>a*Math.pow(b/a,v);
 function pdW(id,map,init,trim){return()=>{const f=makeFx(id);const og=G(1);const tg=G(trim||1);f.out.connect(tg);tg.connect(og);if(init)for(const k in init)f.set(k,init[k]);
  const s=map.map(([k,mn,mx,c])=>v=>{if(k==='_o'){sp(og.gain,v*mx);return;}f.set(k,c==='e'?PXE(v,mn,mx):c==='i'?Math.round(PXL(v,mn,mx)):PXL(v,mn,mx));});return{i:f.in,o:og,s};};}
 const PDC={
- comp:()=>{const i=G(),c=CMP({threshold:-30,ratio:12,attack:.003,release:.25,knee:6}),o=G(1);chain(i,c,o);let sus=.5,lv=.5;const mk=()=>sp(o.gain,lv*2*(1+sus*2.2));
-  return{i,o,gr:c,s:[v=>{sus=v;sp(c.threshold,-8-v*44);mk();},v=>{c.attack.value=PXE(v,.001,.08);},v=>{lv=v;mk();}]};},
+ comp:()=>{/* OTA 컴프 (eng/fx_dyn.js cmp model 7, Dyna Comp CA3080 계열, 근사) */const c=WK('cmp',{model:7,th:-30,ratio:12,atk:3,rel:250}),o=G(1);c.connect(o);let sus=.5,lv=.5;const mk=()=>sp(o.gain,lv*2*(1+sus*2.2));
+  return{i:c,o,gr:WKGR(c),s:[v=>{sus=v;c.set('th',-8-v*44);mk();},v=>{c.set('atk',PXE(v,1,80));},v=>{lv=v;mk();}]};},
  ts:()=>{const i=G(),hp=BQ('highpass',720,.5),mid=BQ('peaking',720,.8,4),pre=G(2),sh=SH('asym',.3),lp=BQ('lowpass',3000,.7),cl=BQ('lowpass',720,.5),cg=G(.5),dg=G(.5),sum=G(),o=G(.5);
   chain(i,hp,mid,pre,sh,lp,dg,sum);chain(i,cl,cg,sum);sum.connect(o);
   return{i,o,s:[v=>{sh.curve=curve('asym',.06+v*.7);pre.gain.value=1+v*6;},v=>sp(lp.frequency,PXE(v,650,7000)),v=>sp(o.gain,v*1.2)]};},

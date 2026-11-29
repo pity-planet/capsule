@@ -121,6 +121,30 @@ T.mod=()=>{console.log('[모듈레이션]');
   const d=mk('rot',{speed:0,drive:0});const x=sine(200,.3,8);const y=proc(d,x,null,(o,dd)=>{if(o===SR*2)dd.p.speed=1;}).L;const r1=amRate(y.subarray(2*SR,3*SR),2,10),r2=amRate(y.subarray(6*SR),2,10);note('rotary 드럼 가속: 전환 1초 뒤 '+r1.toFixed(2)+' Hz, 4초 뒤 '+r2.toFixed(2)+' Hz (목표 5.7)');ok(r2>5&&r1<r2,'rotary 드럼 가속');}
  common('trem','trem',{rate:5,depth:.5},{rate:[.1,20],depth:[0,1],shape:[0,2],stereo:[0,1],opto:[0,1]},{gmin:-12});
  {const r=proc(mk('trem',{rate:4.5,depth:1,shape:0}),sine(500,.3,4));const rr=amRate(r.L,1,15);note('trem '+rr.toFixed(2)+' Hz (목표 4.5)');ok(Math.abs(rr/4.5-1)<.05,'trem 속도');}};
+/* 다이내믹스: 정적 곡선, 공격 시간, 리미터 천장, 멀티밴드 평탄도, 디에서 */
+T.dyn=()=>{console.log('[다이내믹스]');
+ const cex={model:[0,7],th:[-60,0],ratio:[1,20],atk:[.1,200],rel:[10,2000],mk:[0,24],schp:[0,300]};
+ for(let m=0;m<8;m++)common('comp m'+m,'cmp',{model:m,th:-20,ratio:4,atk:5,rel:120,mk:0},cex,{gmin:-20});
+ const NM=['platinum digital','studio vca','studio fet','classic vca','vintage vca','vintage fet','vintage opto','ota'];
+ for(const m of[0,1,2,6]){const rmsD=[1,4,6].includes(m);const W=[3,6,2,4,8,1,12,10][m];const rows=[];let worst=0;
+  for(const lin of[-40,-30,-24,-16,-10,-4,0]){const a=Math.pow(10,lin/20);const d=mk('cmp',{model:m,th:-20,ratio:4,atk:1,rel:40,mk:0});const r=proc(d,sine(1000,a,m===6?6:1.5));const out=db(peak(r.L,r.L.length-SR*.2));
+   const lv=rmsD?lin-3.01:lin;const over=(x=>{const q=x-(-20);if(2*q<-W)return 0;if(2*Math.abs(q)<=W){const z=q+W/2;return z*z/(2*W);}return q;})(lv);const exp=lin-over*(1-1/4);rows.push(lin+'>'+out.toFixed(1));
+   const e=Math.abs(out-exp);worst=Math.max(worst,e);}
+  note(NM[m]+' 정적 곡선(th -20, 4:1) 입력>출력 dB: '+rows.join(' ')+' / 이론과 최대 차 '+worst.toFixed(2)+' dB');ok(worst<(m===6||m===2?1.2:.6),NM[m]+' 곡선 오차 '+worst);}
+ /* GR 보고 */{const d=mk('cmp',{model:0,th:-20,ratio:4,atk:1,rel:40});proc(d,sine(1000,1,1));const g=d.msgs.filter(q=>q.t==='gr').pop();note('GR 보고 '+(g&&g.v.toFixed(1))+' dB (이론 -15)');ok(g&&Math.abs(g.v+15)<1,'GR 보고');}
+ /* 공격: -40 dB에서 -4 dB로 계단, GR이 63%에 이르는 시간 */
+ for(const at of[1,10,50]){const d=mk('cmp',{model:0,th:-30,ratio:10,atk:at,rel:200,knee:0});const x=new Float32Array(SR);for(let i=0;i<SR;i++)x[i]=(i<SR/2?.01:.63)*Math.sin(2*Math.PI*1000*i/SR);
+  const r=proc(d,x);const f=SR/2;const fin=db(peak(r.L,SR-2000))-db(.63);let t=-1;for(let k=f;k<SR;k+=24){const g=db(peak(r.L,k,k+48))-db(.63);if(g<fin*.632){t=(k-f)/SR*1000;break;}}note('공격 '+at+' ms -> 63% 도달 '+t.toFixed(1)+' ms');ok(t>0&&Math.abs(t/at-1)<.25||(at<2&&t<3),'공격 시간 '+at);}
+ /* 옵토 두 단계 해제: 압축 뒤 50 ms에 감소량 상당 부분이 풀리고, 1초 뒤에도 일부 남는다 */
+ {const d=mk('cmp',{model:6,th:-30,ratio:4,atk:10,rel:60});const x=new Float32Array(SR*4);for(let i=0;i<x.length;i++)x[i]=(i<SR*2?.7:.05)*Math.sin(2*Math.PI*500*i/SR);const r=proc(d,x);const g=k=>db(peak(r.L,k,k+480))-db(i=>0)-0;
+  const lvl=k=>db(peak(r.L,k,k+480));const ref=db(.05);const g0=lvl(2*SR-2400)-db(.7),g1=lvl(2*SR+SR*.15)-ref,g2=lvl(3*SR)-ref,g3=lvl(4*SR-600)-ref;note('opto 해제: 압축 중 '+g0.toFixed(1)+' dB, 150 ms 뒤 '+g1.toFixed(1)+', 1초 뒤 '+g2.toFixed(1)+', 2초 뒤 '+g3.toFixed(1));ok(g1>g0*.55&&g2<g3-.2,'opto 두 단계');}
+ common('limiter','lim',{gain:0,ceil:-1,rel:50,la:1.5},{gain:[0,24],ceil:[-12,0],rel:[10,1000],la:[.2,10],soft:[0,1]},{gmin:-20});
+ for(const so of[0,1]){const d=mk('lim',{gain:20,ceil:-1,rel:50,la:so?5:1.5,soft:so});const r=proc(d,music(3,.8));const pk=Math.max(peak(r.L),peak(r.R));note((so?'adaptive':'limiter')+' +20 dB 입력 최대 '+db(pk).toFixed(2)+' dBFS (천장 -1)');ok(pk<=Math.pow(10,-1/20)+1e-6,'리미터 천장');
+  const q=proc(mk('lim',{gain:0,ceil:-1,la:so?5:1.5,soft:so}),sine(1000,.3,.5));const la=Math.round((so?5:1.5)*SR/1000);let e=0;const x=sine(1000,.3,.5);for(let i=SR*.1;i<x.length;i++)e=Math.max(e,Math.abs(q.L[i]-x[i-la]));note('  천장 아래 신호는 그대로(지연 '+la+' 표본) 최대 차 '+e.toExponential(1));ok(e<1e-4,'리미터 투명');}
+ common('multipressor','mband',{th:-24,ratio:3},{th:[-60,0],ratio:[1,20],g0:[-12,12],g3:[-12,12],atk:[.5,100],rel:[20,1000]},{gmin:-20});
+ {const res=[];let w=0;for(const f of[60,200,700,1200,3000,6000,12000]){const r=proc(mk('mband',{th:0,ratio:1}),sine(f,.3,.5));const g=db(peak(r.L,SR*.3)/.3);res.push(f+':'+g.toFixed(2));w=Math.max(w,Math.abs(g));}note('multipressor 압축 없음 주파수 응답 '+res.join(' '));ok(w<.15,'multipressor 평탄');}
+ common('deesser','dess',{freq:6500,th:-30},{freq:[2000,14000],th:[-60,0],mon:[0,1]},{gmin:-20});
+ {const a=proc(mk('dess',{freq:6500,th:-30}),sine(10000,.3,.5)),b=proc(mk('dess',{freq:6500,th:-30}),sine(800,.3,.5));const ga=db(peak(a.L,SR*.3)/.3),gb=db(peak(b.L,SR*.3)/.3);note('deesser 10 kHz '+ga.toFixed(1)+' dB (LR4 저역 쪽 새는 몫 -16.5 dB가 한계), 800 Hz '+gb.toFixed(1)+' dB');ok(ga<-10&&Math.abs(gb)<.5,'deesser');}};
 for(const k in T)if(want(k)){try{T[k]();}catch(e){FAIL.push(k+' 예외 '+e.stack);}}
 console.log('\nFAIL',JSON.stringify(FAIL,null,1));process.exitCode=FAIL.length?1:0;
 module.exports={T,mk,proc,common,ok,note,sine,noise,imp,music,rms,peak,db,rt60,first,modRate,amRate};
