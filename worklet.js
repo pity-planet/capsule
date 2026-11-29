@@ -1013,6 +1013,67 @@ function abAsym(ph,dt,r){if(1-r<2*dt)return sawB(ph,dt);let y=ph<r?-1+2*ph/r:1-2
 /* 노브 0–10 → 0..1 */
 const ab10=x=>cl((x??0)/10,0,1);
 
+/* ---------------- AY-3-8910 / YM2149 (ay8) ----------------
+   기준: General Instrument AY-3-8910 데이터시트, Yamaha YM2149 데이터시트, Peter Sovietov의 ayumi(MIT, https://github.com/true-grue/ayumi)
+   의 측정 DAC 표와 카운터 구조, MAME ay8910.cpp 설명.
+   wk.js의 psg 엔진과 달라진 점(감사 결과):
+   - 칩을 내부 틱(클럭/8) 단위로 돌린다. 표본마다 4–5틱을 돌려 평균(상자 필터)으로 줄인다. 예전에는 표본마다 위상 하나라 높은 음에서 접힘이 심했다
+   - 톤 주기 TP는 12비트 정수(클럭/(16·TP)). 높은 음에서 실기처럼 음정이 계단으로 어긋난다
+   - 노이즈: 17비트 LFSR, 되먹임 bit0 xor bit3, 16·NP 클럭마다 한 번 민다. 노이즈 발생기는 칩 하나에 하나라 보이스가 같은 노이즈를 쓴다
+   - 하드웨어 엔벨로프: R13 모양 16가지 전부(예전 6가지). 주기 레지스터 EP(16비트), 한 바퀴 256·EP 클럭. 톤 주기에 묶는 모드(버저 베이스)는
+     EP = round(TP·비율/16)으로 정수 레지스터 값을 써서 실기처럼 맥놀이가 생긴다. 예전은 톤 주파수를 실수로 나눠 맥놀이가 없었다
+   - 볼륨: ayumi의 측정 DAC 표(AY 16단, YM 32단). 고정 볼륨은 YM에서 2v+1 칸. 예전 AY 표는 출처 불명, YM 표는 1.5dB 등간격이었다
+   - 소프트 엔벨로프: 음악 드라이버처럼 프레임(50/60Hz)마다 4비트 볼륨 레지스터를 바꾼다(실기 곡에서 들리는 계단식 페이드)
+   - 칩 아르페지오: 트래커처럼 프레임마다 다음 음으로
+   - 채널 3개(칩 하나). 스테레오는 mono, ABC(ZX 펜타곤, CPC), ACB
+   근사: 보이스마다 엔벨로프 발생기를 따로 둔다(실기는 칩 하나에 하나라 세 채널이 공유). 출력 아날로그 필터는 20Hz 커플링만 */
+const AYDAC=[0,0,0.00999465934234,0.00999465934234,0.0144502937362,0.0144502937362,0.0210574502174,0.0210574502174,0.0307011520562,0.0307011520562,0.0455481803616,0.0455481803616,0.0644998855573,0.0644998855573,0.107362478065,0.107362478065,0.126588845655,0.126588845655,0.20498970016,0.20498970016,0.292210269322,0.292210269322,0.372838941024,0.372838941024,0.492530708782,0.492530708782,0.635324635691,0.635324635691,0.805584802014,0.805584802014,1,1];
+const YMDAC=[0,0,0.00465400167849,0.00772106507973,0.0109559777218,0.0139620050355,0.0169985503929,0.0200198367285,0.024368657969,0.029694056611,0.0350652323186,0.0403906309606,0.0485389486534,0.0583352407111,0.0680552376593,0.0777752346075,0.0925154497597,0.111085679408,0.129747463188,0.148485542077,0.17666895552,0.211551079576,0.246387426566,0.281101701381,0.333730067903,0.400427252613,0.467383840696,0.53443198291,0.635172045472,0.75800717174,0.879926756695,1];
+/* R13 모양: [첫 구간, 둘째 구간], 0 내려감 1 올라감 2 위에 머묾 3 아래에 머묾 (ayumi 표) */
+const AYSH=[[0,3],[0,3],[0,3],[0,3],[1,3],[1,3],[1,3],[1,3],[0,0],[0,3],[0,1],[0,2],[1,1],[1,2],[1,0],[1,3]];
+const AYCLK=[1e6,1773400,1789773,2e6];
+function ayEnvReset(v){v.eseg=0;ayEnvSeg(v);}
+function ayEnvSeg(v){const h=AYSH[v.esh][v.eseg];v.ev=(h===0||h===2)?31:0;}
+function ayI(v,p,S){v.S=S;v.tc=0;v.tb=0;v.ec=0;v.esh=(p.esh|0)&15;ayEnvReset(v);v.st=1;v.se=0;v.dc=0;v.dcx=0;aySoft(v,p,1/((p.frm|0)?60:50));v.frv=v.se;/* 드라이버가 건반을 받은 프레임에 첫 볼륨을 쓴다 */
+ /* 채널 배정: 칩 채널 A, B, C를 돌아가며. 스테레오 배치 */
+ const ch=S.ayCh=((S.ayCh??-1)+1)%3;v.ch=ch;const st=p.ster|0;const pos=st===0?0:st===1?[-1,0,1][ch]:[-1,1,0][ch];const a=(pos*.8+1)*Math.PI/4;v.pl=Math.cos(a);v.pr=Math.sin(a);}
+function ayRel(v){v.st=4;}
+function ayRT(v){v.st=1;v.esh=(v.S&&v.S.p?v.S.p.esh|0:v.esh)&15;ayEnvReset(v);}
+/* 소프트 엔벨로프(드라이버): 0..1. 프레임마다만 레지스터에 쓰인다 */
+function aySoft(v,p,dt){switch(v.st){case 1:v.se+=dt/Math.max(.001,p.a??.002);if(v.se>=1){v.se=1;v.st=2;}break;
+ case 2:{const s=p.s??1;v.se-=dt*(1-s)/Math.max(.001,p.d??.3);if(v.se<=s){v.se=s;v.st=3;}break;}
+ case 4:v.se-=dt/Math.max(.001,p.r??.1);if(v.se<=0){v.se=0;v.st=0;}break;}}
+function ayR(v,p,k,S){glide(v,p,k);
+ const H=S.ayH;if(!H)return 0;
+ /* 칩 아르페지오: 누른 보이스 중 가장 오래된 것이 음을 돌아가며 내고, 나머지는 쉰다 */
+ let note=v.cn;if((p.arpf|0)>0&&!v.rel){const hv=H.held;if(hv.length>1){if(hv[0]!==v)return 0;note=hv[H.arpI%hv.length].n+(v.cn-v.n);}}
+ aySoft(v,p,ISR);if(H.frame)v.frv=v.se;/* 레지스터 갱신은 프레임마다 */
+ if(v.st===0){v.dead=true;return 0;}
+ const ym=(p.chip|0)===1,dac=ym?YMDAC:AYDAC,clk=H.clk;
+ const f=mtof(note+(p.tune||0)+S.lfo*(p.vib||0)*.5+S.bend);let TP=Math.round(clk/(16*f));TP=TP<1?1:TP>4095?4095:TP;
+ let EP;if((p.emd|0)===0)EP=Math.max(1,Math.min(65535,Math.round(p.ep??500)));else EP=Math.max(1,Math.min(65535,Math.round(TP*[1,2,4,8,16,32][p.er|0]/16)));
+ const hwe=(p.hwe|0)>0,vsen=1-(p.vsen??.5)*(1-v.vel);const fix=Math.round(cl((p.lvl??15)*v.frv*vsen,0,15));
+ const toff=(p.ton??1)>0?0:1,noff=(p.non|0)>0?0:1;const nt=H.nt,NB=H.nb;let sum=0;
+ for(let t=0;t<nt;t++){
+  /* 톤: 틱(클럭/8)마다 카운터, TP에 닿으면 뒤집는다 → 주기 16·TP 클럭 */
+  if(++v.tc>=TP){v.tc=0;v.tb^=1;}
+  /* 엔벨로프: 틱마다, EP에 닿으면 32단 중 한 칸 */
+  if(hwe&&++v.ec>=EP){v.ec=0;const h=AYSH[v.esh][v.eseg];if(h===0){if(--v.ev<0){v.eseg^=1;ayEnvSeg(v);}}else if(h===1){if(++v.ev>31){v.eseg^=1;ayEnvSeg(v);}}}
+  const bit=(v.tb|toff)&(NB[t]|noff);
+  sum+=bit?dac[hwe?v.ev:fix*2+1]:0;}
+ let y=nt?sum/nt:0;if(hwe&&v.frv<=0&&v.st!==1)y=0;/* M 비트 모드: 드라이버가 뗀 뒤 소프트 엔벨로프가 끝나면 볼륨 0을 쓴다 */
+ v.dc=y-v.dcx+.9974*v.dc;v.dcx=y;/* 출력 커플링 약 20Hz */
+ return v.dc*.5;}
+Object.assign(ENG,{ay8:[ayI,ayR,ayRel,ayRT]});POLY.ay8=3;
+HOOK.ay8={prep(S,p,k,n){if(!S.ayH)S.ayH={acc:0,lf:1,nc:0,nb:new Uint8Array(16),nt:0,fr:0,frame:0,arpI:0,arpC:0,held:[],clk:0};const H=S.ayH;H.clk=AYCLK[p.clk??1]||AYCLK[1];
+  H.held=S.vs.filter(x=>!x.rel&&!x.dead&&!x.kill);},
+ lfo(S,p){const H=S.ayH;if(!H)return;
+  /* 이번 표본의 칩 틱 수와, 틱마다의 노이즈 비트(칩 하나에 노이즈 하나) */
+  H.acc+=H.clk/8*ISR;const nt=Math.min(16,H.acc|0);H.acc-=nt;H.nt=nt;const NP=Math.max(1,p.np|0)*2;
+  for(let t=0;t<nt;t++){if(++H.nc>=NP){H.nc=0;const b=(H.lf^(H.lf>>3))&1;H.lf=(H.lf>>1)|(b<<16);}H.nb[t]=H.lf&1;}
+  /* 드라이버 프레임 */
+  H.fr+=(p.frm|0?60:50)*ISR;H.frame=0;if(H.fr>=1){H.fr-=1;H.frame=1;if((p.arpf|0)>0&&++H.arpC>=(p.arpf|0)){H.arpC=0;H.arpI++;}}}};
+
 /* ---------------- Novation Bass Station II (bs2) ----------------
    기준: Novation Bass Station II 사용 설명서(조작부 설명과 파라미터 표). 디지털로 제어하는 아날로그라 값은 화면 단위(0–127, 양은 ±63)
    - 발진기 2개: 사인, 삼각, 톱니, 펄스. 레인지 16' 8' 4' 2', COARSE ±12반음, FINE ±100센트, 펄스 폭. OSC 1-2 SYNC(OSC 2가 OSC 1에 동기)
@@ -1112,6 +1173,174 @@ dkRegister('cr78',{pads,gain:.75});
 HOOK.cr78={prep(S,p){const b=K(p.bal);S.crBd=Math.min(1,2*(1-b));S.crHi=Math.min(1,2*b);if(S.crCb1==null){S.crCb1=Math.random()*6.28;S.crCb2=Math.random()*6.28;}S.crCb1=(S.crCb1+2*Math.PI*800*128*ISR)%6.2832;S.crCb2=(S.crCb2+2*Math.PI*555*128*ISR)%6.2832;}};
 const ini=ENG.cr78[0];ENG.cr78[0]=(v,p,S)=>{ini(v,p,S);if(!v.dead&&v.ac)v.g=Math.pow(10,K(p.acc)*6/20);};/* ACCENT 최대 약 +6dB(근사) */
 })();
+
+/* ---------------- Roland D-50 (d50): LA(Linear Arithmetic) 합성 ----------------
+   기준: Roland D-50 Owner's Manual(파라미터 구조와 범위: 패치 = 어퍼·로어 톤, 톤 = 파셜 2개 + 스트럭처 1–7, WG·TVF·TVA, 5단 엔벨로프, P-ENV, LFO,
+   톤마다 코러스 8종, 패치 리버브 32종), 스트럭처 표(1 S+S, 2 S+RM, 3 P+S, 4 P+RM, 5 S+RM(S,P), 6 P+P, 7 P+RM: 링 모듈레이터 출력은 파셜1 × 파셜2이고
+   파셜2 자리에 들어간다), Sound On Sound와 polynominal.com의 D-50 해설(TVF는 디지털 4극 저역 통과, PCM 파셜에는 TVF가 없다)
+   - 신스 파셜: WG(톱니/사각, 펄스 폭 0–100, PW 벨로시티·LFO) → TVF(컷오프 0–100, 공진 0–30, 키 팔로, ENV 깊이·벨로시티, LFO) → TVA(레벨 0–100, 벨로시티 범위, LFO)
+   - PCM 파셜: 어택 트랜지언트(짧게 한 번)와 루프 파형 → TVA. TVF를 거치지 않는다(실기와 같음)
+   - 엔벨로프(TVF·TVA): T1→L1, T2→L2, T3→L3, T4→서스테인 레벨, 건반을 떼면 T5에 엔드 레벨(TVA는 0)로. 시간과 레벨 0–100
+   - P-ENV(톤마다): T1–T3, L0–L2, 서스테인, 엔드
+   - 출력: 톤마다 코러스(chorus 1·2, flanger 1·2, feedback chorus, tremolo, chorus tremolo, dimension) → 합쳐서 리버브(앞 16종: hall, room, delay, gate)
+   근사: PCM 파형 데이터는 Roland ROM이라 쓸 수 없다. 이름과 성격(숨, 말렛, 뜯기, 해머, 금속 등)에 맞춘 짧은 어택 트랜지언트와 루프를 모달 합성과 걸러낸 잡음으로
+        새로 만들었다. 엔벨로프·LFO 시간 곡선, 컷오프 눈금(약 9옥타브), 공진 최대, TVA 레벨 곡선, 톤마다 LFO 하나(실기는 3개)로 줄임, 톱니파의 PW 동작,
+        코러스와 리버브 알고리즘(종류별 지연 시간·깊이), 리버브 17–32번(확장 카드 계열)은 빠졌다 */
+const D5PCM=[ /* [이름, 종류, 자료]: 'm' 모달 어택 [[비, 진폭, 감쇠(s)]...], 잡음 [크기, 감쇠, 중심 배수]; 'l' 루프 배음 [[h, a]] */
+ ['marimba','m',[[1,1,.35],[3.93,.45,.06],[9.2,.15,.02]],[.25,.006,8]],['vibraphone','m',[[1,1,1.6],[4,.35,.4],[10,.12,.1]],[.1,.004,10]],
+ ['xylophone','m',[[1,1,.18],[3,.5,.05],[6.2,.2,.02]],[.4,.004,12]],['log bass','m',[[1,1,.5],[2,.4,.15],[3.95,.25,.06]],[.2,.008,4]],
+ ['hammer','m',[[1,.6,.08],[2.4,.4,.04],[5.3,.3,.02]],[.9,.01,6]],['kalimba','m',[[1,1,.6],[5.9,.4,.08],[12.3,.15,.03]],[.15,.004,8]],
+ ['pluck','m',[[1,1,.3],[2,.6,.2],[3,.4,.12],[4,.3,.08]],[.6,.006,10]],['chink','m',[[2.7,.6,.05],[5.1,.5,.03],[7.7,.4,.02]],[.8,.006,20]],
+ ['bells','m',[[1,1,1.2],[2.76,.6,.6],[5.4,.4,.3],[8.93,.25,.15]],[.05,.003,15]],['nail file','m',[[1,.1,.05]],[1,.08,16]],
+ ['pick','m',[[1,1,.15],[2,.5,.1],[3,.4,.06]],[1,.004,18]],['piano','m',[[1,1,1.2],[2,.5,.8],[3,.35,.5],[4,.2,.4],[5.01,.15,.3]],[.4,.01,6]],
+ ['harp','m',[[1,1,.9],[2,.4,.5],[3,.2,.3]],[.3,.005,8]],['steel str','m',[[1,1,1],[2,.7,.7],[3,.5,.5],[4,.4,.4],[5,.3,.3],[6,.25,.2]],[.5,.006,12]],
+ ['pick bass','m',[[1,1,.8],[2,.6,.4],[3,.3,.2]],[.7,.006,6]],['thump','m',[[1,1,.12],[1.5,.4,.05]],[.5,.02,2]],
+ ['breath','m',[[1,.15,.25]],[1,.25,3]],['steamer','m',[[1,.05,.3]],[1,.5,1.5]],['flute','m',[[1,.8,.4],[2,.2,.3]],[.8,.06,4]],
+ ['lips','m',[[1,1,.15],[2,.8,.12],[3,.7,.1],[4,.5,.08],[5,.4,.06]],[.3,.03,6]],['violin bow','m',[[1,.8,.3],[2,.6,.25],[3,.5,.2]],[.6,.08,8]],
+ ['pizzicato','m',[[1,1,.25],[2,.5,.15],[3,.3,.1]],[.3,.004,8]],
+ ['drawbars','l',[[1,1],[2,.7],[3,.5],[4,.6],[6,.3],[8,.35]]],['organ loop','l',[[1,1],[2,.5],[4,.4],[8,.3],[16,.2]]],['e.piano loop','l',[[1,1],[2,.15],[3,.05],[7,.08]]],
+ ['spectrum 1','l',[[1,.5],[3,.6],[5,.8],[7,1],[9,.6],[11,.3]]],['spectrum 2','l',[[1,.3],[4,.5],[6,1],[9,.7],[13,.4],[17,.3]]],['spectrum 3','l',[[2,.6],[5,.8],[8,1],[11,.6],[14,.5],[19,.3]]],
+ ['voice loop','l',[[1,.6],[2,.8],[3,1],[4,.6],[5,.4],[8,.25],[9,.25],[19,.1]]],['string loop','l',[[1,1],[2,.5],[3,.33],[4,.25],[5,.2],[6,.17],[7,.14],[8,.12]]]];
+const D5ST=[[0,0,0],[0,0,0],[0,0,1],[1,0,0],[1,0,1],[0,1,1],[1,1,0],[1,1,1]];/* 스트럭처 n: [파셜1 PCM?, 파셜2 PCM?, 링?] (1부터) */
+function d5t(T){return T<=0?0:.0012*Math.pow(1.105,T);}/* 엔벨로프 시간(초), 근사 */
+function d5Env(p,P,tvf){/* 5단 엔벨로프 설정 */const t=k=>d5t(p[P+(tvf?'f':'a')+k]|0),l=k=>(p[P+(tvf?'g':'b')+k]??100)/100;
+ return{T:[t(1),t(2),t(3),t(4),t(5)],L:[l(1),l(2),l(3),(p[P+(tvf?'gs':'bs')]??80)/100,tvf?(p[P+'ge']|0)/100:0]};}
+function d5EnvOn(e){e.st=0;e.t=0;e.from=e.v||0;}
+function d5EnvTick(e,c,dt){if(e.st>=6)return e.v;e.t+=dt;const st=e.st;if(st===4){e.v=c.L[3];return e.v;}
+ const T=st===5?c.T[4]:c.T[st],to=st===5?c.L[4]:c.L[st];const u=T<=0?1:Math.min(1,e.t/T);e.v=e.from+(to-e.from)*u;
+ if(u>=1){e.from=to;e.t=0;e.st=st===5?6:st+1;}return e.v;}
+function d5EnvOff(e){if(e.st<5){e.st=5;e.from=e.v;e.t=0;}}
+/* 디지털 4극 저역 통과(ZDF 래더, 선형) */
+function d5Lad(f,x,g,k){const G=g/(1+g);const s=f.s;const S=((s[0]*G+s[1])*G+s[2])*G*1+s[3];const G4=G*G*G*G;
+ const sig=(s[0]*G*G*G+s[1]*G*G+s[2]*G+s[3])/(1+g);const u=(x-k*sig)/(1+k*G4);let y=u;for(let i=0;i<4;i++){const v=(y-s[i])*G;const o=v+s[i];s[i]=o+v;y=o;}return y;}
+function d5Part(v,p,T,j,pcm){const P=T+(j+1);const q={P,pcm,ph:Math.random(),ph2:0,t:0,fe:{st:0,v:0,t:0,from:0},ae:{st:0,v:0,t:0,from:0},f:{s:new Float64Array(4)},g:1,k:0,lp:0,nz:0,ns:new SVF()};
+ q.fc=d5Env(p,P,true);q.ac=d5Env(p,P,false);d5EnvOn(q.fe);d5EnvOn(q.ae);
+ if(pcm){const w=D5PCM[cl(p[P+'pc']|0,0,D5PCM.length-1)];q.w=w;if(w[1]==='m'){q.md=w[2].map(([r,a,d])=>({r,a,k:Math.exp(-6.91/(d*SR)),e:1,ph:0}));q.nzp=w[3];q.ne=1;q.nk=Math.exp(-6.91/(w[3][1]*SR));}else{q.hm=w[2];}}
+ return q;}
+function d5I(v,p,S){v.S=S;const km=p.km|0;const sp=p.sp??60;v.tones=[];
+ const useU=km!==2||v.n>=sp,useL=km===1||(km===2&&v.n<sp);
+ for(const T of ['u','l']){if(T==='u'&&!useU)continue;if(T==='l'&&!useL)continue;const st=D5ST[cl(p['t'+T+'st']??1,1,7)];
+  const tn={T,st,p:[d5Part(v,p,T,0,!!st[0]),d5Part(v,p,T,1,!!st[1])],pe:{st:0,v:(p['t'+T+'q0']|0)/50,t:0,from:(p['t'+T+'q0']|0)/50},lph:0,lt:0,lrnd:0,sh:T==='l'?(p.ls|0):0};
+  tn.pc={T:[d5t(p['t'+T+'p1']|0),d5t(p['t'+T+'p2']|0),d5t(p['t'+T+'p3']|0),0,d5t(p['t'+T+'p3']|0)],L:[(p['t'+T+'q1']|0)/50,(p['t'+T+'q2']|0)/50,(p['t'+T+'qs']|0)/50,(p['t'+T+'qs']|0)/50,(p['t'+T+'qe']|0)/50]};tn.pe.st=0;
+  v.tones.push(tn);}
+ v.kc=0;v.q=0;}
+function d5Rel(v){for(const tn of v.tones){for(const q of tn.p){d5EnvOff(q.fe);d5EnvOff(q.ae);}d5EnvOff(tn.pe);}}
+function d5RT(v){for(const tn of v.tones){for(const q of tn.p){d5EnvOn(q.fe);d5EnvOn(q.ae);}tn.pe.st=0;tn.pe.t=0;tn.pe.from=tn.pe.v;}}
+function d5R(v,p,k,S){glide(v,p,k);const H=S.d5H;if(!H)return 0;const vel=v.vel;let alive=false;
+ const ctl=v.kc--<=0;if(ctl)v.kc=15;
+ for(const tn of v.tones){const T=tn.T,TP='t'+T;
+  /* 톤 LFO(톤마다 하나로 줄임): 삼각, 톱니, 사각, 랜덤 */
+  const lr=.05*Math.pow(1.075,p[TP+'lr']??50);tn.lph+=lr*ISR;if(tn.lph>=1){tn.lph-=1;tn.lrnd=Math.random()*2-1;}tn.lt+=ISR;
+  const lw=p[TP+'lw']|0,ph=tn.lph;let lfo=lw===0?1-4*Math.abs(ph-.5):lw===1?2*ph-1:lw===2?(ph<.5?1:-1):tn.lrnd;const ld=d5t(p[TP+'ld']|0);lfo*=ld<=0?1:Math.min(1,tn.lt/ld);
+  const pe=d5EnvTick(tn.pe,tn.pc,ISR);
+  const base=v.cn+tn.sh+(p.tune||0)+S.bend+pe*12+lfo*(p[TP+'pl']|0)/100*1+S.mw*lfo*.5;
+  const ys=[0,0];
+  for(let j=0;j<2;j++){const q=tn.p[j],P=q.P;const a=d5EnvTick(q.ae,q.ac,ISR);if(q.ae.st<6)alive=true;
+   const f=mtof(base+(p[P+'co']|0)+(p[P+'fi']|0)/100);const dt=f*ISR;let y=0;
+   if(q.pcm){/* PCM 파셜: 어택 트랜지언트(모달 + 잡음) 또는 루프 */const w=q.w;const r=f/261.63;
+    if(w[1]==='m'){for(const m of q.md){m.ph+=m.r*dt;if(m.ph>=1)m.ph-=1;if(m.r*f<SR*.45)y+=sn(m.ph)*m.a*m.e;m.e*=m.k;}
+     if(q.ne>1e-4){const nz=q.nzp;q.ns.run(Math.random()*2-1,gtan(Math.min(SR*.45,f*nz[2])),1.2);y+=q.ns.bp*nz[0]*q.ne*1.5;q.ne*=q.nk;}}
+    else{q.ph+=dt;if(q.ph>=1)q.ph-=1;for(const[h,am]of w[2]){if(h*f<SR*.45)y+=sn(q.ph*h)*am;}y*=.45;}}
+   else{/* WG: 톱니/사각 + 펄스 폭. 펄스 폭 0 = 50%, 100 = 약 3% */q.ph+=dt;if(q.ph>=1)q.ph-=1;
+    const pw=cl((p[P+'pw']|0)/100+(p[P+'pl']|0)/100*lfo*.5+(p[P+'pv']|0)/100*(vel-.5),0,1);const wdt=.5-.47*pw;
+    if((p[P+'wf']|0)===1){y=sawB(q.ph,dt);if(pw>0){const g=q.ph<wdt*2?1:0;y=y*(1-pw)+y*g*pw;}}else y=sqB(q.ph,dt,wdt);
+    /* TVF: 디지털 4극. 컷오프 0–100 ≈ 30Hz–20kHz(지수), ENV 깊이 100 = +7옥타브, 키 팔로 100 = 1옥타브/옥타브 */
+    const fe=d5EnvTick(q.fe,q.fc,ISR);
+    if(ctl){const vf=1-(p[P+'fv']|0)/100*(1-vel);const oc=(p[P+'cf']??60)/100*9.4+fe*(p[P+'fd']|0)/100*7*vf+(v.cn-60)/12*(p[P+'kf']??50)/100+lfo*(p[P+'fl']|0)/100*2;
+     q.g=Math.tan(Math.PI*Math.min(30*Math.pow(2,oc),SR*.45)*ISR);q.k=(p[P+'rs']|0)/30*3.7;}
+    y=d5Lad(q.f,y*.6,q.g,q.k)*(1+q.k*.25);}
+   /* TVA: 레벨 0–100(제곱 곡선 근사), 벨로시티 범위, LFO */
+   const amp=Math.pow((p[P+'lv']??80)/100,2)*(1-(p[P+'vv']??20)/50*(1-vel))*(1-(p[P+'al']|0)/100*.5*(1+lfo));ys[j]=y*a*amp;}
+  /* 스트럭처: 링 모듈레이터가 있으면 파셜2 자리에 파셜1 × 파셜2 */
+  const bl=(p[TP+'bl']??50)/100;const g1=Math.min(1,(1-bl)*2),g2=Math.min(1,bl*2);
+  const o=ys[0]*g1+(tn.st[2]?ys[0]*ys[1]*4:ys[1])*g2;H[T==='u'?'bu':'bl'][H.i]+=o*(T==='u'?Math.min(1,(1-(p.tb??50)/100)*2):Math.min(1,(p.tb??50)/100*2));}
+ if(v.rel&&!alive){v.dead=true;}return 0;}
+/* 코러스: 톤마다. [기본 지연 ms, 깊이 ms, 되먹임, 트레몰로] */
+const D5CH=[null,[8,3,0,0],[12,5,0,0],[2,1.5,.5,0],[1,.8,.7,0],[8,3,.45,0],[0,0,0,1],[9,3,0,1],[6,.6,0,0]];
+function d5Cho(c,x,p,T,L){const ty=p['t'+T+'ct']|0,d=D5CH[ty];if(!d)return[x,x];const rate=.1*Math.pow(100,(p['t'+T+'cr']??40)/100),dep=(p['t'+T+'cd']??50)/100,bal=(p['t'+T+'cb']??50)/100;
+ c.ph+=rate*ISR;if(c.ph>=1)c.ph-=1;const s=Math.sin(c.ph*6.2832);let l=x,r=x;
+ if(d[0]>0){c.b[c.w]=x+c.fb*d[2];const tap=(m)=>{const ms=d[0]+d[1]*dep*m;let rp=c.w-ms*.001*SR;if(rp<0)rp+=4096;const i=rp|0,f=rp-i;return c.b[i&4095]+(c.b[(i+1)&4095]-c.b[i&4095])*f;};
+  const a=tap(s),b=tap(ty===8?-s:-s*.9);c.fb=a;c.w=(c.w+1)&4095;
+  if(ty===8){/* 디멘션: 원음과 섞고 좌우를 교차 */l=x*(1-bal)+(a*.7+b*.3)*bal;r=x*(1-bal)+(b*.7+a*.3)*bal;}else{l=x*(1-bal)+a*bal;r=x*(1-bal)+b*bal;}}
+ if(d[3]){const tr=dep*.8;l*=1-tr*(.5+.5*s);r*=1-tr*(.5-.5*s);}return[l,r];}
+/* 리버브: 앞 16종. 0 끔. 1–10 홀·룸(크기, 감쇠, 금속성), 11 싱글 딜레이 102ms, 12–14 크로스 딜레이 180/224/316ms, 15 게이트, 16 리버스 게이트 */
+const D5RV=[null,[.55,1.6,.4],[.75,2.2,.45],[1,3,.5],[.85,2.6,.35],[.3,.8,.6],[.35,1,.15],[.3,.6,.5],[.45,.9,.5],[.55,1.2,.5],[.7,1.5,.5]];
+const D5RN=['off','small hall','medium hall','large hall','chapel','box','small metal room','small room','medium room','medium large room','large room','single delay 102ms','cross delay 180ms','cross delay 224ms','cross delay 316ms','gate reverb','reverse gate'];
+function d5Rev(R,xl,xr,p){const ty=p.rv|0;if(!ty)return[0,0];const x=(xl+xr)*.5;R.b[R.w]=x;
+ const rd=ms=>{let rp=R.w-ms*.001*SR;if(rp<0)rp+=R.N;return R.b[rp|0];};let ol=0,or=0;
+ if(ty>=11&&ty<=14){const ms=[102,180,224,316][ty-11];/* 되먹임은 지연선 입력으로 */if(ty===11){const y=rd(ms);R.b[R.w]=x+y*.35;ol=or=y;}else{const a=rd(ms),b=rd(ms*1.5);R.b[R.w]=x+(a+b)*.22;ol=a;or=b;}}
+ else{const P=ty<=10?D5RV[ty]:[.5,.7,.5];const sz=P[0],g=Math.pow(10,-3*(sz*.04)/Math.max(.2,P[1])),dm=P[2];
+  let inx=x;if(ty>=15){/* 게이트: 소리가 들어온 뒤 약 220ms만 열린다. 리버스: 그 사이 점점 커진다 */const e=Math.abs(x);R.gt=e>.01?0:R.gt+ISR;const open=R.gt<.22;R.ge+=((open?1:0)-R.ge)*.002;inx=x;}
+  const D=R.D,L=[1557,1617,1491,1422].map(l=>l*sz*SR/44100);let s=0;const o=[];for(let i=0;i<4;i++){let rp=D[i].w-L[i];if(rp<0)rp+=D[i].n;o.push(D[i].b[rp|0]);}
+  const hs=(o[0]+o[1]+o[2]+o[3])*.5;for(let i=0;i<4;i++){let y=o[i]-hs;R.lp[i]=y*(1-dm)+R.lp[i]*dm;D[i].b[D[i].w]=inx*.3+R.lp[i]*g;D[i].w=(D[i].w+1)%D[i].n;}
+  ol=o[0]+o[2];or=o[1]+o[3];if(ty===15){ol*=R.ge;or*=R.ge;}if(ty===16){const ramp=Math.min(1,R.gt/.22);ol*=R.ge*ramp;or*=R.ge*ramp;}
+  /* 초기 디지털 리버브의 해상도: 12비트 양자화(근사) */ol=Math.round(ol*2048)/2048;or=Math.round(or*2048)/2048;}
+ R.w=(R.w+1)%R.N;return[ol,or];}
+Object.assign(ENG,{d50:[d5I,d5R,d5Rel,d5RT]});POLY.d50=16;
+HOOK.d50={prep(S){if(!S.d5H){const mk=()=>({b:new Float32Array(4096),w:0,ph:Math.random(),fb:0});S.d5H={dl:0,lx:0,dr:0,rx:0,bu:new Float32Array(128),bl:new Float32Array(128),i:-1,cu:mk(),cl:mk(),
+  R:{N:SR|0,b:new Float32Array(SR|0),w:0,f1:0,f2:0,gt:1,ge:0,lp:new Float64Array(4),D:[0,1,2,3].map(()=>({b:new Float32Array(Math.ceil(1700*SR/44100)+8),n:Math.ceil(1700*SR/44100)+8,w:0}))}};}S.d5H.i=-1;},
+ lfo(S){if(S.d5H)S.d5H.i++;},
+ post(S,p,k,L,R,n){const H=S.d5H;if(!H)return;const rb=(p.rb??40)/100;
+  for(let i=0;i<n;i++){const u=d5Cho(H.cu,H.bu[i],p,'u'),l=d5Cho(H.cl,H.bl[i],p,'l');H.bu[i]=0;H.bl[i]=0;let a=u[0]+l[0],b=u[1]+l[1];const r=d5Rev(H.R,a,b,p);a=(a+r[0]*rb*1.2)*.7071;b=(b+r[1]*rb*1.2)*.7071;/* 출력 커플링(약 10Hz): 좁은 펄스의 직류를 뺀다 */H.dl=a-H.lx+.9987*H.dl;H.lx=a;H.dr=b-H.rx+.9987*H.dr;H.rx=b;L[i]=H.dl;R[i]=H.dr;}}};
+
+/* ---------------- 전기 피아노 (ep2): Rhodes Mark I/II, Wurlitzer 200A ----------------
+   물리 기반 모델. 기준 자료:
+   - M. Shear, "The Electric Rhodes Piano: physics-based model" (UCSB 석사 논문, 2011), F. Pfeifle·R. Bader의 Rhodes·Wurlitzer 측정과
+     모델링 논문(Wurlitzer 200A 정전 픽업, 2016–2017), L. Gabrielli 외 "Rhodes tone generator" 해석(DAFx 2020), Rhodes 서비스 매뉴얼(보이싱 절차)
+   구조(두 악기 같음): 해머 → 진동체(감쇠 공진기 몇 개) → 변위를 픽업의 비선형 함수에 넣고 시간 미분 → 앰프(블록 후처리)
+   - 해머: 접촉 시간 Tc의 반 코사인 힘 펄스. 세게 칠수록, 단단할수록 Tc가 짧아져 높은 모드(벨)가 더 들어간다(펄스 스펙트럼 sinc/(1-(fT)^2))
+   - Rhodes: 톤 제너레이터 = 타인(외팔보) + 톤바(소리굽쇠). 타인 1차 모드와 톤바가 거의 같은 주파수라 느린 맥놀이와 긴 서스테인.
+     타인 2차 모드(외팔보 1:6.27, 튜닝 스프링 질량 때문에 실제로는 약 7배 근처)가 '벨' 소리로 빨리 사라진다
+     픽업: 전자기. 출력 = dΦ/dt, Φ(x) ∝ 1/√((x+x0)²+d²)(극 하나 근사). 타인이 극 중심에서 비켜 있는 정도(x0, 보이싱)와
+     거리(d)로 바크가 정해진다. 진폭이 커질수록 짝수·홀수 배음이 늘어난다
+   - Wurlitzer 200A: 리드(외팔보, 끝에 땜납 튜닝 질량) + 정전 픽업. 리드는 접지, 빗살 판은 약 +170V.
+     출력 전류 = V·dC/dt, C(x)는 리드 끝이 판 평면을 지날 때 가장 크다(로렌츠 곡선 근사). 진폭이 크면 한 주기에 두 번 최대를 지나 2배음이 커진다(바크)
+   - 댐퍼: 건반을 떼면 감쇠 계수를 바꾼다(펠트 댐퍼)
+   - 앰프(블록 후처리): Rhodes 서스펜스 앰프의 스테레오 트레몰로(좌우가 반대 위상), Wurlitzer 200A의 모노 트레몰로(약 5.6Hz 고정 속도, 깊이만 조절),
+     프리앰프 포화, 고역 감쇠
+   근사: 모드 비율·감쇠 시간의 건반별 곡선, 픽업 함수 모양(측정 곡선 대신 해석식), 앰프 회로는 1극 필터와 tanh 포화로 줄였다 */
+const EPM=[ /* 모델별: 모드 [비율, 상대 진폭, 감쇠(T60, 기본음 대비 비)] */
+ {modes:[[1,1,1],[1.0012,.55,1.6],[7.05,.22,.045],[17.6,.06,.012]],tc:[1.9,1.0],amax:.95,sig:1}, /* Rhodes Mark I: 타인, 톤바(맥놀이), 벨, 3차 */
+ {modes:[[1,1,1],[1.0012,.5,1.5],[7.05,.30,.04],[17.6,.08,.012]],tc:[1.4,.75],amax:.9,sig:1},   /* Mark II: 해머 팁이 더 단단함 */
+ {modes:[[1,1,1],[6.3,.07,.03],[2.004,.0,.5]],tc:[3.0,1.6],amax:1.15,sig:0}];                   /* Wurlitzer 200A 리드 */
+function ep2I(v,p,S){const md=cl(p.em|0,0,2),M=EPM[md];v.md=md;const n=v.n+(p.tune||0);const f0=mtof(n);v.f0=f0;const vel=cl(v.vel,0,1);
+ /* 감쇠: 기본음 T60. Rhodes는 낮은 음 20초 이상, 높은 음 1–2초. Wurlitzer는 더 짧다 */
+ const T0=(md<2?cl(15*Math.pow(2,-(n-40)/20),1.2,24):cl(7*Math.pow(2,-(n-45)/19),.8,12))*(p.dec??1);
+ /* 해머 접촉 시간(ms): 속도와 해머 경도, 건반 위치(높은 음일수록 짧고 단단한 팁) */
+ const tc=(M.tc[0]-M.tc[1]*vel)*(1.35-.7*(p.hard??.5))*Math.pow(2,-(n-60)/40)*.001;v.tcN=Math.max(3,Math.round(tc*SR));
+ /* 픽업 기준 변위 진폭(거리 d 단위): 바크 노브 = 픽업을 얼마나 가깝게 두었나 */
+ const A=M.amax*(.35+1.1*(p.bark??.45))*Math.pow(.15+.85*vel,1.25)*cl(Math.pow(2,-(n-64)/36),.45,1.3);
+ v.O=[];for(let i=0;i<M.modes.length;i++){const[r,a,t]=M.modes[i];let amp=a;if(!amp)continue;const fr=f0*r;if(fr>SR*.42)continue;
+  if(i>=2||(md===2&&i===1))amp*=(p.bell??.4)*2.2;/* 벨(타인 2·3차 모드, 리드 2차 모드)의 세기: 해머가 치는 위치와 팁 */
+  const x=fr*tc,H=Math.abs(x<1e-3?1:Math.sin(Math.PI*x)/(Math.PI*x)/Math.max(.02,Math.abs(1-x*x)));/* 반 코사인 펄스 스펙트럼 */
+  const T=Math.max(.01,T0*t*(i>=2?Math.pow(2,-(n-60)/30):1));const w=2*Math.PI*fr*ISR,rr=Math.exp(-6.91/(T*SR));
+  v.O.push({w,r:rr,a1:2*rr*Math.cos(w),a2:-rr*rr,g:A*amp*Math.min(1,H)*Math.sin(w),y1:0,y2:0});}
+ v.hp=0;v.t=0;v.q=0;v.u1=null;v.pk=0;
+ /* 보이싱: 타인이 픽업 극 중심에서 비켜 있는 정도 / 리드가 판 평면에서 떨어져 쉬는 위치 */
+ v.u0=md<2?.25+.9*(1-(p.voic??.5)):.12+.6*(1-(p.voic??.5));
+ /* 미분 출력의 크기는 주파수에 비례하므로 ω로 나누고, 픽업 함수 기울기 최댓값으로 정규화 */
+ v.norm=1/(2*Math.PI*f0*ISR)/(md<2?.385:.964)/Math.max(.25,A);v.lvl=(.3+.7*Math.pow(vel,1.1))*(md<2?1:1.4);
+ v.dmp=n<93;/* 맨 위 건반에는 댐퍼가 없다 */v.th=0;v.thc=Math.exp(-1/(.004*SR));}
+function ep2Rel(v,p){if(!v.dmp)return;const rt=Math.max(.04,p.r??.18);v.O.forEach((o,i)=>{const T=i>=2?rt*.4:rt;const r=Math.exp(-6.91/(T*SR));if(r<o.r){o.r=r;o.a1=2*r*Math.cos(o.w);o.a2=-r*r;}});v.th=.4;}
+function ep2R(v,p,k,S){v.t++;let x=0;const O=v.O;const inF=v.t<=v.tcN?(1-Math.cos(2*Math.PI*v.t/v.tcN))/v.tcN:0;/* 넓이 1인 힘 펄스 */
+ for(let i=0;i<O.length;i++){const o=O[i];const y=o.a1*o.y1+o.a2*o.y2+o.g*inF;o.y2=o.y1;o.y1=y;x+=y;}
+ /* 픽업: 비선형 함수 P(u)의 시간 미분 */
+ const u=x;let P;if(v.md<2){const z=u+v.u0;P=1/Math.sqrt(1+z*z);}else{const z=u-v.u0;P=1/(1+z*z*2.2);}
+ if(v.u1===null)v.u1=P;let y=(P-v.u1)*v.norm;v.u1=P;
+ /* 댐퍼가 닿는 소리(펠트가 진동체를 누를 때 짧은 저역 툭) */
+ if(v.th>1e-4){y+=(Math.random()*2-1)*v.th*.004;v.th*=v.thc;}
+ y*=v.lvl;const a=Math.abs(y);if(v.t>v.tcN+SR*.1&&a<2e-5){if(++v.q>SR*.08)v.dead=true;}else v.q=0;
+ return y*.3;}
+Object.assign(ENG,{ep2:[ep2I,ep2R,ep2Rel,null]});POLY.ep2=16;
+HOOK.ep2={prep(S,p,k){k.e2tc=1-Math.exp(-2*Math.PI*Math.min(SR*.45,p.tone??8000)*ISR);},
+ post(S,p,k,L,R,n){const md=p.em|0;const dep=p.trm||0;const rate=md<2?(p.trr??4):5.6;/* 200A 트레몰로 속도는 고정 */
+  if(!S.e2)S.e2={ph:0,l:0,r:0,h:0,hx:0};const E=S.e2;const drv=1+(p.drv??.2)*4;
+  for(let i=0;i<n;i++){let x=(L[i]+R[i])*.7071;
+   /* 프리앰프: 커플링(약 40Hz), 비대칭 포화(트랜지스터 바이어스), 고역 감쇠 */
+   E.h=.9948*(E.h+x-E.hx);E.hx=x;x=E.h;x=Math.tanh(x*drv+.08*x*x*drv)/Math.sqrt(drv);
+   E.l+=(x-E.l)*k.e2tc;x=E.l;E.ph+=rate*ISR;if(E.ph>=1)E.ph-=1;const s=Math.sin(E.ph*6.2832);
+   if(md<2){/* 서스펜스 앰프 스테레오 트레몰로(팬): 좌우 반대 위상 */L[i]=x*.7071*(1+dep*s);R[i]=x*.7071*(1-dep*s);}
+   else{const g=1-dep*.5*(1+s);L[i]=R[i]=x*.7071*g;}}}};
 
 /* ---------------- Oberheim Matrix-1000 / Matrix-6 (mtx) ----------------
    기준: Oberheim Matrix-6 사용 설명서 파라미터 표(Matrix-1000은 같은 보이스 구조와 패치 형식), Matrix-6/1000 보이스 칩 CEM3396 데이터시트 개요
@@ -1227,6 +1456,88 @@ function obPrep(S,p,k){k.obfa=kn(p.fa??0,.001,10);k.obfd=kn(p.fd??5,.004,15);k.o
 function obLfo(S,p,k){S.obph=(S.obph||0)+k.oblr*ISR;if(S.obph>=1){S.obph-=1;S.obsh=Math.random()*2-1;}const ph=S.obph,w=p.lw|0;
  S.oblf=w===1?sn(ph):w===2?(ph<.5?1:-1):w===3?(S.obsh||0):1-4*Math.abs(ph-.5);}
 Object.assign(ENG,{obx:[obI,obR,obRel,obRT]});POLY.obx=OBV;HOOK.obx={prep:obPrep,lfo:obLfo,post:(S,p,k,L,R,n)=>abDC(S,'obdc',L,R,n)};
+
+/* ---------------- Yamaha YMF262 OPL3 (op3) ----------------
+   기준: YMF262 응용 매뉴얼(레지스터 정의, 4오퍼레이터 연결 4가지, 파형 8가지), Aaron Giles의 ymfm(BSD-3, https://github.com/aaronsgiles/ymfm)의
+   다이에서 읽은 구조: 엔벨로프 증가표, 카운터 시프트 규칙, 로그 사인과 지수 표, LFO 카운터. Nuked OPL3의 출력 비트 폭 설명.
+   wk.js의 opl 엔진과 달라진 점(감사 결과):
+   - 칩 표본율 49716Hz(14.31818MHz/288)로 돌리고 출력 표본율로 선형 보간. 칩 자체의 접힘 특성이 그대로 남는다
+   - 음높이: F-number 10비트·블록 3비트 정수로 바꿔 쓴다(실기 드라이버처럼). 위상 20비트, 파형 인덱스 10비트
+   - 오퍼레이터: 로그 사인 표(256칸, 4.8 고정소수) + 엔벨로프 감쇠를 더한 뒤 지수 표로 되돌린다. 출력 13비트
+   - 변조 깊이: 앞 오퍼레이터 출력(±4084)을 10비트 위상에 그대로 더한다 = 최대 ±4주기. 예전 엔진은 ±1주기라 FM이 4배 약했다
+   - 피드백: (직전 두 출력 합) >> (9 - FB)
+   - 파형 7(로그 톱니): 반주기 동안 감쇠가 위상×8로 늘어나 2^-16까지. 예전은 2^-10(기울기 틀림)
+   - 엔벨로프: 10비트 감쇠(0.094dB 단위), 실효 레이트 = 4·R + KSR값(블록·F-number 상위 비트), 64단 증가표, 어택은 att += (~att·inc)>>4의 지수 곡선,
+     디케이·릴리스는 dB 직선. SL 15 = 93dB. 예전 엔진은 RC 곡선과 데이터시트 시간만 흉내 냈다
+   - EG 타입(지속/타악), KSR, KSL(0, 3, 1.5, 6dB/옥타브), AM, VIB를 오퍼레이터마다(예전은 채널 전체 하나)
+   - LFO: AM 삼각 210·64 표본 주기(3.7Hz), 깊이 1.0/4.8dB. 비브라토 8단 패턴(8192 표본, 6.1Hz), F-number 상위 3비트에 비례, 7/14센트
+   - 채널 수: 2오퍼레이터 18채널, 4오퍼레이터 연결이면 6채널. 출력 좌우 선택(CHA/CHB)
+   근사: 리듬 모드와 노트 셀렉트(NTS)는 없다. 4오퍼레이터에서 남는 2오퍼레이터 채널 6개는 쓰지 않는다 */
+const O3FS=49716;
+const O3SIN=new Uint16Array(256),O3EXP=new Uint16Array(256);
+for(let i=0;i<256;i++){O3SIN[i]=Math.round(-Math.log2(Math.sin((i+.5)*Math.PI/512))*256);O3EXP[i]=Math.round((Math.pow(2,i/256)-1)*1024);}
+const O3INC=[0,0,0x10101010,0x10101010,0x10101010,0x10101010,0x11101110,0x11101110,...Array(40).fill(0).map((_,i)=>[0x10101010,0x10111010,0x11101110,0x11111110][i&3]),
+ 0x11111111,0x21112111,0x21212121,0x22212221,0x22222222,0x42224222,0x42424242,0x44424442,0x44444444,0x84448444,0x84848484,0x88848884,0x88888888,0x88888888,0x88888888,0x88888888];
+const O3MUL=[.5,1,2,3,4,5,6,7,8,9,10,10,12,12,15,15];
+const O3KSL=[0,24,32,37,40,43,45,47,48,50,51,52,53,54,55,56],O3KSH=[0,2,1,3];
+const O3CON=[[[0,1]],[[0],[1]],[[0,1,2,3]],[[0],[1,2,3]],[[0,1],[2,3]],[[0],[1,2],[3]]];
+const O3PM=[8,4,0,-4,-8,-4,0,4];
+function o3abs(x){if(x&0x100)x=~x;return O3SIN[x&0xff];}
+/* 파형: 10비트 인덱스 → 감쇠(4.8) | 부호(0x8000). 0x1000 이상은 0 */
+function o3wave(w,i){switch(w){
+ case 0:return o3abs(i)|((i&0x200)?0x8000:0);
+ case 1:return(i&0x200)?0x1fff:o3abs(i);
+ case 2:return o3abs(i);
+ case 3:return(i&0x100)?0x1fff:o3abs(i&0xff);
+ case 4:return(i&0x200)?0x1fff:(o3abs((i<<1)&0x1ff)|((i&0x100)?0x8000:0));
+ case 5:return(i&0x200)?0x1fff:o3abs((i<<1)&0x1ff);
+ case 6:return(i&0x200)?0x8000:0;
+ default:return(i&0x200)?((((i^0x3ff)&0x1ff)<<3)|0x8000):((i&0x1ff)<<3);}}
+function o3vol(a){const l=a&0x7fff;if(l>=0x1000)return 0;const v=((O3EXP[(l&0xff)^0xff]|0x400)<<1)>>(l>>8);return(a&0x8000)?-v:v;}
+function o3fnum(f){let b=Math.max(0,Math.ceil(Math.log2(f*1048576/O3FS/1023)));if(b>7)b=7;const fn=Math.min(1023,Math.round(f*1048576/O3FS/Math.pow(2,b)));return[fn,b];}
+function o3I(v,p,S){v.S=S;v.op=[];for(let i=0;i<4;i++)v.op.push({ph:0,att:0x3ff,st:0,out:0,pr:0});v.y0=0;v.y1=0;v.fb0=0;v.fb1=0;v.q=0;o3Key(v,p,true);
+ const pn=p.opan|0;v.pl=pn===2?0:pn===1?1:.7071;v.pr=pn===1?0:pn===2?1:.7071;}
+function o3eff(r,ksrv){return r===0?0:Math.min(63,r*4+ksrv);}
+function o3Key(v,p,on){for(let i=0;i<4;i++){const o=v.op[i];if(on){o.st=0;/* 어택 레이트 62 이상은 바로 0 */const[fn,bl]=o3fnum(mtof(v.n+(p.tune||0)));const kc=(bl<<1)|((fn>>9)&1);const ksr=(p['ksr'+(i+1)]|0)?kc:kc>>2;
+  if(o3eff(p['ar'+(i+1)]|0,ksr)>=62){o.att=0;o.st=1;}}else o.st=3;}}
+function o3Rel(v,p){o3Key(v,p,false);}
+function o3RT(v){v.op.forEach(o=>{o.st=0;});}
+/* 칩 표본 하나 */
+function o3Tick(v,p,H,t,fn,bl){const con=O3CON[p.con|0]||O3CON[0];const nops=(p.con|0)>=2?4:2;const ec=H.ec[t],amr=H.am[t],pmc=H.pm[t];
+ const am=amr>>((p.dam|0)?7:9);const pm=O3PM[(pmc>>10)&7]>>((p.dvb|0)?0:1);
+ const kc=(bl<<1)|((fn>>9)&1);const ksl0=Math.max(0,O3KSL[fn>>6]-8*(7-bl));
+ let out=0;
+ for(let ci=0;ci<con.length;ci++){const ch=con[ci];let prev=0;
+  for(let q=0;q<ch.length;q++){const i=ch[q];if(i>=nops)continue;const o=v.op[i],j=i+1;
+   /* 엔벨로프 */
+   if(o.st===0&&o.att===0)o.st=1;if(o.st===1&&o.att>=((p['sl'+j]|0)===15?31:(p['sl'+j]|0))<<5)o.st=2;
+   const ksrv=(p['ksr'+j]|0)?kc:kc>>2;const R=o.st===0?(p['ar'+j]|0):o.st===1?(p['dr'+j]|0):o.st===2?((p['egt'+j]??1)|0?0:(p['rr'+j]|0)):(p['rr'+j]|0);
+   const rate=o3eff(R,ksrv),sh=rate>>2;const c=(ec&0x3fff)*Math.pow(2,sh);
+   if(c%2048===0&&!(o.st===0&&rate>=62)){const idx=Math.floor(c/Math.pow(2,sh<=11?11:sh))&7;const inc=(O3INC[rate]>>>(4*idx))&15;
+    if(inc){if(o.st===0)o.att+=((-o.att-1)*inc)>>4;else o.att+=inc;if(o.att<0)o.att=0;if(o.att>0x3ff)o.att=0x3ff;}}
+   /* 위상: F-number(12비트 분수에 비브라토) << 블록 × 배수 */
+   let f12=fn<<2;if((p['vb'+j]|0))f12=(f12+((pm*((fn>>7)&7))>>1))&0xfff;o.ph=(o.ph+((f12*Math.pow(2,bl))/4)*O3MUL[p['m'+j]|0])%1048576;
+   let mod=prev;
+   if(i===0){const fb=p.fb|0;mod=fb?(v.fb0+v.fb1)/Math.pow(2,9-fb):0;mod=Math.floor(mod);}
+   const env=Math.min(0x3ff,o.att+((p['tl'+j]|0)<<3)+(((p['ksl'+j]|0)?ksl0<<O3KSH[p['ksl'+j]|0]:0))+((p['am'+j]|0)?am:0));
+   const idx10=((o.ph>>10)+mod)&0x3ff;const y=o.att>=0x380?0:o3vol(o3wave(p['w'+j]|0,idx10)+(env<<2));
+   if(i===0){v.fb1=v.fb0;v.fb0=y;}prev=y;if(q===ch.length-1)out+=y;}}
+ return out;}
+function o3R(v,p,k,S){const H=S.o3H;if(!H)return 0;glide(v,p,k);
+ let note=v.cn;if((p.arpf|0)>0&&!v.rel){const hv=H.held;if(hv.length>1){if(hv[0]!==v)return 0;note=hv[H.arpI%hv.length].n+(v.cn-v.n);}}
+ const[fn,bl]=o3fnum(mtof(note+(p.tune||0)+S.bend));
+ for(let t=0;t<H.nc;t++){v.y0=v.y1;v.y1=o3Tick(v,p,H,t,fn,bl);}
+ /* 끝: 모든 캐리어가 조용해지면(감쇠 0x380 이상) */
+ if(v.rel){const con=O3CON[p.con|0]||O3CON[0];const nops=(p.con|0)>=2?4:2;let alive=false;for(const ch of con){const i=ch[ch.length-1];if(i<nops&&v.op[i].att<0x380)alive=true;}if(!alive){v.dead=true;return 0;}}
+ return(v.y0+(v.y1-v.y0)*H.fr)/4096*.3;}
+/* 사운드 카드 출력 커플링(약 10Hz): 반파 사인 등의 직류를 뺀다 */
+function o3Post(S,p,k,L,R,n){const H=S.o3H;if(!H)return;for(let i=0;i<n;i++){const x=L[i],y=R[i];H.dl=x-H.lx+.9987*H.dl;H.lx=x;H.dr=y-H.rx+.9987*H.dr;H.rx=y;L[i]=H.dl;R[i]=H.dr;}}
+Object.assign(ENG,{op3:[o3I,o3R,o3Rel,o3RT]});POLY.op3=18;
+HOOK.op3={prep(S,p){if(!S.o3H)S.o3H={acc:0,ec:new Uint32Array(4),am:new Uint16Array(4),pm:new Uint16Array(4),nc:0,fr:0,c:0,amc:0,pmc:0,held:[],arpI:0,arpC:0,frm:0,dl:0,lx:0,dr:0,rx:0};
+  POLY.op3=(p.con|0)>=2?6:18;/* 4오퍼레이터 연결이면 채널 6개 */S.o3H.held=S.vs.filter(x=>!x.rel&&!x.dead&&!x.kill);},
+ lfo(S,p){const H=S.o3H;if(!H)return;H.acc+=O3FS*ISR;const nc=H.acc|0;H.acc-=nc;H.nc=nc;H.fr=H.acc;
+  for(let t=0;t<nc;t++){H.c=(H.c+1)>>>0;H.amc=(H.amc+1)%13440;H.pmc=(H.pmc+1)&8191;H.ec[t]=H.c;H.am[t]=H.amc<6720?H.amc:13503-H.amc;H.pm[t]=H.pmc;}
+  H.frm+=50*ISR;if(H.frm>=1){H.frm-=1;if((p.arpf|0)>0&&++H.arpC>=(p.arpf|0)){H.arpC=0;H.arpI++;}}},post:o3Post};
 
 /* ---------------- Sequential Prophet-5 Rev 3 (p5) ----------------
    기준: Sequential Prophet-5 Users Guide(2020, Rev4 재발매판, Rev3 모드 설명 포함), sdiy.info Prophet-5 항목(Rev3 부품표: CEM3340 VCO, CEM3320 VCF, CEM3310 EG, CA3280 VCA)
@@ -1420,6 +1731,108 @@ function s7LW(S,key,r,w){let ph=(S[key]||0)+r*ISR;if(ph>=1){ph-=1;S[key+'s']=Mat
 function s7Lfo(S,p,k){S.s7l1=s7LW(S,'s7p1',k.s7r1,p.l1s|0);S.s7l2=s7LW(S,'s7p2',k.s7r2,p.l2s|0);}
 Object.assign(ENG,{s37:[s7I,s7R,s7Rel,s7RT]});POLY.s37=1;HOOK.s37={prep:s7Prep,lfo:s7Lfo,post:(S,p,k,L,R,n)=>abDC(S,'s7dc',L,R,n)};
 
+/* ---------------- MOS 6581 / 8580 SID (sd2) ----------------
+   기준: MOS 6581 데이터시트(1982), Commodore 64 Programmer's Reference Guide 부록, Dag Lem의 reSID 문서와 주석에 적힌 측정 사실
+   (ADSR 비율 카운터 주기, 지수 감쇠 구간, ADSR 지연 버그, 6581과 8580의 파형 DAC 영점 차이), Bob Yannes 인터뷰.
+   코드는 새로 썼다(reSID 소스는 옮기지 않음).
+   wk.js의 sid 엔진과 달라진 점(감사 결과):
+   - 발진기: 24비트 누산기를 칩 클럭(PAL 985248Hz / NTSC 1022727Hz)마다 더한다. 표본마다 약 20사이클을 돌려 평균한다(예전: 표본마다 한 번, 접힘 큼)
+   - 주파수 레지스터 16비트 정수: Fout = Fn·클럭/2^24 (예전: 실수 주파수)
+   - 삼각파 = 누산기 bit23으로 접은 값, 링 모듈레이션은 bit23을 소스 보이스 bit23과 xor. 펄스 폭은 12비트 레지스터
+   - 노이즈: 23비트 LFSR(탭 22, 17), 누산기 bit19가 올라갈 때마다 민다. 출력 8비트는 LFSR 비트 22,20,16,13,11,7,4,2
+   - 결합 파형: 예전은 단순 AND(너무 크고 거칠다). 여기서는 출력 비트가 이웃 비트에 끌려 내려가는 아날로그 현상을 이웃 가중 평균과 문턱으로 근사해
+     6581은 얇고 작게, 8580은 더 크게 나온다(실측 표 대신 모델: 근사)
+   - ADSR: 15비트 비율 카운터, 주기 표 9…31251 사이클, 8비트 엔벨로프 카운터, 감쇠·릴리스는 지수 근사 구간(255/93/54/26/14/6)
+     서스테인은 레벨×17. 게이트를 켜면 엔벨로프는 0이 아니라 지금 값에서 어택을 시작한다
+   - ADSR 지연 버그: 비율 카운터는 새 주기보다 이미 크면 0x7fff까지 돌아야 맞는다(최대 약 33ms). 채널 상태를 노트 사이에 유지하므로 실기처럼 생긴다
+   - 6581 파형 DAC 영점(0x380)이 가운데가 아니라 엔벨로프가 움직이면 직류가 같이 움직여 '툭' 소리가 난다. 8580은 영점이 가운데
+   - 필터: 칩에 하나(3보이스 공유)인 2적분기 상태 변수 필터. 예전은 보이스마다 필터. 모드 비트 LP/BP/HP 조합, 공진 Q = 0.707 + res/15
+     8580 컷오프는 FC에 거의 비례(30Hz–12kHz). 6581은 FC 아래쪽이 200Hz대에 머물다 위에서 급히 오르는 곡선(칩마다 다름, 거듭제곱 곡선 근사)
+     6581은 적분기가 포화한다(tanh 근사)
+   - 마스터 볼륨 4비트, C64 보드의 출력 RC(저역 약 16kHz, 고역 약 16Hz)
+   - 채널 3개. 링·싱크 소스는 실기 배선(보이스 1←3, 2←1, 3←2) 또는 '비율' 모드(보이스 3을 3OFF로 끄고 변조용으로만 쓰는 기법을 보이스마다 따로 둔 근사)
+   - 드라이버 동작: PWM 스윕, 필터 스윕, 아르페지오는 음악 드라이버처럼 프레임(PAL 50Hz, NTSC 60Hz)마다 레지스터를 바꾼다 */
+const SDRATE=[9,32,63,95,149,220,267,313,392,977,1954,3126,3907,11720,19532,31251];
+const SDCLK=[985248,1022727];
+const SDWF=[1,2,4,8,3,5,6,7];
+/* 결합 파형 표: [칩][파형 비트 3..7][4096]. 인덱스는 누산기 상위 12비트(삼각파 접기 전) */
+const SDCW=[[],[]];
+(()=>{/* lam: 이웃 영향 거리(비트), al: 이웃 비중, th: 문턱, ps: 펄스가 높을 때 끌어올리는 힘. 6581은 결합 파형이 톱니 대비 rms 약 0.2(얇고 작다), 8580은 약 1로 맞췄다 */
+ const P=[{lam:1.1,al:.65,th:.85,ps:.75},{lam:1.9,al:.5,th:.62,ps:1}];
+ for(let c=0;c<2;c++){const q=P[c];for(const wf of [3,5,6,7]){const t=new Uint16Array(4096);
+  for(let i=0;i<4096;i++){const tri=((i&0x800)?(~i<<1):(i<<1))&0xffe,saw=i;const bits=[];let cnt=0;
+   for(let b=0;b<12;b++){let s=0;cnt=0;if(wf&1){s+=(tri>>b)&1;cnt++;}if(wf&2){s+=(saw>>b)&1;cnt++;}if(wf&4){s+=q.ps;cnt++;}bits.push(s/cnt);}
+   let o=0;for(let b=0;b<12;b++){let ws=0,acc=0;for(let j=0;j<12;j++){if(j===b)continue;const w=Math.exp(-Math.abs(b-j)/q.lam);ws+=w;acc+=w*bits[j];}
+    const v=bits[b]*(1-q.al)+q.al*acc/ws;if(v>=q.th&&bits[b]>0)o|=1<<b;}t[i]=o;}SDCW[c][wf]=t;}}})();
+function sdCh(){return{acc:0,lf:0x7ffff8,b19:0,env:0,rc:0,ec:0,ep:1,st:2,hz:true,gate:0,owner:null,mac:0,out:0};}
+function sdI(v,p,S){const H=sdH(S);v.S=S;
+ /* 채널 고르기: 쉬는 채널(주인이 없거나 떼어졌거나 죽은) 중 가장 먼저, 없으면 가장 오래된 주인 것 */
+ let best=-1,ba=1e18;for(let i=0;i<3;i++){const o=H.ch[i].owner;const free=!o||o.dead||o.kill;const sc=free?-1e9+i:(o.rel?-1e6:0)+o.age;if(sc<ba){ba=sc;best=i;}}
+ const c=H.ch[best];if(c.owner&&c.owner!==v)c.owner.dead=true;c.owner=v;v.ci=best;v.c=c;v.mac=0;v.q=0;
+ /* 게이트 켬: 상태만 어택으로, 카운터들은 그대로(지연 버그와 엔벨로프 연속) */
+ c.gate=1;c.st=0;c.hz=false;
+ if(!S.vs.some(x=>!x.rel&&!x.dead&&x!==v))H.fc=p.fc??1024;/* 필터 스윕은 새 악구(다른 건반이 없을 때)에서 다시 */}
+function sdRel(v){if(v.c&&v.c.owner===v){v.c.gate=0;v.c.st=2;}}
+function sdRT(v){if(v.c&&v.c.owner===v){v.c.gate=1;v.c.st=0;v.c.hz=false;}}
+function sdH(S){if(!S.sdH)S.sdH={ch:[sdCh(),sdCh(),sdCh()],bus:new Float32Array(128),i:-1,fl:0,fb:0,fc:1024,fr:0,frame:0,arpI:0,arpC:0,held:[],lp:0,hp:0,hx:0,pwc:0,pwm:0,cyc:20,cacc:0};return S.sdH;}
+function sdR(v,p,k,S){const H=sdH(S);const c=v.c;if(!c||c.owner!==v){v.dead=true;return 0;}glide(v,p,k);
+ let note=v.cn;let mute=false;if((p.arpf|0)>0&&!v.rel){const hv=H.held;if(hv.length>1){if(hv[0]!==v)mute=true;else note=hv[H.arpI%hv.length].n+(v.cn-v.n);}}
+ const clk=SDCLK[p.sclk|0],cyc=H.cyc;
+ let Fn=Math.min(65535,Math.round(mtof(note+(p.tune||0)+S.lfo*(p.vib||0)*.5+S.bend)*16777216/clk));
+ const wf=SDWF[p.wf|0]??2,chip=(p.chip|0)?1:0;const pw=cl(Math.round((p.pw??2048)+H.pwm),0,4095);
+ const ring=(p.ring|0)>0,sync=(p.sync|0)>0,ratio=(p.mods|0)===1;
+ let Fm=0,src=null;if(ratio){const r=[.5,1,1.5,2,3,4,5,7][p.mr|0];
+  /* 싱크: 들리는 발진기를 비율만큼 올리고 숨은 소스가 음높이(실기에서 소스 보이스가 음정, 싱크된 보이스가 음색). 링만: 소스를 비율만큼 */
+  if(sync){Fm=Fn;Fn=Math.min(65535,Math.round(Fn*r));}else Fm=Math.min(65535,Math.round(Fn*r));}else src=H.ch[(v.ci+2)%3];
+ const per=[SDRATE[p.sa|0],SDRATE[p.sd|0],SDRATE[p.sr|0]],sus=(p.ss|0)*17;const tb=SDCW[chip][wf];const wz=chip?0x800:0x380;
+ let sum=0;
+ for(let t=0;t<cyc;t++){
+  /* 변조 소스 누산기(비율 모드는 자기 그림자 발진기, 실기 모드는 앞 채널. 앞 채널은 같은 표본 안에서 이미 돌았거나 곧 돈다: 1표본 이내 어긋남은 근사) */
+  let smsb=0,sover=false;if(ratio){const m0=v.mac;v.mac=(m0+Fm)&0xffffff;smsb=v.mac&0x800000;sover=!(m0&0x800000)&&smsb;}else{smsb=src.acc&0x800000;sover=src.ov;}
+  const a0=c.acc;let a=(a0+Fn)&0xffffff;if(sync&&sover)a=0;c.acc=a;c.ov=!(a0&0x800000)&&(a&0x800000);
+  /* 노이즈: bit19가 0→1 */
+  const b19=a&0x80000;if(b19&&!c.b19){const l=c.lf;c.lf=((l<<1)|(((l>>22)^(l>>17))&1))&0x7fffff;}c.b19=b19;
+  let out;const hi=a>>>12;
+  if(wf===8){const l=c.lf;out=(((l>>22)&1)<<11)|(((l>>20)&1)<<10)|(((l>>16)&1)<<9)|(((l>>13)&1)<<8)|(((l>>11)&1)<<7)|(((l>>7)&1)<<6)|(((l>>4)&1)<<5)|(((l>>2)&1)<<4);}
+  else{const msb=ring?((a^smsb)&0x800000):(a&0x800000);
+   if(wf===1)out=((msb?~a:a)>>>11)&0xffe;else if(wf===2)out=hi;else if(wf===4)out=hi>=pw?0xfff:0;
+   else{const idx=ring&&(wf&1)?((hi&0x7ff)|(msb?0x800:0)):hi;out=tb[idx];if((wf&4)&&hi<pw)out=0;}}
+  /* ADSR 비율 카운터(15비트). 지금 주기보다 크면 넘쳐서 돌아와야 맞는다 */
+  const rp=per[c.st];if(++c.rc&0x8000)c.rc=(c.rc+1)&0x7fff;
+  if(c.rc===rp){c.rc=0;
+   if(c.st===0||++c.ec===c.ep){c.ec=0;if(!c.hz){
+    if(c.st===0){c.env=(c.env+1)&0xff;if(c.env===0xff)c.st=1;}else if(c.st===1){if(c.env!==sus)c.env=(c.env-1)&0xff;}else c.env=(c.env-1)&0xff;
+    const e=c.env;if(e===0xff)c.ep=1;else if(e===0x5d)c.ep=2;else if(e===0x36)c.ep=4;else if(e===0x1a)c.ep=8;else if(e===0x0e)c.ep=16;else if(e===0x06)c.ep=30;else if(e===0){c.ep=1;c.hz=true;}}}}
+  sum+=(out-wz)*c.env;}
+ const x=mute?0:sum/cyc/(2048*255)*.55;
+ if(v.rel&&c.env===0&&c.st===2){if(++v.q>SR*.05)v.dead=true;}else v.q=0;
+ /* 필터로 가는 보이스는 칩 필터 버스로, 나머지는 바로 */
+ if((p.fmode|0)>0){H.bus[H.i]+=x;return 0;}
+ return x*.7071;}
+/* 블록 후처리: 공유 필터, 마스터 볼륨, 보드 RC */
+function sdPost(S,p,k,L,R,n){const H=sdH(S);const chip=p.chip|0;const fm=p.fmode|0;const mode=[0,1,2,4,3,5,6,7][fm];
+ const fc=cl(H.fc,0,2047);const f=chip?30+fc*5.8:220+17780*Math.pow(fc/2047,3.2);const g=Math.tan(Math.PI*Math.min(f,SR*.45)*ISR);const kq=1/(.707+(p.fres|0)/15);
+ const vol=(p.svol??15)/15;const sat=chip?0:1;let lp=H.fl,bp=H.fb;
+ for(let i=0;i<n;i++){let x=H.bus[i];H.bus[i]=0;
+  if(fm>0){/* TPT 상태 변수 필터. 6581은 적분기 상태가 포화 */
+   const hpv=(x-(kq+g)*bp-lp)/(1+g*(kq+g));const b1=g*hpv+bp;const l1=g*b1+lp;bp=sat?Math.tanh(b1*1.4+g*hpv)/1.4:b1+g*hpv;lp=sat?Math.tanh((l1+g*b1)*1.2)/1.2:l1+g*b1;
+   x=((mode&1)?l1:0)+((mode&2)?b1:0)+((mode&4)?hpv:0);}
+  x=x*.7071*vol;L[i]+=x;R[i]+=x;
+  /* C64 보드 출력: 저역 약 16kHz, 고역(커플링) 약 16Hz */
+  let y=(L[i]+R[i])*.5;H.lp+=(y-H.lp)*k.sdLp;H.hp=.99791*(H.hp+H.lp-H.hx);H.hx=H.lp;L[i]=R[i]=H.hp;}
+ H.fl=lp;H.fb=bp;}
+Object.assign(ENG,{sd2:[sdI,sdR,sdRel,sdRT]});POLY.sd2=3;
+HOOK.sd2={prep(S,p,k,n){const H=sdH(S);H.i=-1;H.held=S.vs.filter(x=>!x.rel&&!x.dead&&!x.kill);k.sdLp=1-Math.exp(-2*Math.PI*16000*ISR);H.clk=SDCLK[p.sclk|0];if(H.fc===undefined)H.fc=p.fc??1024;},
+ lfo(S,p){const H=sdH(S);H.i++;H.cacc=(H.cacc||0)+H.clk*ISR;H.cyc=H.cacc|0;H.cacc-=H.cyc;
+  /* 드라이버 프레임: PAL 50Hz, NTSC 60Hz */
+  H.fr+=((p.sclk|0)?60:50)*ISR;if(H.fr>=1){H.fr-=1;
+   if((p.arpf|0)>0&&++H.arpC>=(p.arpf|0)){H.arpC=0;H.arpI++;}
+   /* PWM 스윕: 레지스터 단위 삼각 */
+   const d=p.pwm||0;if(d>0){H.pwc+=(p.pwr??1)/((p.sclk|0)?60:50);H.pwm=d*(1-4*Math.abs((H.pwc%1)-.5));}else H.pwm=0;
+   /* 필터 스윕: 프레임마다 FC에 더한다 */
+   const sw=p.fsw||0;if(sw)H.fc=cl(H.fc+sw,0,2047);else H.fc=p.fc??1024;}},
+ post:sdPost};
+
 /* ===================== Simmons SDS-V (sdsv) =====================
    기준(원본): 공장 모듈 회로도와 블록 도표(archive.org simmons-sds-v-schematics), SDS-V 사용 설명서.
    - 드럼 모듈 하나 = VCO(1458, 삼각파 + RC 저역) + 잡음(2N5172) → SSM2044 4극 저역 필터 → CA3080 VCA 둘, 그리고 클릭 엔벨로프가 잡음을 여는 세 번째 VCA
@@ -1522,6 +1935,117 @@ function solPost(S,p,k,L,R,n){const B=S.solB,F=S.solF;if(!B)return;const ens=(p.
    if(st){l+=y*(j===0?1:j===1?.7071:0);r+=y*(j===2?1:j===1?.7071:0);}else{l+=y*.7071;r+=y*.7071;}}
   L[i]=l*.8;R[i]=r*.8;}}
 Object.assign(ENG,{sol:[solI,solR,solRel,solRT]});POLY.sol=49;HOOK.sol={prep:solPrep,lfo:solLfo,post:solPost};
+
+/* ---------------- Ensoniq SQ-80 / ESQ-1 (sq8) ----------------
+   기준: Ensoniq ESQ-1 Musician's Manual과 SQ-80 Musician's Manual(파라미터 구조와 범위), Ensoniq ES5503 DOC 데이터시트(8비트 파형, 24비트 누산기,
+   표본율 = 7.16MHz/8/(켜진 발진기+2)), Curtis CEM3379 데이터시트(4극 저역 통과 VCF + VCA), 파형 이름 목록(Cherry Audio ESQ-1 설명서)
+   구조: 보이스마다 디지털 발진기 3개(파형, OCT, SEMI, FINE, 변조 2개) → DCA 1–3(레벨 0–63, 변조) → CEM3379 4극 필터(FREQ 0–127, Q 0–31, KEYBD, 변조 2개)
+        → DCA 4(엔벨로프 4 고정, 팬) / 엔벨로프 4개(L1·L2·L3 ±63, T1–T4 0–63, LV, T1V, TK) / LFO 3개(FREQ, WAV, L1, DELAY, L2, RESET, HUMAN, MOD)
+        / AM(발진기 1이 발진기 2의 진폭을), SYNC(발진기 2를 발진기 1에 맞춰 다시 시작)
+   - 발진기 출력은 DOC 표본율(약 26.3kHz, 32발진기)에서 보간 없이 8비트 값을 읽고, 다음 DOC 표본까지 붙잡는다(영차 유지). 실기 특유의 거친 접힘과 영상 성분
+   - 엔벨로프와 LFO는 실기처럼 CPU가 계산: 64표본(약 1.3ms)마다 갱신, 구간은 직선
+   - 필터: CEM3379는 트랜스컨덕턴스 4극 필터라 wk.js의 비선형 래더(NLad)를 쓴다
+   근사: 파형 데이터는 Ensoniq ROM이라 쓸 수 없어서 이름과 설명(배음 구성, 포먼트, 잡음)에 맞춰 새로 만든 8비트 한 주기(옥타브마다 대역 제한)다.
+        SQ-80에서 늘어난 파형은 일부만(TRIANG, CLAV, BRASS, STRING, BREATH)과 한 번만 재생되는 어택 트랜지언트(PICK, MALLET, CHIFF, THUMP, SNARE)를 같은 방식으로 합성했다.
+        엔벨로프 시간 곡선(T 63 ≈ 40초 지수), LFO 속도 곡선, FREQ 단위(반음 근사), Q 최댓값, 변조량 단위, DCA 레벨 곡선(한 칸 0.75dB)은 근사 */
+const SQDOC=7159090/8/34;
+const SQWN=['saw','bell','sine','square','pulse','noise 1','noise 2','noise 3','bass','piano','el pno','voice 1','voice 2','kick','reed','organ','synth 1','synth 2','synth 3','formt 1','formt 2','formt 3','formt 4','formt 5','pulse 2','sqr 2','4 octs','prime','bass 2','e pno 2','octave','oct+5',
+ 'triang','clav','brass','string','breath','pick','mallet','chiff','thump','snare'];
+const SQOS=37;/* 37번부터는 한 번만 재생되는 트랜지언트(2048표본) */
+let SQW=null;
+function sqHarm(i){/* 파형별 배음 진폭 [h → a]. 위상 0 */const H=new Float64Array(129);const set=(h,a)=>{if(h<=128)H[h]=a;};
+ const fmt=(F)=>{for(let h=1;h<=128;h++){let a=0;F.forEach(([c,w,g])=>{a+=g*Math.exp(-Math.pow((h-c)/w,2));});H[h]=a+.02/h;}};
+ switch(i){
+ case 0:for(let h=1;h<=128;h++)set(h,1/h);break;
+ case 1:[[1,1],[3,.55],[5,.4],[8,.45],[11,.3],[14,.32],[19,.2],[23,.15]].forEach(([h,a])=>set(h,a));break;
+ case 2:set(1,1);break;
+ case 3:for(let h=1;h<=128;h+=2)set(h,1/h);break;
+ case 4:for(let h=1;h<=128;h++)set(h,Math.sin(Math.PI*h*.125)/h);break;
+ case 8:for(let h=1;h<=64;h++)set(h,Math.pow(h,-1.25)*(h===2?1.3:1)*(h>12?.4:1));break;
+ case 9:for(let h=1;h<=64;h++)set(h,Math.pow(h,-1.5)*(1+(h>=2&&h<=5?.6:0)));break;
+ case 10:set(1,1);set(2,.18);set(3,.07);set(7,.12);set(8,.05);break;
+ case 11:fmt([[5.4,1.6,1],[8.4,2,.6],[19,3,.25]]);break;/* 'ah' 130Hz 기준: F1 700, F2 1100, F3 2500 */
+ case 12:fmt([[2.3,1,1],[6.7,1.6,.35],[17,3,.15]]);break;/* 'oo' */
+ case 13:set(1,1);set(2,.55);set(3,.25);set(4,.1);break;
+ case 14:for(let h=1;h<=48;h++)set(h,(h%2?1:.22)/Math.pow(h,.9));break;
+ case 15:[1,2,3,4,6,8].forEach(h=>set(h,1/Math.sqrt(h)));break;
+ case 16:for(let h=1;h<=8;h++)set(h,.8);break;
+ case 17:[1,2,4,8,16].forEach(h=>set(h,1));break;
+ case 18:[1,3,6,10,15,21,28].forEach((h,j)=>set(h,1/(j+1)));break;
+ case 19:case 20:case 21:case 22:case 23:{const c=[2,4,7,11,16][i-19];fmt([[c,1+c*.15,1]]);set(1,Math.max(H[1],.35));break;}
+ case 24:for(let h=1;h<=8;h++)set(h,Math.sin(Math.PI*h*.25)/h);break;
+ case 25:for(let h=1;h<=7;h+=2)set(h,1/h);break;
+ case 26:[1,2,4,8].forEach(h=>set(h,1));break;
+ case 27:[1,2,3,5,7,11,13,17,19,23].forEach(h=>set(h,1/Math.sqrt(h)));break;
+ case 28:set(1,1);set(2,.8);set(3,.2);break;
+ case 29:set(1,1);set(2,.4);set(14,.18);break;
+ case 30:set(1,1);set(2,1);break;
+ case 31:set(1,1);set(2,1);set(3,.9);break;
+ case 32:for(let h=1;h<=128;h+=2)set(h,((h>>1)&1?-1:1)/(h*h));break;
+ case 33:for(let h=1;h<=64;h++)set(h,Math.abs(Math.sin(Math.PI*h*.18))/h);break;
+ case 34:for(let h=1;h<=64;h++)set(h,Math.pow(h,-.8)*(h>=3&&h<=7?1.6:1));break;
+ case 35:for(let h=1;h<=64;h++)set(h,Math.pow(h,-1.1));break;}
+ return H;}
+function sqBuild(){if(SQW)return SQW;SQW=[];let seed=12345;const rnd=()=>{seed=(seed*16807)%2147483647;return seed/2147483647*2-1;};
+ for(let i=0;i<SQWN.length;i++){const lv=[];
+  if(i>=SQOS){/* 트랜지언트: 2048표본 한 번 재생. 기준 음높이 c4 한 주기 = DOC 표본 100개 */const N=2048,t=new Uint8Array(N);let lp=0,ph=0;
+   for(let n=0;n<N;n++){const x=n/N;let y=0;const r=rnd();
+    switch(i-SQOS){case 0:y=Math.sin(2*Math.PI*n/100)*Math.exp(-x*9)+r*Math.exp(-x*60)*.6;break;/* pick */
+     case 1:y=(Math.sin(2*Math.PI*n/100)+.6*Math.sin(2*Math.PI*n*3.9/100)+.3*Math.sin(2*Math.PI*n*9.2/100))*Math.exp(-x*7)*.6;break;/* mallet: 막대 모드 1:3.9:9.2 */
+     case 2:lp+=(r-lp)*.35;y=lp*Math.exp(-x*12)*1.6+Math.sin(2*Math.PI*n/100)*(1-Math.exp(-x*20))*.5;break;/* chiff: 숨 잡음 뒤 음 */
+     case 3:ph+=(60+400*Math.exp(-x*30))/SQDOC;y=Math.sin(2*Math.PI*ph)*Math.exp(-x*5);break;/* thump: 내려가는 사인 */
+     default:lp+=(r-lp)*.6;y=(lp*1.2+.5*Math.sin(2*Math.PI*n*1.9/100))*Math.exp(-x*8);}/* snare */
+    t[n]=cl(Math.round(128+y*120),1,255);}lv.push(t);SQW.push({os:1,lv,len:N});continue;}
+  const H=(i>=5&&i<=7)||i===36?null:sqHarm(i);
+  for(let L=0;L<8;L++){/* 옥타브 L: 기본음 32.7·2^(L+1)–32.7·2^(L+2)Hz용. 그 범위 꼭대기에서도 DOC 나이퀴스트 아래인 배음만 */const fmax=SQDOC*.5/(32.7*Math.pow(2,L+2));const t=new Uint8Array(256);const y=new Float64Array(256);let mx=1e-9;
+   if(!H){let s=i*977+1;const R=()=>{s=(s*16807)%2147483647;return s/2147483647*2-1;};let lp=0,hp=0,px=0;for(let n=0;n<256;n++){const r=R();if(i===6){lp+=(r-lp)*.25;y[n]=lp;}else if(i===7){y[n]=r-px;px=r;}else if(i===36){lp+=(r-lp)*.12;y[n]=lp+.15*Math.sin(2*Math.PI*n/256);}else y[n]=r;}}
+   else{for(let h=1;h<=128&&h<=fmax;h++){const a=H[h];if(!a)continue;for(let n=0;n<256;n++)y[n]+=a*Math.sin(2*Math.PI*h*n/256);}}
+   for(let n=0;n<256;n++)mx=Math.max(mx,Math.abs(y[n]));for(let n=0;n<256;n++)t[n]=cl(Math.round(128+y[n]/mx*126),1,255);lv.push(t);}
+  SQW.push({os:0,lv,len:256});}
+ return SQW;}
+const SQSRC=['lfo1','lfo2','lfo3','env1','env2','env3','env4','vel','vel2','kbd','kbd2','wheel','pedal','xctrl','press','off'];
+function sqT(T){return T<=0?0:.002*Math.pow(1.17,T);}/* 엔벨로프 시간(초), 근사 */
+function sqI(v,p,S){sqBuild();v.S=S;v.ph=new Float64Array(3);v.hold=new Float64Array(3);v.os=new Float64Array(3);v.e=[0,1,2,3].map(()=>({st:0,v:0,from:0,t:0,T:0,to:0}));v.lf=[0,1,2].map(j=>({ph:(p['l'+(j+1)+'r']|0)?0:Math.random(),t:0,sh:0,hum:1+((p['l'+(j+1)+'h']|0)?(Math.random()-.5)*.2:0)}));
+ v.f=new NLad();v.kc=0;v.m=new Float64Array(16);v.m[15]=0;v.g=[0,0,0,0];v.pf=[1,1,1];v.fc=1000;v.q=0;
+ if((p.qcyc|0)===0)for(let i=0;i<3;i++)v.ph[i]=Math.random();/* CYC 켬: 건반마다 위상 0에서 다시 시작, 끔: 발진기가 계속 돌던 위치(무작위로 근사) */
+ for(let j=0;j<4;j++)sqEnvGo(v,p,j,1);
+ const pan=((p.pan??8)-7.5)/7.5;const a=(cl(pan,-1,1)+1)*Math.PI/4;v.pl=Math.cos(a);v.pr=Math.sin(a);}
+function sqEnvGo(v,p,j,seg){const e=v.e[j],P='e'+(j+1);const tk=Math.pow(2,-((v.n-60)/12)*((p[P+'k']|0)/63));
+ const lvs=1-((p[P+'v']|0)/63)*(1-v.vel);const L=[0,(p[P+'1']??63)/63*lvs,(p[P+'2']??63)/63*lvs,(p[P+'3']??63)/63*lvs];
+ e.st=seg;e.from=e.v;e.t=0;
+ if(seg===1){e.to=L[1];e.T=sqT(p[P+'a']|0)*tk*(1-((p[P+'w']|0)/63)*v.vel*.9);}
+ else if(seg===2){e.to=L[2];e.T=sqT(p[P+'b']|0)*tk;}
+ else if(seg===3){e.to=L[3];e.T=sqT(p[P+'c']|0)*tk;}
+ else if(seg===4){e.to=0;e.T=sqT(p[P+'d']|0)*tk;}}
+function sqRel(v,p){for(let j=0;j<4;j++)sqEnvGo(v,p,j,4);}
+function sqRT(v){const p=v.S.p;for(let j=0;j<4;j++)sqEnvGo(v,p,j,1);}
+/* 제어 갱신(64표본마다): 엔벨로프, LFO, 변조 소스 */
+function sqCtl(v,p,S,dt){const m=v.m;
+ for(let j=0;j<4;j++){const e=v.e[j];if(e.st&&e.st!==5){e.t+=dt;if(e.st===3&&e.t>=e.T){e.v=e.to;}else{const u=e.T<=0?1:Math.min(1,e.t/e.T);e.v=e.from+(e.to-e.from)*u;if(u>=1){if(e.st<3)sqEnvGo(v,p,j,e.st+1);else if(e.st===4)e.st=5;}}}m[3+j]=e.v;}
+ for(let j=0;j<3;j++){const L=v.lf[j],P='l'+(j+1);const fr=.06*Math.pow(1.13,p[P+'f']??30)*L.hum;L.ph+=fr*dt;if(L.ph>=1){L.ph-=Math.floor(L.ph);L.sh=Math.random()*2-1;}L.t+=dt;
+  const w=p[P+'w']|0,ph=L.ph;const y=w===0?1-4*Math.abs(ph-.5):w===1?2*ph-1:w===2?(ph<.5?1:-1):L.sh;
+  const dl=sqT(p[P+'d']|0);const u=dl<=0?1:Math.min(1,L.t/dl);let dep=((p[P+'1']|0)+((p[P+'2']??63)-(p[P+'1']|0))*u)/63;const ms=p[P+'m']??15;if(ms!==15)dep*=sqSrc(v,ms,S);m[j]=y*dep;}
+ m[7]=v.vel;m[8]=v.vel*v.vel;m[9]=(v.n-60)/64;m[10]=(v.n-36)/64;m[11]=S.mw||0;m[12]=1;m[13]=0;m[14]=0;m[15]=0;}
+function sqSrc(v,i,S){return v.m[i|0]||0;}
+function sqR(v,p,k,S){glide(v,p,k);const W=SQW;
+ if(v.kc--<=0){v.kc=63;sqCtl(v,p,S,64*ISR);
+  const m=v.m;/* 발진기 음높이(반음). 변조량 63 = 1옥타브(근사) */
+  for(let i=0;i<3;i++){const P='o'+(i+1);const st=(p[P+'o']??0)*12+(p[P+'s']|0)+(p[P+'f']|0)/32+m[p[P+'a']??15]*(p[P+'b']|0)/63*12+m[p[P+'c']??15]*(p[P+'d']|0)/63*12;v.pf[i]=mtof(v.cn+(p.tune||0)+S.bend+st);
+   const A='a'+(i+1);const lv=(p[A+'l']??(i?0:63))+m[p[A+'a']??15]*(p[A+'b']|0);v.g[i]=(p[A+'e']??1)>0&&lv>0?Math.pow(10,(Math.min(63,lv)-63)*.75/20):0;}
+  /* 필터: FREQ 반음 단위(근사), KEYBD 63 = 1옥타브/옥타브 */
+  const fr=(p.ffr??80)+m[p.fma??15]*(p.fmb|0)+m[p.fmc??15]*(p.fmd|0)+(v.cn-60)*(p.fkb|0)/63;v.fc=cl(25*Math.pow(2,fr/12),20,20000);v.q=(p.fq|0)/31*1.0;
+  v.g[3]=Math.max(0,m[6]);}
+ const e4=v.e[3];if(e4.st===5||(v.rel&&e4.v<=1e-4&&e4.st===4&&e4.t>=e4.T)){v.dead=true;return 0;}
+ /* DOC: 전역 DOC 클럭 틱마다 발진기를 밀고 8비트 값을 붙잡는다 */
+ const H=S.sqH;const sync=(p.qsync|0)>0,am=(p.qam|0)>0;
+ for(let t=0;t<H.nt;t++){for(let i=0;i<3;i++){const w=W[p['o'+(i+1)+'w']|0]||W[0];const inc=v.pf[i]/SQDOC*(w.os?100/256:1);
+   if(w.os){v.os[i]+=v.pf[i]/261.63;const n=v.os[i]|0;v.hold[i]=n<w.len?(w.lv[0][n]-128)/128:0;continue;}
+   v.ph[i]+=inc;let wrap=false;if(v.ph[i]>=1){v.ph[i]-=Math.floor(v.ph[i]);wrap=true;}if(i===0)v.w1=wrap;if(i===1&&sync&&v.w1)v.ph[1]=0;
+   const L=cl(Math.floor(Math.log2(Math.max(1,v.pf[i])/32.7))-1,0,7);v.hold[i]=(w.lv[L][(v.ph[i]*256)|0]-128)/128;}}
+ let x=v.hold[0]*v.g[0]+(am?v.hold[1]*v.g[1]*(.5+.5*v.hold[0]):v.hold[1]*v.g[1])+v.hold[2]*v.g[2];
+ x=x*.33+tiny();const y=v.f.run(x,v.fc,v.q*1.02,1);return y*v.g[3]*1.4;}
+Object.assign(ENG,{sq8:[sqI,sqR,sqRel,sqRT]});POLY.sq8=8;
+HOOK.sq8={prep(S){if(!S.sqH)S.sqH={acc:0,nt:0};sqBuild();},lfo(S){const H=S.sqH;if(!H)return;H.acc+=SQDOC*ISR;H.nt=H.acc|0;H.acc-=H.nt;}};
 
 /* ===================== Roland TR-808 (tr808) =====================
    기준: Roland TR-808 Service Notes(1981, 회로도와 14쪽 기준값 표: 음색별 음정, 1/10까지 감쇠, 보통/액센트 출력 Vpp),
@@ -1684,3 +2208,83 @@ for(const id of ['cr','rd']){P[id]={init(v,p){v.pi=0;v.code=taCode(T909.ohcr,K(p
 /* 패드 배치(역할 순서): 0 BD, 2 SD, 3 RS, 4 HC, 5 CH, 6 OH, 7 RIDE, 8 LT, 9 MT, 10 HT, 11 CRASH. 나머지는 909에 없는 소리라 비워 둔다 */
 const pads=new Array(16).fill(null);[[0,'bd'],[2,'sd'],[3,'rs'],[4,'hc'],[5,'ch'],[6,'oh'],[7,'rd'],[8,'lt'],[9,'mt'],[10,'ht'],[11,'cr']].forEach(([i,k])=>pads[i]=P[k]);
 dkRegister('tr909',{pads,gain:.62});})();
+
+/* ---------------- Hammond B-3 + Leslie 122 (tw) ----------------
+   기준: Hammond B-3/C-3 서비스 매뉴얼의 톤휠 발전기 설명(동기 모터 1200rpm, 기어비 12종, 톤휠 91개와 이빨 수), 드로바 배열과 폴드백 규칙,
+   타악(퍼커션) 회로 설명(1' 버스바를 빌려 쓰고, 모든 건반을 떼야 다시 충전되는 싱글 트리거), 스캐너 비브라토(지연선 + 회전 정전 스캐너 412rpm = 6.87Hz),
+   Leslie 122 사양(혼·드럼 두 로터, 800Hz 크로스오버, 코랄/트레몰로 속도와 가감속)
+   - 톤휠: 모터 20회/초 × 기어비(C 85/104, C# 71/82, D 67/73, D# 105/108, E 103/100, F 84/77, F# 74/64, G 98/80, G# 96/74, A 88/64, A# 67/46, B 108/70)
+     × 이빨 수(1–12번 2개, 옥타브마다 2배, 73–84번 128개, 85–91번은 F–B 축의 192개). 평균율이 아니라 기어비 그대로라 음마다 몇 센트씩 어긋난다
+   - 톤휠은 발전기에 하나씩이고 모든 건반이 같은 휠을 나눠 쓴다(위상 고정). 같은 휠을 두 건반이 쓰면 더해지지 않고 같은 위상으로 겹친다
+   - 드로바 16' 5⅓' 8' 4' 2⅔' 2' 1⅗' 1⅓' 1', 한 칸 3dB. 91번을 넘는 휠은 한 옥타브 아래로 접는다(폴드백)
+   - 키 클릭: 건반마다 접점 9개가 조금씩 다른 시각에 닫히고 튄다(바운스). 휠 사인파가 임의 위상에서 켜져서 생기는 소리 그대로
+   - 퍼커션: 2nd(4' 휠) 또는 3rd(2⅔' 휠), 빠름/느림, 보통/작게. 켜면 1' 드로바는 소리가 나지 않는다. 보통 볼륨이면 드로바 전체가 약 3dB 줄어든다
+     싱글 트리거: 모든 건반을 뗀 뒤 누른 첫 음에만 걸리고, 레가토로 이어 친 음은 남은 엔벨로프만 받는다
+   - 누설: 누른 휠과 같은 축(48 차이)과 옥타브 이웃 휠이 -50dB 안팎으로 섞인다
+   - 스캐너 비브라토: V1·V2·V3는 지연선의 앞부분/중간/전체를 훑는다, C1–C3는 원음과 1:1로 섞는다
+   - Leslie 122: 앰프(진공관) 포화 → 800Hz 크로스오버 → 혼(위)과 드럼(아래)이 각각 회전. 혼은 도플러(지연 변조)와 방향성(진폭과 고역), 드럼은 진폭 변조, 마이크 2개(좌우 90°)
+     속도: 혼 코랄 0.8Hz/트레몰로 6.7Hz, 드럼 0.67Hz/5.7Hz. 가속은 혼이 빠르고(약 1초) 드럼이 느리다(약 5초). 정지(브레이크)도 있다
+   근사: 퍼커션 감쇠 시간(빠름 T60 1초, 느림 4초), 스캐너 지연 폭(V3 약 1.1ms 피크-피크)과 모양, 누설의 크기와 짝, 혼·드럼 반지름과 방향성,
+   로터 가감속 시간 상수, 휠 파형의 작은 3배음 */
+const TWR=[85/104,71/82,67/73,105/108,103/100,84/77,74/64,98/80,96/74,88/64,67/46,108/70];
+const TWF=new Float64Array(92);for(let w=1;w<=91;w++){const k=w-1;if(w<=84)TWF[w]=20*TWR[k%12]*2*Math.pow(2,Math.floor(k/12));else TWF[w]=20*TWR[w-84+4]*192;}
+const TWOFF=[-12,7,0,12,19,24,28,31,36];
+function twWheel(key,j){let w=13+key+TWOFF[j];while(w>91)w-=12;return w<1?1:w;}
+function twH(S){if(!S.twH){const H=S.twH={ph:new Float64Array(92),G:new Float64Array(92),GP:new Float64Array(92),lk:new Float64Array(92),pe:0,ped:0,out:new Float32Array(128),i:-1,
+  vb:new Float32Array(256),vw:0,vph:0,hA:0,dA:0,hS:0,dS:0,dl:new Float32Array(2048),dw:0,x1:new BQ2(),x2:new BQ2(),y1:new BQ2(),y2:new BQ2(),hl:0,hr:0,dlr:0,dll:0,ox:0,oy:0,ox2:0,oy2:0};
+  for(let w=1;w<=91;w++){H.ph[w]=Math.random();H.lk[w]=Math.pow(10,(-48-Math.random()*14)/20);}
+  H.x1.lp(800,.7071,SR);H.x2.lp(800,.7071,SR);/* 크로스오버(2차 두 번 = 4차 링크위츠-라일리) */
+  H.y1.lp(800,.7071,SR);H.y2.lp(800,.7071,SR);}return S.twH;}
+function twI(v,p,S){const H=twH(S);v.S=S;let key=v.n-36;while(key<0)key+=12;while(key>60)key-=12;v.key=key;v.w=TWOFF.map((_,j)=>twWheel(key,j));v.c=new Uint8Array(9);v.tm=new Int32Array(9);v.bn=new Uint8Array(9);
+ /* 접점 9개: 닫히는 시각은 0–(0.5+3·click)ms 사이, 닫힌 뒤 1–3번 튄다 */
+ const spread=(.5+3*(p.click??.5))*.001*SR;for(let j=0;j<9;j++){v.tm[j]=Math.round(Math.random()*spread);v.bn[j]=1+Math.floor(Math.random()*3*(p.click??.5));}
+ v.on=true;v.done=false;
+ /* 싱글 트리거 퍼커션: 다른 건반이 하나도 눌려 있지 않을 때만 */
+ if(!S.vs.some(x=>!x.rel&&!x.dead&&x!==v))H.pe=1;}
+function twRel(v,p){v.on=false;const spread=(.5+3*(p.click??.5))*.001*SR;for(let j=0;j<9;j++){v.tm[j]=Math.round(Math.random()*spread);v.bn[j]=Math.floor(Math.random()*2*(p.click??.5));}}
+/* 드로바 레벨: 8 = 0dB, 한 칸 -3dB, 0 = 끔 */
+function twLv(p,j){const d=p['b'+(j+1)]|0;return d<=0?0:Math.pow(10,(d-8)*3/20);}
+function twR(v,p,k,S){const H=S.twH;if(!H)return 0;let busy=false;
+ for(let j=0;j<9;j++){if(v.tm[j]>0){v.tm[j]--;busy=true;continue;}
+  const want=v.on?1:0;if(v.c[j]!==want||v.bn[j]>0){let nv=want;if(v.bn[j]>0){/* 바운스: 잠깐 반대 상태로 */nv=v.c[j]===want?1-want:want;v.bn[j]--;v.tm[j]=Math.round((.05+Math.random()*.25)*.001*SR);busy=true;}
+   if(nv!==v.c[j]){const d=nv-v.c[j];v.c[j]=nv;const w=v.w[j];
+    if(j===8&&k.twPerc){H.GP[v.w[k.twPj]]+=d;}else H.G[w]+=d*k.twL[j];}}}
+ if(!v.on&&!busy&&v.c.every(x=>x===0)){v.dead=true;}return 0;}
+Object.assign(ENG,{tw:[twI,twR,twRel,null]});POLY.tw=24;
+HOOK.tw={prep(S,p,k,n){const H=twH(S);H.i=-1;
+  /* 드로바 레벨과 퍼커션 상태. 블록마다 휠 이득을 지금 접점 상태로 다시 쌓는다(드로바를 움직여도 바로 맞는다) */
+  k.twL=k.twL||new Float64Array(9);const pc=p.perc|0;k.twPerc=pc>0;k.twPj=pc===2?4:3;/* 2nd = 4' 휠, 3rd = 2⅔' 휠 */
+  const drop=pc>0&&!(p.pvol|0)?Math.pow(10,-3/20):1;for(let j=0;j<9;j++)k.twL[j]=(j===8&&pc>0)?0:twLv(p,j)*drop;
+  H.G.fill(0);H.GP.fill(0);for(const v of S.vs){if(!v.c||v.dead)continue;for(let j=0;j<9;j++)if(v.c[j]){if(j===8&&pc>0)H.GP[v.w[k.twPj]]+=1;else H.G[v.w[j]]+=k.twL[j];}}
+  /* 누설: 누른 휠과 같은 축(48 차이), 옥타브 이웃(12 차이) */
+  const lk=p.leak??.3;k.twLk=lk;
+  k.twPd=Math.exp(-6.91/(((p.pdec|0)?4:1)*SR));k.twPv=(p.pvol|0)?.5:1;
+  /* 레슬리 목표 속도 */const sp=p.lsp??1;k.twHs=[0,.8,6.7][sp];k.twDs=[0,.67,5.7][sp];
+  const up=H.hS<k.twHs;k.twHa=1-Math.exp(-n/((up?.3:.55)*SR));const upd=H.dS<k.twDs;k.twDa=1-Math.exp(-n/((upd?1.6:1.9)*SR));},
+ lfo(S,p,k){const H=S.twH;if(!H)return;H.i++;let s=0,sp=0;const G=H.G,GP=H.GP,ph=H.ph,lk=k.twLk;
+  for(let w=1;w<=91;w++){let x=ph[w]+TWF[w]*ISR;if(x>=1)x-=1;ph[w]=x;let g=G[w];
+   if(lk>0){const a=(w>48?G[w-48]:0)+(w+48<=91?G[w+48]:0)+.5*((w>12?G[w-12]:0)+(w+12<=91?G[w+12]:0));g+=a*lk*H.lk[w];}
+   const gp=GP[w];if(g===0&&gp===0)continue;const y=sn(x)+(w<44?.03:.012)*sn(3*x);s+=y*g;sp+=y*gp;}
+  H.pe*=k.twPd;H.out[H.i]=s*.09+sp*H.pe*k.twPv*.18;},
+ post(S,p,k,L,R,n){const H=S.twH;if(!H)return;const vc=p.vc|0;const dep=[0,.35,.6,1.1,.35,.6,1.1][vc]*.001*SR,cho=vc>=4;const drv=1+(p.drv??.3)*6,ex=p.expr??1;
+  const les=(p.lsl??1)>0;
+  for(let i=0;i<n;i++){let x=H.out[i];
+   /* 스캐너 비브라토: 6.87Hz, 지연선 위를 삼각에 가깝게 훑는다 */
+   if(vc>0){H.vb[H.vw]=x;H.vph+=6.87*ISR;if(H.vph>=1)H.vph-=1;const tri=1-2*Math.abs(2*H.vph-1);const d=1+dep*(.5+.5*Math.sin(Math.PI*(tri-.5)));let r=H.vw-d;if(r<0)r+=256;const i0=r|0,fr=r-i0;
+    const y=H.vb[i0&255]+(H.vb[(i0+1)&255]-H.vb[i0&255])*fr;H.vw=(H.vw+1)&255;x=cho?(x+y)*.5:y;}
+   x*=ex;
+   if(!les){const o=Math.tanh(x*drv)/Math.sqrt(drv)*.7071;L[i]=o;R[i]=o;continue;}
+   /* Leslie 122: 진공관 앰프 포화 → 크로스오버 */
+   x=Math.tanh(x*drv)/Math.sqrt(drv);const lo=H.x2.run(H.x1.run(x)),hi=x-lo;
+   /* 로터 속도(가감속) */
+   H.hS+=(k.twHs-H.hS)*k.twHa/128;H.dS+=(k.twDs-H.dS)*k.twDa/128;H.hA+=H.hS*ISR;if(H.hA>=1)H.hA-=1;H.dA+=H.dS*ISR;if(H.dA>=1)H.dA-=1;
+   /* 혼: 반지름 약 0.15m → 지연 변조 ±0.44ms, 마이크 좌우 90° 떨어짐. 방향성: 앞을 볼 때 크고 밝다 */
+   H.dl[H.dw]=hi;const hA=H.hA*6.2832;let ol=0,or=0;
+   for(const m of [0,1]){const th=hA+(m?Math.PI/2:0);const c=Math.cos(th);const dly=(.0006+.00044*(1-c))*SR;let r=H.dw-dly;if(r<0)r+=2048;const i0=r|0,fr=r-i0;
+    let y=H.dl[i0&2047]+(H.dl[(i0+1)&2047]-H.dl[i0&2047])*fr;const g=.35+.65*(.5+.5*c);
+    /* 뒤를 볼 때 고역이 더 줄어든다 */if(m){H.hr+=(y-H.hr)*(.25+.7*(.5+.5*c));y=H.hr;}else{H.hl+=(y-H.hl)*(.25+.7*(.5+.5*c));y=H.hl;}
+    if(m)or+=y*g;else ol+=y*g;}
+   H.dw=(H.dw+1)&2047;
+   /* 드럼: 진폭 변조가 깊다(배플 회전). 드럼의 작은 도플러는 생략 */
+   const dA=H.dA*6.2832;const dlL=.5+.5*Math.cos(dA),dlR=.5+.5*Math.cos(dA+Math.PI/2);ol+=lo*(.45+.55*dlL);or+=lo*(.45+.55*dlR);
+   L[i]=ol*.75;R[i]=or*.75;}}};
