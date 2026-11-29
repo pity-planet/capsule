@@ -47,6 +47,9 @@ const PDRESS={
   g.fillStyle='#8a8a8a';g.fillRect(rx,y+h*.1,w*.008,h*.1);g.strokeStyle=p>.05?'#ff6c30':'#b9b2a6';g.lineWidth=Math.max(1.5,w*.006);L(g,rx+w*.004,y+h*.2,rx+w*.004+vib,y+h*.2+len);}
   g.fillStyle='#2a241d';rr(g,x+w*.7,y+h*.06,w*.28,h*.88,4,1);g.fillStyle='#4a4036';for(let i=0;i<8;i++)for(let j=0;j<5;j++)Ci(g,x+w*(.72+i*.033),y+h*(.18+j*.17),Math.max(1,h*.035+c.lvl*h*.02),1);}};
 /* per-panel dress settings */
+/* 제조사별 서체와 대문자 표기 */
+const PBRAND={juno:'roland',jupiter:'roland',jp8k:'roland',tb303:'roland',sh101:'roland',alphajuno:'roland',mini:'moog',sub37:'moog',prophet:'sequential',obx:'sequential',ms20:'korg',microkorg:'korg',minilogue:'korg',poly6:'korg',monopoly:'korg',wavestation:'korg',nord:'clavia',virus:'access',mq:'access',odyssey:'sequential',cs80:'yamaha',solina:'sequential',bassstation:'sequential',rhodes:'sequential',wurli:'sequential'};
+(()=>{for(const k in PBRAND)if(PANEL[k])Object.assign(PANEL[k],{ff:PBRAND[k],uc:PBRAND[k]!=='clavia'});})();
 (()=>{const S={juno:{dress:'juno',dz:.6},mini:{dress:'mini',dz:.6,ks:'moog'},jupiter:{dress:'jupiter',dz:.64},prophet:{dress:'prophet',dz:.6,ks:'moog'},obx:{dress:'obx',dz:.62},virus:{dress:'virus',dz:.6},nord:{dress:'nord',dz:.6,ks:'nord'},
  jp8k:{dress:'jp8k',dz:.62,caps:['#5ab0ff']},tb303:{dress:'tb303',dz:.56,ks:'303'},odyssey:{dress:'odyssey',dz:.62,caps:['#e8e8e8','#f39b1e','#2a6fdb','#d8242a','#e8e8e8','#f39b1e']},mq:{dress:'mq',dz:.6},poly6:{dress:'poly6',dz:.6,ks:'korg'},monopoly:{dress:'monopoly',dz:.6,ks:'korg'},rhodes:{dress:'rhodes',dz:.42,ks:'chick'},wurli:{dress:'wurli',dz:.46,ks:'chick'}};
  for(const k in S)if(PANEL[k])Object.assign(PANEL[k],S[k]);})();
