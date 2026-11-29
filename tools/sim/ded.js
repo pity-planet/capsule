@@ -36,8 +36,9 @@ const cents=(f,ref)=>Math.round(1200*Math.log2(f/ref));
 /* 모델 프리셋 렌더: 엔진을 쓰는 모델의 기본값과 프리셋 전부 */
 function presets(e,phrase,dur,saveWav){const bad=[];const ms=D.M.filter(m=>m.e===e);
  for(const md of ms){const list=[['init',{}],...md.pre];list.forEach(([nm,pr],i)=>{const p=Object.assign(D.engDefaults(e),md.def,pr);const R=render(e,p,phrase,dur);const st=stats(R.l);const tail=stats(R.l,R.l.length-SR*.1|0);
-  const flag=R.nan?'NaN':st.pk<.005?'quiet':st.pk>1.5?'loud':R.vs>0?'voices left '+R.vs:tail.pk>1e-3?'tail':'';if(flag)bad.push(md.id+'/'+nm+' '+flag);
-  console.log(`  ${(md.id+' / '+nm).padEnd(34)} pk ${st.pk.toFixed(3)} rms ${st.rms.toFixed(3)} dc ${st.dc.toFixed(4)} vs ${R.vs}${flag?'  <<< '+flag:''}`);
+  /* 끝에 보이스가 남았는데 소리가 거의 없으면 안 죽는 보이스(버그), 소리가 들리면 긴 릴리스(정보) */
+  const flag=R.nan?'NaN':st.pk<.005?'quiet':st.pk>1.5?'loud':R.vs>0&&tail.pk<1e-4?'stuck voice '+R.vs:'';const info=R.vs>0&&!flag?'  (긴 릴리스, 끝 레벨 '+tail.pk.toFixed(4)+')':'';if(flag)bad.push(md.id+'/'+nm+' '+flag);
+  console.log(`  ${(md.id+' / '+nm).padEnd(34)} pk ${st.pk.toFixed(3)} rms ${st.rms.toFixed(3)} dc ${st.dc.toFixed(4)} vs ${R.vs}${flag?'  <<< '+flag:''}${info}`);
   if(saveWav)wav('ded_'+md.id+'_'+String(i).padStart(2,'0'),R.l,R.r);});}
  return bad;}
 module.exports={render,note,stats,spectrum,wav,presets,ftom,cents,D,SR,P};

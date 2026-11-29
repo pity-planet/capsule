@@ -363,3 +363,28 @@ dedModel('tb303','tb3',{mode:1,wave:0,cut:5,res:5,envmod:5,dec:5,acc:5,vol:.8},[
   ['dark rumble',{cut:1,res:5,envmod:3,dec:6,acc:4}],['screamer',{cut:6,res:10,envmod:9,dec:3,acc:10}],['plastic',{wave:1,cut:6,res:6,envmod:4,dec:1,acc:7}],['deep sub',{cut:0,res:2,envmod:2,dec:8,acc:3}]],
  '액센트 스윕(연속 액센트 누적)은 근사');
 PANEL.tb303.sec=[['',[['w','wave','waveform'],['k','tune','tuning'],['k','cut','cut off freq'],['k','res','resonance'],['k','envmod','env mod'],['k','dec','decay'],['k','acc','accent'],['k','vol','volume']]]];
+/* ---- Minimoog Model D ---- */
+(()=>{const RG=['lo',"32'","16'","8'","4'","2'"],OF=['off','on'];
+ dedSP('mgd',{o1r:['osc 1 range',0,5,3,'sel',RG],o2r:['osc 2 range',0,5,3,'sel',RG],o3r:['osc 3 range',0,5,3,'sel',RG],
+  o1w:['osc 1 wave',0,5,2,'sel',['tri','tri/saw','saw','square','wide','narrow']],o2w:['osc 2 wave',0,5,2,'sel',['tri','tri/saw','saw','square','wide','narrow']],o3w:['osc 3 wave',0,5,2,'sel',['tri','rev saw','saw','square','wide','narrow']],
+  o2f:['osc 2 freq',-7,7,0],o3f:['osc 3 freq',-7,7,0],o3k:['osc 3 control',0,1,1,'sel',OF],
+  m1:K10('osc 1',10),m2:K10('osc 2',0),m3:K10('osc 3',0),mn:K10('noise',0),nzc:['noise',0,1,0,'sel',['white','pink']],fbk:K10('ext in loop',0),
+  cut:K10('cutoff'),emp:K10('emphasis',0),ca:K10('contour amt',5),kc:['kbd control',0,3,0,'sel',['off','1','2','1+2']],fmod:['filter mod',0,1,0,'sel',OF],omod:['osc mod',0,1,0,'sel',OF],
+  fa:K10('f attack',0),fd:K10('f decay',5),fs:K10('f sustain',5),lda:K10('l attack',0),ldd:K10('l decay',5),lds:K10('l sustain',10),
+  dsw:['decay',0,1,0,'sel',OF],gsw:['glide',0,1,0,'sel',OF],gl:K10('glide time',3),mm:K10('mod mix',0),mwd:K10('mod wheel',0),
+  tune:['tune',-12,12,0],mode:['trigger',1,2,2,'sel',['poly','multi','single']]});
+ EK.mgd=['o1r','o1w','o2r','o2w','o2f','o3r','o3w','o3f','o3k','m1','m2','m3','mn','nzc','fbk','cut','emp','ca','kc','fmod','omod','fa','fd','fs','lda','ldd','lds','dsw','gsw','gl','mm','mwd','mode'];
+ const I={o1r:3,o1w:2,o2r:3,o2w:2,o2f:.12,o3r:2,o3w:2,o3f:-.1,o3k:1,m1:10,m2:8,m3:0,mn:0,cut:4,emp:2,ca:5,kc:1,fa:0,fd:4,fs:6,lda:0,ldd:5,lds:10,mode:2,vol:.8};
+ dedModel('mini','mgd',I,[['controllers',['tune','gsw','gl','mm']],['osc 1',['o1r','o1w','m1','omod']],['osc 2',['o2r','o2w','o2f','m2']],['osc 3',['o3r','o3w','o3f','m3']],
+  ['mixer',['mn','nzc','fbk','o3k']],['filter',['cut','emp','ca','kc']],['f.contour',['fa','fd','fs','fmod']],['loudness',['lda','ldd','lds','dsw']],['perf',['mwd','mode','vol','dsw']]],
+  [['fat bass',{o1r:2,o2r:2,o2f:.15,o3r:1,o3w:2,m3:7,cut:2.5,emp:3,ca:6,fd:3,fs:3,ldd:4,lds:8}],
+   ['70s lead',{o2f:7,m2:6,m3:0,cut:5,emp:5,ca:4,fa:1,fd:5,fs:7,gsw:1,gl:4,o3r:0,o3w:0,o3k:0,o3f:3,omod:1,mwd:1.5}],
+   ['funk bass',{o1r:2,o2r:2,o2w:3,cut:2,emp:6,ca:7,fd:2,fs:0,ldd:3,lds:6}],
+   ['overload',{m1:10,m2:10,m3:10,o3w:3,fbk:6,cut:4,emp:3,ca:4}],
+   ['brass',{o2f:.2,m3:6,o3w:2,fa:3,fd:5,fs:6,ca:6,cut:3,lda:2,dsw:1}],
+   ['flute',{o1w:0,m2:0,mn:2,nzc:1,cut:5,emp:1,ca:2,fa:2,lda:2,ldd:6,lds:9,o3r:0,o3w:0,o3k:0,o3f:5,omod:1,mwd:1}],
+   ['self-osc whistle',{m1:0,m2:0,m3:0,emp:10,kc:3,cut:3,ca:0,lds:10,gsw:1,gl:3}],
+   ['noise wind',{m1:0,m2:0,mn:10,nzc:1,cut:3,emp:7,mm:10,fmod:1,mwd:4,o3k:0,o3r:0,lda:5,ldd:8,lds:10,dsw:1}]],
+  '넓은/좁은 사각 폭, 삼각+톱니 모양, OSC2·3 FREQUENCY 범위는 근사');
+ PANEL.mini.sec=[['controllers',[['k','tune','tune'],['k','gl','glide'],['k','mm','mod mix']]],['oscillator bank',[['w','o1r','range 1'],['w','o1w','wave 1'],['w','o2r','range 2'],['k','o2f','freq 2'],['w','o2w','wave 2'],['w','o3r','range 3'],['k','o3f','freq 3'],['w','o3w','wave 3']]],
+  ['mixer',[['k','m1','osc 1'],['k','m2','osc 2'],['k','m3','osc 3'],['k','mn','noise'],['k','fbk','ext in']]],['modifiers',[['k','cut','cutoff'],['k','emp','emphasis'],['k','ca','contour'],['k','fa','attack'],['k','fd','decay'],['k','fs','sustain'],['k','lda','attack'],['k','ldd','decay'],['k','lds','sustain']]],['output',[['k','vol','volume']]]];})();
