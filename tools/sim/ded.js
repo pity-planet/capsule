@@ -8,9 +8,11 @@ const fs=require('fs'),path=require('path'),vm=require('vm');
 global.sampleRate=+(process.env.SR||48000);global.currentTime=0;
 global.AudioWorkletProcessor=class{constructor(){this.port={postMessage(){},onmessage:null};}};
 const P={};global.registerProcessor=(n,c)=>P[n]=c;
-require(path.join(__dirname,'../../wk.js'));
+/* wk.js와 eng/*.js(엔진 확장)를 빌드와 같은 순서로 이어 붙여 실행 */
+{const R=path.join(__dirname,'../..');const fl=fs.existsSync(path.join(R,'eng'))?fs.readdirSync(path.join(R,'eng')).filter(f=>f.endsWith('.js')&&!f.endsWith('.defs.js')).sort().map(f=>path.join(R,'eng',f)):[];
+ const src=[path.join(R,'wk.js'),...fl].map(f=>fs.readFileSync(f,'utf8')).join('\n');new Function('sampleRate','currentTime','AudioWorkletProcessor','registerProcessor',src.replace(/\bcurrentTime\b/g,'globalThis.currentTime'))(sampleRate,0,global.AudioWorkletProcessor,global.registerProcessor);}
 const D={console,Math};vm.createContext(D);
-vm.runInContext(fs.readFileSync(path.join(__dirname,'../../defs.js'),'utf8')+';this.M=M;this.engDefaults=engDefaults;this.spec=spec;this.dxP=typeof dxP!=="undefined"?dxP:null;',D);
+vm.runInContext([path.join(__dirname,'../../defs.js'),...(fs.existsSync(path.join(__dirname,'../../eng'))?fs.readdirSync(path.join(__dirname,'../../eng')).filter(f=>f.endsWith('.defs.js')).sort().map(f=>path.join(__dirname,'../../eng',f)):[])].map(f=>fs.readFileSync(f,'utf8')).join('\n')+';this.M=M;this.engDefaults=engDefaults;this.spec=spec;this.dxP=typeof dxP!=="undefined"?dxP:null;',D);
 const SR=sampleRate;const OUT=path.join(__dirname,'out');
 
 function render(e,p,evs,dur){const S=new P.synth();S.msg({t:'eng',e,p:Object.assign({bpm:120},p)});
