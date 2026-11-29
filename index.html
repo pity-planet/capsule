@@ -1105,6 +1105,67 @@ class FxP extends AudioWorkletProcessor{constructor(o){super();const m=(o.proces
  process(ins,outs){const i=ins[0],o=outs[0];const L=o[0],R=o[1]||o[0];const n=L.length;const iL=(i&&i[0])||ZERO,iR=(i&&i[1])||iL;this.d.run(iL,iR,L,R,n);return true;}}
 registerProcessor('fxp',FxP);
 
+/* ---------------- AY-3-8910 / YM2149 (ay8) ----------------
+   기준: General Instrument AY-3-8910 데이터시트, Yamaha YM2149 데이터시트, Peter Sovietov의 ayumi(MIT, https://github.com/true-grue/ayumi)
+   의 측정 DAC 표와 카운터 구조, MAME ay8910.cpp 설명.
+   wk.js의 psg 엔진과 달라진 점(감사 결과):
+   - 칩을 내부 틱(클럭/8) 단위로 돌린다. 표본마다 4–5틱을 돌려 평균(상자 필터)으로 줄인다. 예전에는 표본마다 위상 하나라 높은 음에서 접힘이 심했다
+   - 톤 주기 TP는 12비트 정수(클럭/(16·TP)). 높은 음에서 실기처럼 음정이 계단으로 어긋난다
+   - 노이즈: 17비트 LFSR, 되먹임 bit0 xor bit3, 16·NP 클럭마다 한 번 민다. 노이즈 발생기는 칩 하나에 하나라 보이스가 같은 노이즈를 쓴다
+   - 하드웨어 엔벨로프: R13 모양 16가지 전부(예전 6가지). 주기 레지스터 EP(16비트), 한 바퀴 256·EP 클럭. 톤 주기에 묶는 모드(버저 베이스)는
+     EP = round(TP·비율/16)으로 정수 레지스터 값을 써서 실기처럼 맥놀이가 생긴다. 예전은 톤 주파수를 실수로 나눠 맥놀이가 없었다
+   - 볼륨: ayumi의 측정 DAC 표(AY 16단, YM 32단). 고정 볼륨은 YM에서 2v+1 칸. 예전 AY 표는 출처 불명, YM 표는 1.5dB 등간격이었다
+   - 소프트 엔벨로프: 음악 드라이버처럼 프레임(50/60Hz)마다 4비트 볼륨 레지스터를 바꾼다(실기 곡에서 들리는 계단식 페이드)
+   - 칩 아르페지오: 트래커처럼 프레임마다 다음 음으로
+   - 채널 3개(칩 하나). 스테레오는 mono, ABC(ZX 펜타곤, CPC), ACB
+   근사: 보이스마다 엔벨로프 발생기를 따로 둔다(실기는 칩 하나에 하나라 세 채널이 공유). 출력 아날로그 필터는 20Hz 커플링만 */
+const AYDAC=[0,0,0.00999465934234,0.00999465934234,0.0144502937362,0.0144502937362,0.0210574502174,0.0210574502174,0.0307011520562,0.0307011520562,0.0455481803616,0.0455481803616,0.0644998855573,0.0644998855573,0.107362478065,0.107362478065,0.126588845655,0.126588845655,0.20498970016,0.20498970016,0.292210269322,0.292210269322,0.372838941024,0.372838941024,0.492530708782,0.492530708782,0.635324635691,0.635324635691,0.805584802014,0.805584802014,1,1];
+const YMDAC=[0,0,0.00465400167849,0.00772106507973,0.0109559777218,0.0139620050355,0.0169985503929,0.0200198367285,0.024368657969,0.029694056611,0.0350652323186,0.0403906309606,0.0485389486534,0.0583352407111,0.0680552376593,0.0777752346075,0.0925154497597,0.111085679408,0.129747463188,0.148485542077,0.17666895552,0.211551079576,0.246387426566,0.281101701381,0.333730067903,0.400427252613,0.467383840696,0.53443198291,0.635172045472,0.75800717174,0.879926756695,1];
+/* R13 모양: [첫 구간, 둘째 구간], 0 내려감 1 올라감 2 위에 머묾 3 아래에 머묾 (ayumi 표) */
+const AYSH=[[0,3],[0,3],[0,3],[0,3],[1,3],[1,3],[1,3],[1,3],[0,0],[0,3],[0,1],[0,2],[1,1],[1,2],[1,0],[1,3]];
+const AYCLK=[1e6,1773400,1789773,2e6];
+function ayEnvReset(v){v.eseg=0;ayEnvSeg(v);}
+function ayEnvSeg(v){const h=AYSH[v.esh][v.eseg];v.ev=(h===0||h===2)?31:0;}
+function ayI(v,p,S){v.S=S;v.tc=0;v.tb=0;v.ec=0;v.esh=(p.esh|0)&15;ayEnvReset(v);v.st=1;v.se=0;v.dc=0;v.dcx=0;aySoft(v,p,1/((p.frm|0)?60:50));v.frv=v.se;/* 드라이버가 건반을 받은 프레임에 첫 볼륨을 쓴다 */
+ /* 채널 배정: 칩 채널 A, B, C를 돌아가며. 스테레오 배치 */
+ const ch=S.ayCh=((S.ayCh??-1)+1)%3;v.ch=ch;const st=p.ster|0;const pos=st===0?0:st===1?[-1,0,1][ch]:[-1,1,0][ch];const a=(pos*.8+1)*Math.PI/4;v.pl=Math.cos(a);v.pr=Math.sin(a);}
+function ayRel(v){v.st=4;}
+function ayRT(v){v.st=1;v.esh=(v.S&&v.S.p?v.S.p.esh|0:v.esh)&15;ayEnvReset(v);}
+/* 소프트 엔벨로프(드라이버): 0..1. 프레임마다만 레지스터에 쓰인다 */
+function aySoft(v,p,dt){switch(v.st){case 1:v.se+=dt/Math.max(.001,p.a??.002);if(v.se>=1){v.se=1;v.st=2;}break;
+ case 2:{const s=p.s??1;v.se-=dt*(1-s)/Math.max(.001,p.d??.3);if(v.se<=s){v.se=s;v.st=3;}break;}
+ case 4:v.se-=dt/Math.max(.001,p.r??.1);if(v.se<=0){v.se=0;v.st=0;}break;}}
+function ayR(v,p,k,S){glide(v,p,k);
+ const H=S.ayH;if(!H)return 0;
+ /* 칩 아르페지오: 누른 보이스 중 가장 오래된 것이 음을 돌아가며 내고, 나머지는 쉰다 */
+ let note=v.cn;if((p.arpf|0)>0&&!v.rel){const hv=H.held;if(hv.length>1){if(hv[0]!==v)return 0;note=hv[H.arpI%hv.length].n+(v.cn-v.n);}}
+ aySoft(v,p,ISR);if(H.frame)v.frv=v.se;/* 레지스터 갱신은 프레임마다 */
+ if(v.st===0){v.dead=true;return 0;}
+ const ym=(p.chip|0)===1,dac=ym?YMDAC:AYDAC,clk=H.clk;
+ const f=mtof(note+(p.tune||0)+S.lfo*(p.vib||0)*.5+S.bend);let TP=Math.round(clk/(16*f));TP=TP<1?1:TP>4095?4095:TP;
+ let EP;if((p.emd|0)===0)EP=Math.max(1,Math.min(65535,Math.round(p.ep??500)));else EP=Math.max(1,Math.min(65535,Math.round(TP*[1,2,4,8,16,32][p.er|0]/16)));
+ const hwe=(p.hwe|0)>0,vsen=1-(p.vsen??.5)*(1-v.vel);const fix=Math.round(cl((p.lvl??15)*v.frv*vsen,0,15));
+ const toff=(p.ton??1)>0?0:1,noff=(p.non|0)>0?0:1;const nt=H.nt,NB=H.nb;let sum=0;
+ for(let t=0;t<nt;t++){
+  /* 톤: 틱(클럭/8)마다 카운터, TP에 닿으면 뒤집는다 → 주기 16·TP 클럭 */
+  if(++v.tc>=TP){v.tc=0;v.tb^=1;}
+  /* 엔벨로프: 틱마다, EP에 닿으면 32단 중 한 칸 */
+  if(hwe&&++v.ec>=EP){v.ec=0;const h=AYSH[v.esh][v.eseg];if(h===0){if(--v.ev<0){v.eseg^=1;ayEnvSeg(v);}}else if(h===1){if(++v.ev>31){v.eseg^=1;ayEnvSeg(v);}}}
+  const bit=(v.tb|toff)&(NB[t]|noff);
+  sum+=bit?dac[hwe?v.ev:fix*2+1]:0;}
+ let y=nt?sum/nt:0;if(hwe&&v.frv<=0&&v.st!==1)y=0;/* M 비트 모드: 드라이버가 뗀 뒤 소프트 엔벨로프가 끝나면 볼륨 0을 쓴다 */
+ v.dc=y-v.dcx+.9974*v.dc;v.dcx=y;/* 출력 커플링 약 20Hz */
+ return v.dc*.5;}
+Object.assign(ENG,{ay8:[ayI,ayR,ayRel,ayRT]});POLY.ay8=3;
+HOOK.ay8={prep(S,p,k,n){if(!S.ayH)S.ayH={acc:0,lf:1,nc:0,nb:new Uint8Array(16),nt:0,fr:0,frame:0,arpI:0,arpC:0,held:[],clk:0};const H=S.ayH;H.clk=AYCLK[p.clk??1]||AYCLK[1];
+  H.held=S.vs.filter(x=>!x.rel&&!x.dead&&!x.kill);},
+ lfo(S,p){const H=S.ayH;if(!H)return;
+  /* 이번 표본의 칩 틱 수와, 틱마다의 노이즈 비트(칩 하나에 노이즈 하나) */
+  H.acc+=H.clk/8*ISR;const nt=Math.min(16,H.acc|0);H.acc-=nt;H.nt=nt;const NP=Math.max(1,p.np|0)*2;
+  for(let t=0;t<nt;t++){if(++H.nc>=NP){H.nc=0;const b=(H.lf^(H.lf>>3))&1;H.lf=(H.lf>>1)|(b<<16);}H.nb[t]=H.lf&1;}
+  /* 드라이버 프레임 */
+  H.fr+=(p.frm|0?60:50)*ISR;H.frame=0;if(H.fr>=1){H.fr-=1;H.frame=1;if((p.arpf|0)>0&&++H.arpC>=(p.arpf|0)){H.arpC=0;H.arpI++;}}}};
+
 /* ===================== 드럼 머신 (회로 재현): drm =====================
    기계: 0 TR-808, 1 TR-909, 2 CR-78, 3 Simmons SDS-V. 패드 16개(36번 노트부터)를 기계마다 실제 악기에 대응시킨다.
    기준 자료
@@ -2119,6 +2180,67 @@ class FxP extends AudioWorkletProcessor{constructor(o){super();const m=(o.proces
  process(ins,outs){const i=ins[0],o=outs[0];const L=o[0],R=o[1]||o[0];const n=L.length;const iL=(i&&i[0])||ZERO,iR=(i&&i[1])||iL;this.d.run(iL,iR,L,R,n);return true;}}
 registerProcessor('fxp',FxP);
 
+/* ---------------- AY-3-8910 / YM2149 (ay8) ----------------
+   기준: General Instrument AY-3-8910 데이터시트, Yamaha YM2149 데이터시트, Peter Sovietov의 ayumi(MIT, https://github.com/true-grue/ayumi)
+   의 측정 DAC 표와 카운터 구조, MAME ay8910.cpp 설명.
+   wk.js의 psg 엔진과 달라진 점(감사 결과):
+   - 칩을 내부 틱(클럭/8) 단위로 돌린다. 표본마다 4–5틱을 돌려 평균(상자 필터)으로 줄인다. 예전에는 표본마다 위상 하나라 높은 음에서 접힘이 심했다
+   - 톤 주기 TP는 12비트 정수(클럭/(16·TP)). 높은 음에서 실기처럼 음정이 계단으로 어긋난다
+   - 노이즈: 17비트 LFSR, 되먹임 bit0 xor bit3, 16·NP 클럭마다 한 번 민다. 노이즈 발생기는 칩 하나에 하나라 보이스가 같은 노이즈를 쓴다
+   - 하드웨어 엔벨로프: R13 모양 16가지 전부(예전 6가지). 주기 레지스터 EP(16비트), 한 바퀴 256·EP 클럭. 톤 주기에 묶는 모드(버저 베이스)는
+     EP = round(TP·비율/16)으로 정수 레지스터 값을 써서 실기처럼 맥놀이가 생긴다. 예전은 톤 주파수를 실수로 나눠 맥놀이가 없었다
+   - 볼륨: ayumi의 측정 DAC 표(AY 16단, YM 32단). 고정 볼륨은 YM에서 2v+1 칸. 예전 AY 표는 출처 불명, YM 표는 1.5dB 등간격이었다
+   - 소프트 엔벨로프: 음악 드라이버처럼 프레임(50/60Hz)마다 4비트 볼륨 레지스터를 바꾼다(실기 곡에서 들리는 계단식 페이드)
+   - 칩 아르페지오: 트래커처럼 프레임마다 다음 음으로
+   - 채널 3개(칩 하나). 스테레오는 mono, ABC(ZX 펜타곤, CPC), ACB
+   근사: 보이스마다 엔벨로프 발생기를 따로 둔다(실기는 칩 하나에 하나라 세 채널이 공유). 출력 아날로그 필터는 20Hz 커플링만 */
+const AYDAC=[0,0,0.00999465934234,0.00999465934234,0.0144502937362,0.0144502937362,0.0210574502174,0.0210574502174,0.0307011520562,0.0307011520562,0.0455481803616,0.0455481803616,0.0644998855573,0.0644998855573,0.107362478065,0.107362478065,0.126588845655,0.126588845655,0.20498970016,0.20498970016,0.292210269322,0.292210269322,0.372838941024,0.372838941024,0.492530708782,0.492530708782,0.635324635691,0.635324635691,0.805584802014,0.805584802014,1,1];
+const YMDAC=[0,0,0.00465400167849,0.00772106507973,0.0109559777218,0.0139620050355,0.0169985503929,0.0200198367285,0.024368657969,0.029694056611,0.0350652323186,0.0403906309606,0.0485389486534,0.0583352407111,0.0680552376593,0.0777752346075,0.0925154497597,0.111085679408,0.129747463188,0.148485542077,0.17666895552,0.211551079576,0.246387426566,0.281101701381,0.333730067903,0.400427252613,0.467383840696,0.53443198291,0.635172045472,0.75800717174,0.879926756695,1];
+/* R13 모양: [첫 구간, 둘째 구간], 0 내려감 1 올라감 2 위에 머묾 3 아래에 머묾 (ayumi 표) */
+const AYSH=[[0,3],[0,3],[0,3],[0,3],[1,3],[1,3],[1,3],[1,3],[0,0],[0,3],[0,1],[0,2],[1,1],[1,2],[1,0],[1,3]];
+const AYCLK=[1e6,1773400,1789773,2e6];
+function ayEnvReset(v){v.eseg=0;ayEnvSeg(v);}
+function ayEnvSeg(v){const h=AYSH[v.esh][v.eseg];v.ev=(h===0||h===2)?31:0;}
+function ayI(v,p,S){v.S=S;v.tc=0;v.tb=0;v.ec=0;v.esh=(p.esh|0)&15;ayEnvReset(v);v.st=1;v.se=0;v.dc=0;v.dcx=0;aySoft(v,p,1/((p.frm|0)?60:50));v.frv=v.se;/* 드라이버가 건반을 받은 프레임에 첫 볼륨을 쓴다 */
+ /* 채널 배정: 칩 채널 A, B, C를 돌아가며. 스테레오 배치 */
+ const ch=S.ayCh=((S.ayCh??-1)+1)%3;v.ch=ch;const st=p.ster|0;const pos=st===0?0:st===1?[-1,0,1][ch]:[-1,1,0][ch];const a=(pos*.8+1)*Math.PI/4;v.pl=Math.cos(a);v.pr=Math.sin(a);}
+function ayRel(v){v.st=4;}
+function ayRT(v){v.st=1;v.esh=(v.S&&v.S.p?v.S.p.esh|0:v.esh)&15;ayEnvReset(v);}
+/* 소프트 엔벨로프(드라이버): 0..1. 프레임마다만 레지스터에 쓰인다 */
+function aySoft(v,p,dt){switch(v.st){case 1:v.se+=dt/Math.max(.001,p.a??.002);if(v.se>=1){v.se=1;v.st=2;}break;
+ case 2:{const s=p.s??1;v.se-=dt*(1-s)/Math.max(.001,p.d??.3);if(v.se<=s){v.se=s;v.st=3;}break;}
+ case 4:v.se-=dt/Math.max(.001,p.r??.1);if(v.se<=0){v.se=0;v.st=0;}break;}}
+function ayR(v,p,k,S){glide(v,p,k);
+ const H=S.ayH;if(!H)return 0;
+ /* 칩 아르페지오: 누른 보이스 중 가장 오래된 것이 음을 돌아가며 내고, 나머지는 쉰다 */
+ let note=v.cn;if((p.arpf|0)>0&&!v.rel){const hv=H.held;if(hv.length>1){if(hv[0]!==v)return 0;note=hv[H.arpI%hv.length].n+(v.cn-v.n);}}
+ aySoft(v,p,ISR);if(H.frame)v.frv=v.se;/* 레지스터 갱신은 프레임마다 */
+ if(v.st===0){v.dead=true;return 0;}
+ const ym=(p.chip|0)===1,dac=ym?YMDAC:AYDAC,clk=H.clk;
+ const f=mtof(note+(p.tune||0)+S.lfo*(p.vib||0)*.5+S.bend);let TP=Math.round(clk/(16*f));TP=TP<1?1:TP>4095?4095:TP;
+ let EP;if((p.emd|0)===0)EP=Math.max(1,Math.min(65535,Math.round(p.ep??500)));else EP=Math.max(1,Math.min(65535,Math.round(TP*[1,2,4,8,16,32][p.er|0]/16)));
+ const hwe=(p.hwe|0)>0,vsen=1-(p.vsen??.5)*(1-v.vel);const fix=Math.round(cl((p.lvl??15)*v.frv*vsen,0,15));
+ const toff=(p.ton??1)>0?0:1,noff=(p.non|0)>0?0:1;const nt=H.nt,NB=H.nb;let sum=0;
+ for(let t=0;t<nt;t++){
+  /* 톤: 틱(클럭/8)마다 카운터, TP에 닿으면 뒤집는다 → 주기 16·TP 클럭 */
+  if(++v.tc>=TP){v.tc=0;v.tb^=1;}
+  /* 엔벨로프: 틱마다, EP에 닿으면 32단 중 한 칸 */
+  if(hwe&&++v.ec>=EP){v.ec=0;const h=AYSH[v.esh][v.eseg];if(h===0){if(--v.ev<0){v.eseg^=1;ayEnvSeg(v);}}else if(h===1){if(++v.ev>31){v.eseg^=1;ayEnvSeg(v);}}}
+  const bit=(v.tb|toff)&(NB[t]|noff);
+  sum+=bit?dac[hwe?v.ev:fix*2+1]:0;}
+ let y=nt?sum/nt:0;if(hwe&&v.frv<=0&&v.st!==1)y=0;/* M 비트 모드: 드라이버가 뗀 뒤 소프트 엔벨로프가 끝나면 볼륨 0을 쓴다 */
+ v.dc=y-v.dcx+.9974*v.dc;v.dcx=y;/* 출력 커플링 약 20Hz */
+ return v.dc*.5;}
+Object.assign(ENG,{ay8:[ayI,ayR,ayRel,ayRT]});POLY.ay8=3;
+HOOK.ay8={prep(S,p,k,n){if(!S.ayH)S.ayH={acc:0,lf:1,nc:0,nb:new Uint8Array(16),nt:0,fr:0,frame:0,arpI:0,arpC:0,held:[],clk:0};const H=S.ayH;H.clk=AYCLK[p.clk??1]||AYCLK[1];
+  H.held=S.vs.filter(x=>!x.rel&&!x.dead&&!x.kill);},
+ lfo(S,p){const H=S.ayH;if(!H)return;
+  /* 이번 표본의 칩 틱 수와, 틱마다의 노이즈 비트(칩 하나에 노이즈 하나) */
+  H.acc+=H.clk/8*ISR;const nt=Math.min(16,H.acc|0);H.acc-=nt;H.nt=nt;const NP=Math.max(1,p.np|0)*2;
+  for(let t=0;t<nt;t++){if(++H.nc>=NP){H.nc=0;const b=(H.lf^(H.lf>>3))&1;H.lf=(H.lf>>1)|(b<<16);}H.nb[t]=H.lf&1;}
+  /* 드라이버 프레임 */
+  H.fr+=(p.frm|0?60:50)*ISR;H.frame=0;if(H.fr>=1){H.fr-=1;H.frame=1;if((p.arpf|0)>0&&++H.arpC>=(p.arpf|0)){H.arpC=0;H.arpI++;}}}};
+
 /* ===================== 드럼 머신 (회로 재현): drm =====================
    기계: 0 TR-808, 1 TR-909, 2 CR-78, 3 Simmons SDS-V. 패드 16개(36번 노트부터)를 기계마다 실제 악기에 대응시킨다.
    기준 자료
@@ -2736,6 +2858,25 @@ function dxP(alg,fb,ops,g){const p=Object.assign({dalg:alg-1,dfb:fb,dosc:1,dlr:3
 
 /* 이름과 표시: 회로 재현 모델은 실제 기기 이름으로 */
 [['tb303','TB–3','tb-303'],['mini','MIN–D','minimoog model d'],['juno','JUN–6','juno-106'],['sh101','SH–1','sh-101'],['ms20','MS–20','ms-20'],['dx7','DX–7','dx7']].forEach(([id,c,n])=>{const m=DED[id];if(m){m.code=c;m.name=n;}});
+
+/* ---- AY-3-8910 / YM2149 (ay8): 레지스터 단위 그대로 (TP·NP·EP 정수, 볼륨 0–15, R13 모양 0–15) ---- */
+(()=>{const OF=['off','on'];
+ const SH=['0 \\___','1 \\___','2 \\___','3 \\___','4 /___','5 /___','6 /___','7 /___','8 \\\\\\\\','9 \\___','10 \\/\\/','11 \\^^^','12 ////','13 /^^^','14 /\\/\\','15 /___'];
+ dedSP('ay8',{chip:['chip',0,1,0,'sel',['ay-3-8910','ym2149']],clk:['clock',0,3,1,'sel',['1.0mhz cpc','1.7734 zx128','1.7898 msx','2.0mhz st']],
+  ton:['tone',0,1,1,'sel',OF],non:['noise',0,1,0,'sel',OF],np:['noise period',0,31,1,'int'],lvl:['volume',0,15,15,'int'],
+  hwe:['env mode (m)',0,1,0,'sel',['fixed vol','hw env']],esh:['env shape r13',0,15,8,'sel',SH],emd:['env period',0,1,1,'sel',['register ep','tone x ratio']],
+  ep:['ep register',1,65535,600,'exp'],er:['env ratio',0,5,0,'sel',['1','2','4','8','16','32']],
+  a:['soft attack',.001,4,.001,'exp'],d:['soft decay',.005,6,.3,'exp'],s:['soft sustain',0,1,1],r:['soft release',.005,6,.08,'exp'],vsen:['velocity',0,1,.5],
+  frm:['driver frame',0,1,0,'sel',['50 hz','60 hz']],arpf:['arp frames',0,8,0,'int'],ster:['stereo',0,2,0,'sel',['mono','abc','acb']],vib:['vibrato',0,1,0],tune:['tune',-24,24,0,'int'],
+  mode:['voice',0,2,0,'sel',['poly','mono','legato']]});
+ EK.ay8=['chip','clk','ton','non','np','lvl','hwe','esh','emd','ep','er','a','d','s','r','vsen','frm','arpf','ster','vib','gl','mode'];
+ dedModel('psg','ay8',{chip:0,clk:1,ton:1,non:0,np:1,lvl:15,hwe:0,esh:8,emd:1,er:0,a:.001,d:.3,s:1,r:.08,ster:1,vol:.8},
+  [['chip',['chip','clk','ster','vol']],['mixer',['ton','non','np','lvl']],['hw envelope',['hwe','esh','emd','er']],['env reg',['ep','frm','arpf','vsen']],['soft env',['a','d','s','r']],['perf',['vib','gl','mode','tune']]],
+  [['msx square',{chip:0,clk:2}],['zx arp chord',{clk:1,arpf:1,d:.6,s:.6}],['atari buzz bass',{chip:1,clk:3,hwe:1,esh:8,emd:1,er:0,mode:1}],['sync buzzer lead',{chip:1,clk:3,hwe:1,esh:10,emd:1,er:1,mode:2,gl:.05,vib:.15}],
+   ['tri buzz',{hwe:1,esh:14,emd:1,er:1}],['env pluck',{hwe:1,esh:0,emd:0,ep:900,r:.3}],['noise snare',{ton:0,non:1,np:3,a:.001,d:.12,s:0,r:.05}],['hat',{ton:0,non:1,np:0,d:.04,s:0,r:.03}],
+   ['tone+noise kick',{ton:1,non:1,np:20,d:.09,s:0,r:.05}],['cpc fade lead',{clk:0,d:1.5,s:.4,r:.4,frm:0}]],
+  '엔벨로프 발생기를 보이스마다 따로 둔다(실기는 칩에 하나). 출력 아날로그 필터는 커플링만');
+ const m=DED.psg;if(m){m.code='AY–3';m.name='ay-3-8910 / ym2149';m.xy=['np','lvl'];}})();
 
 /* ---- 드럼 머신 (회로 재현): TR-808, TR-909, CR-78, SDS-V ---- 엔진은 eng/drm.js */
 (()=>{const MN=['tr-808','tr-909','cr-78','sds-v'];
