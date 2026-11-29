@@ -1642,6 +1642,66 @@ HOOK.wld={prep(S,p,k){
  post(S,p,k,L,R,n){dDC(S,L,R,n);},
  lfo(S,p,k){if(!S.wlA){S.wlA={ph:0};S.wlB={ph:0};}lfoAdv(S.wlA,k.wlL1r);lfoAdv(S.wlB,k.wlL2r);S.wll1=lfoS(p.l1w|0,S.wlA);S.wll2=lfoS(p.l2w|0,S.wlB);
   if((p.l1w|0)===4)S.wll1=S.wlA.sh||0;}};
+
+/* ---------------- Korg Wavestation (wvs) ----------------
+   기준: Korg Wavestation 구조(사용 설명서 개념, Sound On Sound "Synth School" 웨이브 시퀀싱 해설, Wavestation Reloaded 해설 사이트)
+   - 패치 = 웨이브 1개(single), 2개(dual), 4개(quad: A, B, C, D). 웨이브마다 음 높이(coarse/fine)와 레벨
+   - 벡터 합성: 조이스틱 X(A ↔ C), Y(B ↔ D)로 4개를 섞는다. 믹스 엔벨로프는 점 5개(P0–P4)와 점 사이 시간 4개, 루프(0–3, 1–3, 2–3)
+   - 웨이브 시퀀스: 스텝마다 웨이브, 길이(DURATION 1–499), 크로스페이드(XFADE, 다음 스텝으로 넘어가는 시간), 음 높이.
+     루프 시작·끝 스텝, 앞으로(forward) 또는 앞뒤(back/forth, 처음과 끝 스텝은 두 번)
+   - 웨이브마다 공진 없는 저역 통과 필터(컷오프, 키 트랙, 엔벨로프 1 양), 앰프 엔벨로프와 엔벨로프 1(레벨 4개, 시간 4개), LFO 2개
+   근사
+   - 원래 PCM 웨이브 대신 이 앱의 웨이브테이블 생성기에서 고른 한 주기 파형(이름은 성격에 맞춤)과 노이즈
+   - DURATION 1단위 = 5ms(실기 내부 단위는 공개되지 않음), 노브 값 → 시간·주파수 곡선
+   - 필터는 2극 버터워스(공진 없음), 엔벨로프·LFO는 웨이브마다가 아니라 패치에 하나, 시퀀스는 사용자 시퀀스 하나를 네 웨이브가 함께 씀,
+     dual 패치는 X축으로 A ↔ B를 섞음 */
+const WVW=[['sine',12,0],['triangle',12,.34],['saw',12,.67],['square',12,1],['pwm',2,.7],['organ',6,.3],['vocal ah',5,0],['vocal oo',5,1],['formant',1,.5],['digital 1',7,.2],['digital 2',7,.8],
+ ['bell',9,.6],['glass',16,.5],['hollow',15,.8],['harmonix',13,.4],['growl',14,.7],['sync',3,.6],['fold',4,.5],['stair',11,.3],['chord',17,.5],['sq80 a',8,.2],['sq80 b',8,.7],['noise',-1,0]];
+function wvWave(i,ph,f,u){const w=WVW[i]||WVW[0];if(w[1]<0){return Math.random()*2-1;}return wtRead(w[1],w[2],ph,f);}
+/* Wavestation 엔벨로프: L0 → L1(T1) → L2(T2) → L3(T3, 서스테인), 건반을 떼면 T4 동안 0 */
+function wvEnv(e,p,pre,T,rel){if(rel&&e.st<4){e.st=4;e.t=0;e.f=e.v;}e.t+=ISR;
+ if(e.st<3){const a=e.st===0?(p[pre+'l0']??0)/99:e.st===1?(p[pre+'l1']??99)/99:(p[pre+'l2']??80)/99,b=e.st===0?(p[pre+'l1']??99)/99:e.st===1?(p[pre+'l2']??80)/99:(p[pre+'l3']??80)/99;
+  const d=T[e.st];e.v=a+(b-a)*Math.min(1,e.t/d);if(e.t>=d){e.st++;e.t=0;}}
+ else if(e.st===3)e.v=(p[pre+'l3']??80)/99;else{e.v=e.f*Math.exp(-e.t*6.9/T[3]);if(e.v<1e-4){e.v=0;e.st=5;}}return e.v;}
+function wvI(v,p,S){v.S=S;v.O=[0,1,2,3].map(()=>({ph:Math.random(),f:new SVF(),st:0,t:0,dir:1,ph2:Math.random()}));v.ae={st:0,t:0,v:0};v.e1={st:0,t:0,v:0};v.me={st:0,t:0};v.pc=v.tn;v.rl=0;v.tt=0;}
+function wvRT(v){v.ae={st:0,t:0,v:v.ae.v};v.e1={st:0,t:0,v:v.e1.v};v.me={st:0,t:0};v.rl=0;v.tt=0;for(const o of v.O){o.st=0;o.t=0;o.dir=1;}}
+function wvRel(v){v.rl=1;}
+/* 시퀀스 스텝 진행: o.st 지금 스텝, o.t 스텝 안 시간(초). 다음 스텝 [번호, 방향]을 돌려준다(-1 = 끝, 마지막 스텝 유지) */
+function wvNext(p,o){const n=cl(p.nst|0||1,1,8),ls=cl((p.lps|0||1)-1,0,n-1),le=cl((p.lpe|0||n)-1,ls,n-1),ld=p.lpd|0,s=o.st;
+ if(ld===2){/* back/forth: 끝에서 방향을 바꾸며 그 스텝을 한 번 더(처음과 끝 스텝은 두 번) */if(o.dir>0)return s>=le?[le,-1]:[s+1,1];return s<=ls?[ls,1]:[s-1,-1];}
+ if(ld===1)return s>=le?[ls,1]:[s+1,1];return s+1<n?[s+1,1]:[-1,1];}
+function wvR(v,p,k,S){
+ v.pc=(p.port||0)>0?v.tn+k.wvPo*(v.pc-v.tn):v.tn;v.cn=v.pc;v.tt+=ISR;
+ const ae=wvEnv(v.ae,p,'a',k.wvAt,v.rl),e1=wvEnv(v.e1,p,'e',k.wvEt,v.rl);if(v.ae.st===5){v.dead=true;return 0;}
+ /* 믹스 엔벨로프 → (x, y) */
+ let x=(p.jx||0)/100,y=(p.jy||0)/100;
+ if(p.men|0){const m=v.me;const P=i=>[(p['mx'+i]||0)/100,(p['my'+i]||0)/100];if(m.st<4){m.t+=ISR;const d=k.wvMt[m.st];if(m.t>=d){m.t=0;m.st++;const lp=p.mlp|0;if(m.st===3&&lp>0)m.st=lp-1;}/* 루프: P3에 닿으면 시작점으로 */}
+  const a=P(Math.min(m.st,4)),b=P(Math.min(m.st+1,4)),u=m.st>=4?0:Math.min(1,m.t/k.wvMt[m.st]);x=a[0]+(b[0]-a[0])*u;y=a[1]+(b[1]-a[1])*u;}
+ if(p.jmw|0)y+=S.mw*(1-y);/* 조이스틱 대신 모듈레이션 휠이 Y축을 B 쪽으로 민다(근사) */const s=Math.abs(x)+Math.abs(y);if(s>1){x/=s;y/=s;}
+ const str=p.str??2;const rest=(1-Math.abs(x)-Math.abs(y))/4;
+ const W=str===0?[1,0,0,0]:str===1?[(1-x)/2,(1+x)/2,0,0]:[Math.max(0,-x)+rest,Math.max(0,y)+rest,Math.max(0,x)+rest,Math.max(0,-y)+rest];
+ const lf1=S.wvl1*(k.wvL1d>0?Math.min(1,v.tt/k.wvL1d):1)*(((p.l1p||0)/99)+S.mw*.5);
+ const nb=v.pc+(p.tune||0)+S.bend+e1*(p.e1p||0)/99*12+lf1*1;
+ const fcb=(p.cut??80)/99*10,kt=(v.pc-60)/12*(p.kt??50)/99,fe=e1*(p.fenv||0)/99*7+S.wvl2*(p.l2c||0)/99*3;
+ let out=0;const NN='abcd';
+ for(let i=0;i<4;i++){if(W[i]<=1e-4)continue;const o=v.O[i],c=NN[i];const src=p['w'+c]|0;const lev=(p['l'+c]??99)/99;
+  let n=nb+(p['c'+c]||0)+(p['f'+c]||0)/100,wi=src,wj=-1,xf=0;
+  if(src===WVW.length){/* 사용자 웨이브 시퀀스 */const d=Math.max(1,p['s'+(o.st+1)+'d']??24)*.005,xd=Math.min(d,(p['s'+(o.st+1)+'x']||0)*.005);o.t+=ISR;
+   const N=wvNext(p,o),nx=N[0];wi=p['s'+(o.st+1)+'w']|0;n+=p['s'+(o.st+1)+'p']||0;
+   if(xd>0&&o.t>d-xd&&nx>=0){wj=p['s'+(nx+1)+'w']|0;xf=(o.t-(d-xd))/xd;}
+   if(o.t>=d&&nx>=0){o.st=nx;o.dir=N[1];o.t=0;}}
+  const f=mtof(n),dt=f*ISR;o.ph+=dt;if(o.ph>=1)o.ph-=1;
+  let a=wvWave(wi,o.ph,f,o);if(wj>=0){const b=wvWave(wj,o.ph,f,o);a=a*(1-xf)+b*xf;}
+  const g=gtan(20*Math.pow(2,cl(fcb+kt+fe,0,10.2)));o.f.run(a,g,1.4142);out+=o.f.lp*W[i]*lev;}
+ return out*ae*(1+S.wvl2*(p.l2a||0)/99*.5)*(.5+.5*v.vel)*.4;}
+Object.assign(ENG,{wvs:[wvI,wvR,wvRel,wvRT]});POLY.wvs=8;
+HOOK.wvs={prep(S,p,k){const tm=v=>(v||0)<=0?1e-3:dX(v,.003,30,99);
+  k.wvAt=[1,2,3,4].map(i=>tm(p['at'+i]));k.wvEt=[1,2,3,4].map(i=>tm(p['et'+i]));k.wvMt=[1,2,3,4].map(i=>tm(p['mt'+i]));
+  k.wvPo=Math.exp(-1/(dX(p.port||0,.002,3,99)*SR));k.wvL1r=dX(p.l1r??40,.05,25,99);k.wvL2r=dX(p.l2r??30,.05,25,99);k.wvL1d=(p.l1d||0)>0?dX(p.l1d,.05,8,99):0;
+  /* 쓰는 웨이브 표만 만든다(wk.js buildWT) */
+  for(const c of 'abcd'){const w=WVW[p['w'+c]|0];if(w&&w[1]>=0)buildWT(w[1]);}for(let i=1;i<=8;i++){const w=WVW[p['s'+i+'w']|0];if(w&&w[1]>=0)buildWT(w[1]);}},
+ post(S,p,k,L,R,n){dDC(S,L,R,n);},
+ lfo(S,p,k){if(!S.wvA){S.wvA={ph:0};S.wvB={ph:0};}lfoAdv(S.wvA,k.wvL1r);lfoAdv(S.wvB,k.wvL2r);const sh=[1,3,2,2,4][p.l1w|0]??1;S.wvl1=(p.l1w|0)===3?-lfoS(2,S.wvA):lfoS(sh,S.wvA);S.wvl2=lfoS(1,S.wvB);}};
 </script>
 <script>function __WK(AudioWorkletProcessor,registerProcessor,sampleRate){let currentTime=0;
 /* ===== OR–4 dsp worklet ===== */
@@ -3109,6 +3169,66 @@ HOOK.wld={prep(S,p,k){
  lfo(S,p,k){if(!S.wlA){S.wlA={ph:0};S.wlB={ph:0};}lfoAdv(S.wlA,k.wlL1r);lfoAdv(S.wlB,k.wlL2r);S.wll1=lfoS(p.l1w|0,S.wlA);S.wll2=lfoS(p.l2w|0,S.wlB);
   if((p.l1w|0)===4)S.wll1=S.wlA.sh||0;}};
 
+/* ---------------- Korg Wavestation (wvs) ----------------
+   기준: Korg Wavestation 구조(사용 설명서 개념, Sound On Sound "Synth School" 웨이브 시퀀싱 해설, Wavestation Reloaded 해설 사이트)
+   - 패치 = 웨이브 1개(single), 2개(dual), 4개(quad: A, B, C, D). 웨이브마다 음 높이(coarse/fine)와 레벨
+   - 벡터 합성: 조이스틱 X(A ↔ C), Y(B ↔ D)로 4개를 섞는다. 믹스 엔벨로프는 점 5개(P0–P4)와 점 사이 시간 4개, 루프(0–3, 1–3, 2–3)
+   - 웨이브 시퀀스: 스텝마다 웨이브, 길이(DURATION 1–499), 크로스페이드(XFADE, 다음 스텝으로 넘어가는 시간), 음 높이.
+     루프 시작·끝 스텝, 앞으로(forward) 또는 앞뒤(back/forth, 처음과 끝 스텝은 두 번)
+   - 웨이브마다 공진 없는 저역 통과 필터(컷오프, 키 트랙, 엔벨로프 1 양), 앰프 엔벨로프와 엔벨로프 1(레벨 4개, 시간 4개), LFO 2개
+   근사
+   - 원래 PCM 웨이브 대신 이 앱의 웨이브테이블 생성기에서 고른 한 주기 파형(이름은 성격에 맞춤)과 노이즈
+   - DURATION 1단위 = 5ms(실기 내부 단위는 공개되지 않음), 노브 값 → 시간·주파수 곡선
+   - 필터는 2극 버터워스(공진 없음), 엔벨로프·LFO는 웨이브마다가 아니라 패치에 하나, 시퀀스는 사용자 시퀀스 하나를 네 웨이브가 함께 씀,
+     dual 패치는 X축으로 A ↔ B를 섞음 */
+const WVW=[['sine',12,0],['triangle',12,.34],['saw',12,.67],['square',12,1],['pwm',2,.7],['organ',6,.3],['vocal ah',5,0],['vocal oo',5,1],['formant',1,.5],['digital 1',7,.2],['digital 2',7,.8],
+ ['bell',9,.6],['glass',16,.5],['hollow',15,.8],['harmonix',13,.4],['growl',14,.7],['sync',3,.6],['fold',4,.5],['stair',11,.3],['chord',17,.5],['sq80 a',8,.2],['sq80 b',8,.7],['noise',-1,0]];
+function wvWave(i,ph,f,u){const w=WVW[i]||WVW[0];if(w[1]<0){return Math.random()*2-1;}return wtRead(w[1],w[2],ph,f);}
+/* Wavestation 엔벨로프: L0 → L1(T1) → L2(T2) → L3(T3, 서스테인), 건반을 떼면 T4 동안 0 */
+function wvEnv(e,p,pre,T,rel){if(rel&&e.st<4){e.st=4;e.t=0;e.f=e.v;}e.t+=ISR;
+ if(e.st<3){const a=e.st===0?(p[pre+'l0']??0)/99:e.st===1?(p[pre+'l1']??99)/99:(p[pre+'l2']??80)/99,b=e.st===0?(p[pre+'l1']??99)/99:e.st===1?(p[pre+'l2']??80)/99:(p[pre+'l3']??80)/99;
+  const d=T[e.st];e.v=a+(b-a)*Math.min(1,e.t/d);if(e.t>=d){e.st++;e.t=0;}}
+ else if(e.st===3)e.v=(p[pre+'l3']??80)/99;else{e.v=e.f*Math.exp(-e.t*6.9/T[3]);if(e.v<1e-4){e.v=0;e.st=5;}}return e.v;}
+function wvI(v,p,S){v.S=S;v.O=[0,1,2,3].map(()=>({ph:Math.random(),f:new SVF(),st:0,t:0,dir:1,ph2:Math.random()}));v.ae={st:0,t:0,v:0};v.e1={st:0,t:0,v:0};v.me={st:0,t:0};v.pc=v.tn;v.rl=0;v.tt=0;}
+function wvRT(v){v.ae={st:0,t:0,v:v.ae.v};v.e1={st:0,t:0,v:v.e1.v};v.me={st:0,t:0};v.rl=0;v.tt=0;for(const o of v.O){o.st=0;o.t=0;o.dir=1;}}
+function wvRel(v){v.rl=1;}
+/* 시퀀스 스텝 진행: o.st 지금 스텝, o.t 스텝 안 시간(초). 다음 스텝 [번호, 방향]을 돌려준다(-1 = 끝, 마지막 스텝 유지) */
+function wvNext(p,o){const n=cl(p.nst|0||1,1,8),ls=cl((p.lps|0||1)-1,0,n-1),le=cl((p.lpe|0||n)-1,ls,n-1),ld=p.lpd|0,s=o.st;
+ if(ld===2){/* back/forth: 끝에서 방향을 바꾸며 그 스텝을 한 번 더(처음과 끝 스텝은 두 번) */if(o.dir>0)return s>=le?[le,-1]:[s+1,1];return s<=ls?[ls,1]:[s-1,-1];}
+ if(ld===1)return s>=le?[ls,1]:[s+1,1];return s+1<n?[s+1,1]:[-1,1];}
+function wvR(v,p,k,S){
+ v.pc=(p.port||0)>0?v.tn+k.wvPo*(v.pc-v.tn):v.tn;v.cn=v.pc;v.tt+=ISR;
+ const ae=wvEnv(v.ae,p,'a',k.wvAt,v.rl),e1=wvEnv(v.e1,p,'e',k.wvEt,v.rl);if(v.ae.st===5){v.dead=true;return 0;}
+ /* 믹스 엔벨로프 → (x, y) */
+ let x=(p.jx||0)/100,y=(p.jy||0)/100;
+ if(p.men|0){const m=v.me;const P=i=>[(p['mx'+i]||0)/100,(p['my'+i]||0)/100];if(m.st<4){m.t+=ISR;const d=k.wvMt[m.st];if(m.t>=d){m.t=0;m.st++;const lp=p.mlp|0;if(m.st===3&&lp>0)m.st=lp-1;}/* 루프: P3에 닿으면 시작점으로 */}
+  const a=P(Math.min(m.st,4)),b=P(Math.min(m.st+1,4)),u=m.st>=4?0:Math.min(1,m.t/k.wvMt[m.st]);x=a[0]+(b[0]-a[0])*u;y=a[1]+(b[1]-a[1])*u;}
+ if(p.jmw|0)y+=S.mw*(1-y);/* 조이스틱 대신 모듈레이션 휠이 Y축을 B 쪽으로 민다(근사) */const s=Math.abs(x)+Math.abs(y);if(s>1){x/=s;y/=s;}
+ const str=p.str??2;const rest=(1-Math.abs(x)-Math.abs(y))/4;
+ const W=str===0?[1,0,0,0]:str===1?[(1-x)/2,(1+x)/2,0,0]:[Math.max(0,-x)+rest,Math.max(0,y)+rest,Math.max(0,x)+rest,Math.max(0,-y)+rest];
+ const lf1=S.wvl1*(k.wvL1d>0?Math.min(1,v.tt/k.wvL1d):1)*(((p.l1p||0)/99)+S.mw*.5);
+ const nb=v.pc+(p.tune||0)+S.bend+e1*(p.e1p||0)/99*12+lf1*1;
+ const fcb=(p.cut??80)/99*10,kt=(v.pc-60)/12*(p.kt??50)/99,fe=e1*(p.fenv||0)/99*7+S.wvl2*(p.l2c||0)/99*3;
+ let out=0;const NN='abcd';
+ for(let i=0;i<4;i++){if(W[i]<=1e-4)continue;const o=v.O[i],c=NN[i];const src=p['w'+c]|0;const lev=(p['l'+c]??99)/99;
+  let n=nb+(p['c'+c]||0)+(p['f'+c]||0)/100,wi=src,wj=-1,xf=0;
+  if(src===WVW.length){/* 사용자 웨이브 시퀀스 */const d=Math.max(1,p['s'+(o.st+1)+'d']??24)*.005,xd=Math.min(d,(p['s'+(o.st+1)+'x']||0)*.005);o.t+=ISR;
+   const N=wvNext(p,o),nx=N[0];wi=p['s'+(o.st+1)+'w']|0;n+=p['s'+(o.st+1)+'p']||0;
+   if(xd>0&&o.t>d-xd&&nx>=0){wj=p['s'+(nx+1)+'w']|0;xf=(o.t-(d-xd))/xd;}
+   if(o.t>=d&&nx>=0){o.st=nx;o.dir=N[1];o.t=0;}}
+  const f=mtof(n),dt=f*ISR;o.ph+=dt;if(o.ph>=1)o.ph-=1;
+  let a=wvWave(wi,o.ph,f,o);if(wj>=0){const b=wvWave(wj,o.ph,f,o);a=a*(1-xf)+b*xf;}
+  const g=gtan(20*Math.pow(2,cl(fcb+kt+fe,0,10.2)));o.f.run(a,g,1.4142);out+=o.f.lp*W[i]*lev;}
+ return out*ae*(1+S.wvl2*(p.l2a||0)/99*.5)*(.5+.5*v.vel)*.4;}
+Object.assign(ENG,{wvs:[wvI,wvR,wvRel,wvRT]});POLY.wvs=8;
+HOOK.wvs={prep(S,p,k){const tm=v=>(v||0)<=0?1e-3:dX(v,.003,30,99);
+  k.wvAt=[1,2,3,4].map(i=>tm(p['at'+i]));k.wvEt=[1,2,3,4].map(i=>tm(p['et'+i]));k.wvMt=[1,2,3,4].map(i=>tm(p['mt'+i]));
+  k.wvPo=Math.exp(-1/(dX(p.port||0,.002,3,99)*SR));k.wvL1r=dX(p.l1r??40,.05,25,99);k.wvL2r=dX(p.l2r??30,.05,25,99);k.wvL1d=(p.l1d||0)>0?dX(p.l1d,.05,8,99):0;
+  /* 쓰는 웨이브 표만 만든다(wk.js buildWT) */
+  for(const c of 'abcd'){const w=WVW[p['w'+c]|0];if(w&&w[1]>=0)buildWT(w[1]);}for(let i=1;i<=8;i++){const w=WVW[p['s'+i+'w']|0];if(w&&w[1]>=0)buildWT(w[1]);}},
+ post(S,p,k,L,R,n){dDC(S,L,R,n);},
+ lfo(S,p,k){if(!S.wvA){S.wvA={ph:0};S.wvB={ph:0};}lfoAdv(S.wvA,k.wvL1r);lfoAdv(S.wvB,k.wvL2r);const sh=[1,3,2,2,4][p.l1w|0]??1;S.wvl1=(p.l1w|0)===3?-lfoS(2,S.wvA):lfoS(sh,S.wvA);S.wvl2=lfoS(1,S.wvB);}};
+
 ;return t=>{currentTime=t;};}</script>
 <script>const wtFrameM=(()=>{const WTN=256;function rng(s){return()=>{s=(s*16807)%2147483647;return s/2147483647;}}
 function wtFrame(t,f,fr){const a=new Float64Array(WTN);const add=(h,amp,ph)=>{ph=ph||0;for(let i=0;i<WTN;i++)a[i]+=amp*Math.sin(2*Math.PI*h*i/WTN+ph);};
@@ -3690,11 +3810,8 @@ function dxP(alg,fb,ops,g){const p=Object.assign({dalg:alg-1,dfb:fb,dosc:1,dlr:3
    ['acid 24db',{c1:20,c2:30,fsl:1,cut:35,res:110,fenv:40,fd:40,fs:0,mode:1,ad:60,as:90}]],
   '디지털 내부 표본율, 필터 구조, 노브 값의 시간·주파수 곡선, TRIANGLE/SAW 모양과 FEEDBACK OSC 지연 길이, 피치 엔벨로프·LFO 범위는 근사(슈퍼 톱니 디튠·믹스 곡선은 Szabo 실측식)');
  if(m){m.code='JP–8K';m.name='jp-8000';}
- PANEL.jp8k.sec=[['lfo 1',[['w','l1w','wave'],['s','l1r','rate'],['s','l1fd','fade']]],['lfo 2',[['s','l2r','rate'],['s','l2d','depth'],['w','l2dst','dest']]],
-  ['osc 1',[['w','w1','wave'],['s','c1','ctrl 1'],['s','c2','ctrl 2']]],['osc 2',[['w','w2','wave'],['w','sync','sync'],['s','o2r','range'],['s','o2f','fine']]],
-  ['osc common',[['s','bal','balance'],['s','xm','x-mod'],['s','pdp','p.env'],['s','pa','a'],['s','pd','d']]],
-  ['filter',[['w','ft','type'],['w','fsl','slope'],['s','cut','cutoff'],['s','res','reso'],['s','kf','key'],['s','fenv','env'],['s','fa','a'],['s','fd','d'],['s','fs','s'],['s','fr','r']]],
-  ['amp',[['s','lvl','level'],['s','aa','a'],['s','ad','d'],['s','as','s'],['s','ar','r']]]];})();
+ PANEL.jp8k.sec=[['lfo 1',[['w','l1w','wave'],['s','l1r','rate']]],['osc 1',[['w','w1','wave'],['s','c1','ctrl 1'],['s','c2','ctrl 2']]],['osc 2',[['w','w2','wave'],['w','sync','sync'],['s','o2r','range']]],
+  ['osc common',[['s','bal','balance'],['s','xm','x-mod'],['s','pdp','p.env']]],['filter',[['w','ft','type'],['s','cut','cutoff'],['s','res','reso'],['s','fenv','env'],['s','fd','env d']]],['amp',[['s','aa','a'],['s','ad','d'],['s','as','s'],['s','ar','r']]]];})();
 
 /* ---- Korg microKORG (mkg) ---- 엔진은 eng/mkg.js. 값은 기기 표시 단위(사용 설명서의 범위 그대로) */
 (()=>{const D=(l,d)=>[l,0,127,d??64,'int'],B=(l,d)=>[l,-63,63,d||0,'int'],OF=['off','on'];
@@ -3736,9 +3853,8 @@ function dxP(alg,fb,ops,g){const p=Object.assign({dalg:alg-1,dfb:fb,dosc:1,dlr:3
    ['patch wah',{ps2:3,pd2:4,pi2:50,l2f:50,res:80,cut:60,ft:1}]],
   'DWGS·Vox 파형 데이터, 노브 값의 시간·주파수 곡선, 크로스 모듈·패치 세기 범위, 필터 구조와 공진 최대 동작, 디스토션 곡선은 근사. 레이어·보코더·아르페지에이터 없음');
  if(m){m.code='MKG–1';m.name='microkorg';}
- PANEL.microkorg.sec=[['osc 1',[['w','o1w','wave'],['k','c1','ctrl 1'],['k','c2','ctrl 2']]],['osc 2',[['w','o2w','wave'],['w','omod','mod'],['k','o2s','semi'],['k','o2t','tune']]],
-  ['mixer',[['k','m1','osc 1'],['k','m2','osc 2'],['k','mn','noise']]],['filter',[['w','ft','type'],['k','cut','cutoff'],['k','res','reso'],['k','feg','eg int'],['k','fkt','key trk']]],
-  ['amp eg',[['k','aa','a'],['k','ad','d'],['k','as','s'],['k','ar','r']]],['lfo',[['k','l1f','freq 1'],['k','l2f','freq 2'],['k','vib','vib']]]];})();
+ PANEL.microkorg.sec=[['osc 1',[['w','o1w','wave'],['k','c1','ctrl 1'],['k','c2','ctrl 2']]],['osc 2',[['w','o2w','wave'],['w','omod','mod'],['k','o2s','semi']]],
+  ['mixer',[['k','m1','osc 1'],['k','m2','osc 2'],['k','mn','noise']]],['filter',[['w','ft','type'],['k','cut','cutoff'],['k','res','reso'],['k','feg','eg int']]],['amp eg',[['k','aa','a'],['k','ad','d'],['k','as','s'],['k','ar','r']]],['lfo',[['k','l1f','freq 1'],['k','l2f','freq 2']]]];})();
 
 /* ---- Clavia Nord Lead 1 / 2 (nl2) ---- 엔진은 eng/nl2.js. 값은 기기 표시 단위(0–127, MOD ENV 양 -64..+63) */
 (()=>{const D=(l,d)=>[l,0,127,d??64,'int'],OF=['off','on'];
@@ -3775,10 +3891,8 @@ function dxP(alg,fb,ops,g){const p=Object.assign({dalg:alg-1,dfb:fb,dosc:1,dlr:3
    ['noise wind',{o2w:3,o2s:40,mix:127,ft:3,cut:70,res:100,l1d:2,l1a:60,l1r:20,l1w:4,aa:60,ar:80}],
    ['24db squelch',{ft:1,cut:25,res:110,fenv:80,fd:45,fs:0,mode:1}]],AP);
  if(b){b.code='NL–2';b.name='nord lead 2';}
- PANEL.nord.sec=[['oscillators',[['w','o1w','osc 1'],['w','o2w','osc 2'],['k','o2s','semi'],['k','o2f','fine'],['k','fm','fm'],['w','sr','ring/sync'],['k','pw','pw']]],
-  ['mixer',[['k','mix','balance']]],['mod env',[['k','ma','a'],['k','md','d'],['k','mamt','amount'],['w','mdst','dest']]],
-  ['filter',[['k','cut','freq'],['k','res','res'],['k','fenv','env amt'],['w','ft','type'],['w','kt','kbd'],['w','dist','dist'],['k','fa','a'],['k','fd','d'],['k','fs','s'],['k','fr','r']]],
-  ['amp env',[['k','aa','a'],['k','ad','d'],['k','as','s'],['k','ar','r']]],['lfo',[['k','l1r','rate 1'],['k','l1a','amt 1'],['w','l1d','dest'],['k','l2r','rate 2'],['k','l2a','amt 2']]]];})();
+ PANEL.nord.sec=[['oscillators',[['w','o1w','osc 1'],['w','o2w','osc 2'],['k','o2s','semi'],['k','fm','fm'],['w','sr','ring/sync']]],['mixer',[['k','mix','balance'],['k','pw','pw']]],
+  ['mod env',[['k','ma','a'],['k','md','d'],['k','mamt','amount']]],['filter',[['k','cut','freq'],['k','res','res'],['k','fenv','env amt'],['w','ft','type']]],['amp env',[['k','aa','a'],['k','ad','d'],['k','as','s'],['k','ar','r']]],['lfo',[['k','l1r','rate'],['k','l1a','amount']]]];})();
 
 /* ---- Access Virus B / TI (vir) ---- 엔진은 eng/vir.js. 값은 기기 표시 단위(0–127, 양극 -64..+63) */
 (()=>{const D=(l,d)=>[l,0,127,d??64,'int'],B=(l,d)=>[l,-64,63,d||0,'int'],WV=['sine','triangle',...[...Array(62).keys()].map(i=>'wave '+(i+3))],SM=['lp','hp','bp','bs'];
@@ -3825,10 +3939,8 @@ function dxP(alg,fb,ops,g){const p=Object.assign({dalg:alg-1,dfb:fb,dosc:1,dlr:3
    ['analog 2p sweep',{o1md:0,f1m:5,res:90,cut:50,l2c1:40,l2r:20}],
    ['hypersub stab',{hden:5,hsb:90,cut:60,fenv:60,fd:40,fs:0,ad:45,as:0}]],AP);
  if(b){b.code='VIR–TI';b.name='virus ti';}
- PANEL.virus.sec=[['oscillators',[['k','o1sh','shape 1'],['w','o1ws','wave 1'],['k','o2sh','shape 2'],['k','o2st','semi'],['k','o2dt','detune'],['k','fm','fm'],['w','sync','sync']]],
-  ['mixer',[['k','bal','balance'],['k','subv','sub'],['k','nzv','noise'],['k','ringv','ring'],['k','ovol','osc vol']]],
-  ['filters',[['k','cut','cutoff'],['k','cut2','cut 2'],['k','res','reso'],['k','fenv','env amt'],['k','kf','key'],['w','f1m','mode'],['w','rout','routing'],['k','fbal','bal']]],
-  ['envelopes',[['k','fa','f.a'],['k','fd','f.d'],['k','fs','f.s'],['k','aa','a'],['k','ad','d'],['k','as','s'],['k','ar','r']]],['lfo',[['k','l1r','rate 1'],['k','l1o1','osc'],['k','l2r','rate 2'],['k','l2c1','cutoff']]]];})();
+ PANEL.virus.sec=[['oscillators',[['k','o1sh','shape 1'],['k','o2sh','shape 2'],['k','o2st','semi'],['k','fm','fm']]],['mixer',[['k','bal','balance'],['k','subv','sub'],['k','ovol','osc vol']]],
+  ['filters',[['k','cut','cutoff'],['k','res','reso'],['k','fenv','env amt'],['w','f1m','mode'],['w','rout','routing']]],['envelopes',[['k','fa','f.atk'],['k','fd','f.dec'],['k','aa','atk'],['k','ar','rel']]],['lfo',[['k','l1r','rate 1'],['k','l2r','rate 2']]]];})();
 
 /* ---- Waldorf microQ / Microwave XT (wld) ---- 엔진은 eng/wld.js. 값은 기기 표시 단위(0–127, 양극 -64..+63, STARTWAVE 0–63) */
 (()=>{const D=(l,d)=>[l,0,127,d??64,'int'],B=(l,d)=>[l,-64,63,d||0,'int'],TB=WTS.slice(0,16),
@@ -3868,6 +3980,43 @@ function dxP(alg,fb,ops,g){const p=Object.assign({dalg:alg-1,dfb:fb,dosc:1,dlr:3
  if(b){b.code='MW–XT';b.name='microwave xt';}
  PANEL.mq.sec=[['osc',[['w','w1','mode 1'],['w','wt1','table'],['k','sw1','wave'],['k','wenv','env>wave'],['k','sw2','wave 2'],['k','m2','osc 2']]],
   ['filter',[['k','cut1','cutoff'],['k','res1','reso'],['k','fe1','env'],['w','f1t','type']]],['env',[['k','fa','a'],['k','fd','d'],['k','aa','amp a'],['k','ar','amp r']]],['lfo',[['k','l1r','speed'],['k','wlfo','lfo>wave']]]];})();
+
+/* ---- Korg Wavestation (wvs) ---- 엔진은 eng/wvs.js. 값은 기기 표시 단위(0–99, 믹스 점 ±100%, 스텝 길이 1–499) */
+(()=>{const WN=['sine','triangle','saw','square','pwm','organ','vocal ah','vocal oo','formant','digital 1','digital 2','bell','glass','hollow','harmonix','growl','sync','fold','stair','chord','sq80 a','sq80 b','noise'];
+ const D=(l,d)=>[l,0,99,d??50,'int'],SRC=[...WN,'user seq'],WS=['wave',0,WN.length-1,0,'sel',WN];
+ const o={str:['structure',0,2,2,'sel',['single','dual','quad']],tune:['tune',-12,12,0]};
+ for(const c of 'abcd'){const C=c.toUpperCase();o['w'+c]=['wave '+C,0,WN.length,0,'sel',SRC];o['c'+c]=['coarse '+C,-24,24,0,'int'];o['f'+c]=['fine '+C,-50,50,0,'int'];o['l'+c]=D('level '+C,99);}
+ Object.assign(o,{jx:['joystick x',-100,100,0,'int'],jy:['joystick y',-100,100,0,'int'],jmw:['mod wheel → y',0,1,0,'sel',['off','on']],men:['mix env',0,1,0,'sel',['off','on']],
+  mlp:['mix env loop',0,3,0,'sel',['off','0–3','1–3','2–3']]});
+ for(let i=0;i<=4;i++){o['mx'+i]=['mix p'+i+' x',-100,100,[-100,0,100,0,-100][i],'int'];o['my'+i]=['mix p'+i+' y',-100,100,[0,100,0,-100,0][i],'int'];}
+ for(let i=1;i<=4;i++)o['mt'+i]=D('mix t'+i,40);
+ Object.assign(o,{nst:['seq steps',1,8,4,'int'],lps:['loop start',1,8,1,'int'],lpe:['loop end',1,8,4,'int'],lpd:['loop',0,2,1,'sel',['off','forward','back/forth']]});
+ for(let i=1;i<=8;i++){o['s'+i+'w']=['step '+i+' wave',0,WN.length-1,[2,5,9,11,3,6,12,14][i-1],'sel',WN];o['s'+i+'d']=['step '+i+' dur',1,499,48,'int'];o['s'+i+'x']=['step '+i+' xfade',0,499,0,'int'];o['s'+i+'p']=['step '+i+' pitch',-24,24,0,'int'];}
+ Object.assign(o,{cut:D('cutoff',80),kt:D('key track',50),fenv:['env1 → filter',-99,99,0,'int'],e1p:['env1 → pitch',-99,99,0,'int'],
+  al0:D('amp l0',0),al1:D('amp l1',99),al2:D('amp l2',85),al3:D('amp l3',80),at1:D('amp t1',0),at2:D('amp t2',40),at3:D('amp t3',50),at4:D('amp t4',45),
+  el0:D('env1 l0',0),el1:D('env1 l1',99),el2:D('env1 l2',60),el3:D('env1 l3',40),et1:D('env1 t1',0),et2:D('env1 t2',45),et3:D('env1 t3',55),et4:D('env1 t4',45),
+  l1r:D('lfo1 rate',40),l1w:['lfo1 shape',0,4,0,'sel',['triangle','square','saw up','saw down','random']],l1d:D('lfo1 delay',0),l1p:D('lfo1 → pitch',0),
+  l2r:D('lfo2 rate',30),l2c:D('lfo2 → filter',0),l2a:D('lfo2 → amp',0),port:D('portamento',0),mode:['voice',0,2,0,'sel',['poly','mono','legato']]});
+ dedSP('wvs',o);EK.wvs=Object.keys(o).filter(k=>k!=='tune');
+ /* 페이지 탭이 넘치지 않게 묶음. 파인 튠, P0·P4, 엔벨로프 일부 레벨은 프리셋 값으로 둔다 */
+ const PG=[['patch',['str','jx','jy','jmw']],['waves',['wa','wb','wc','wd']],['pitch',['ca','cb','cc','cd']],['level',['la','lb','lc','ld']],
+  ['mix env',['men','mlp','mt1','mt2']],['mix 2',['mt3','mt4','mx1','my1']],['mix 3',['mx2','my2','mx3','my3']],['wave seq',['nst','lps','lpe','lpd']],
+  ...[1,3,5,7].map(i=>['step '+i+'·'+(i+1),['s'+i+'w','s'+i+'d','s'+(i+1)+'w','s'+(i+1)+'d']]),['xfade 1–4',['s1x','s2x','s3x','s4x']],['xfade 5–8',['s5x','s6x','s7x','s8x']],
+  ['step pitch 1–4',['s1p','s2p','s3p','s4p']],['step pitch 5–8',['s5p','s6p','s7p','s8p']],['filter',['cut','kt','fenv','e1p']],['amp env',['al1','at1','at3','at4']],['env 1',['el1','et1','et3','et4']],
+  ['lfo',['l1r','l1w','l1d','l1p']],['perf',['l2r','l2c','mode','vol']]];
+ const US=WN.length;
+ const m=dedModel('wavestation','wvs',{str:2,wa:2,wb:6,wc:11,wd:13,cb:0,fb:-6,fc:6,cut:85,men:1,mlp:2,mt1:55,mt2:55,mt3:55,mt4:55,al0:0,at1:30,at4:60,vol:.8},PG,
+  [['vector pad',{wa:4,wb:6,wc:12,wd:5,mt1:65,mt2:65,mt3:65,mlp:1,at1:55,at4:70,cut:80,l1p:5,l1r:45}],
+   ['wave seq rhythm',{str:0,wa:US,nst:8,lps:1,lpe:8,lpd:1,s1d:24,s2d:24,s3d:24,s4d:24,s5d:24,s6d:24,s7d:24,s8d:24,s1p:0,s2p:12,s3p:7,s4p:12,s5p:0,s6p:10,s7p:7,s8p:3,at1:0,at4:35,men:0,cut:90}],
+   ['timbre seq',{str:0,wa:US,nst:6,lps:1,lpe:6,lpd:2,s1d:60,s2d:60,s3d:60,s4d:60,s5d:60,s6d:60,s1x:60,s2x:60,s3x:60,s4x:60,s5x:60,s6x:60,men:0,at1:40,at4:60}],
+   ['dual xfade',{str:1,wa:2,wb:7,men:0,jmw:1,cut:85}],
+   ['glass bells',{wa:12,wb:11,wc:14,wd:0,cb:12,cc:19,men:1,mlp:0,mt1:40,mt2:50,mt3:60,mt4:60,al3:0,at3:70,at4:70,cut:95}],
+   ['digital choir',{wa:6,wb:7,wc:8,wd:6,cd:12,fd:5,men:1,mlp:1,mt1:70,mt2:70,mt3:70,at1:55,at4:70,cut:75,l1p:4}],
+   ['seq + vector',{wa:US,wb:5,wc:US,wd:13,cc:7,nst:4,lpd:1,s1d:40,s2d:40,s3d:40,s4d:40,s1x:20,s2x:20,s3x:20,s4x:20,mlp:1}]],
+  '원래 PCM 웨이브 대신 생성한 한 주기 파형, 스텝 길이 1단위 = 5ms, 노브 값의 시간·주파수 곡선, 필터·엔벨로프·LFO가 패치에 하나(실기는 웨이브마다), 사용자 시퀀스 하나를 공유, 조이스틱은 휠과 화면 값으로 대신함');
+ if(m){m.code='WST–1';m.name='wavestation';}
+ PANEL.wavestation.sec=[['vector',[['w','str','struct'],['k','jx','x'],['k','jy','y'],['w','men','mix env']]],['waves',[['w','wa','a'],['w','wb','b'],['w','wc','c'],['w','wd','d']]],
+  ['filter',[['k','cut','cutoff'],['k','fenv','env 1']]],['amp',[['k','at1','t1'],['k','at4','t4']]]];})();
 
 /* ===== OR–4 fx library (web audio graphs + dsp worklet) ===== */
 const FX=[];const FXD={};

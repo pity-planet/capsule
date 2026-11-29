@@ -27,8 +27,5 @@
    ['acid 24db',{c1:20,c2:30,fsl:1,cut:35,res:110,fenv:40,fd:40,fs:0,mode:1,ad:60,as:90}]],
   '디지털 내부 표본율, 필터 구조, 노브 값의 시간·주파수 곡선, TRIANGLE/SAW 모양과 FEEDBACK OSC 지연 길이, 피치 엔벨로프·LFO 범위는 근사(슈퍼 톱니 디튠·믹스 곡선은 Szabo 실측식)');
  if(m){m.code='JP–8K';m.name='jp-8000';}
- PANEL.jp8k.sec=[['lfo 1',[['w','l1w','wave'],['s','l1r','rate'],['s','l1fd','fade']]],['lfo 2',[['s','l2r','rate'],['s','l2d','depth'],['w','l2dst','dest']]],
-  ['osc 1',[['w','w1','wave'],['s','c1','ctrl 1'],['s','c2','ctrl 2']]],['osc 2',[['w','w2','wave'],['w','sync','sync'],['s','o2r','range'],['s','o2f','fine']]],
-  ['osc common',[['s','bal','balance'],['s','xm','x-mod'],['s','pdp','p.env'],['s','pa','a'],['s','pd','d']]],
-  ['filter',[['w','ft','type'],['w','fsl','slope'],['s','cut','cutoff'],['s','res','reso'],['s','kf','key'],['s','fenv','env'],['s','fa','a'],['s','fd','d'],['s','fs','s'],['s','fr','r']]],
-  ['amp',[['s','lvl','level'],['s','aa','a'],['s','ad','d'],['s','as','s'],['s','ar','r']]]];})();
+ PANEL.jp8k.sec=[['lfo 1',[['w','l1w','wave'],['s','l1r','rate']]],['osc 1',[['w','w1','wave'],['s','c1','ctrl 1'],['s','c2','ctrl 2']]],['osc 2',[['w','w2','wave'],['w','sync','sync'],['s','o2r','range']]],
+  ['osc common',[['s','bal','balance'],['s','xm','x-mod'],['s','pdp','p.env']]],['filter',[['w','ft','type'],['s','cut','cutoff'],['s','res','reso'],['s','fenv','env'],['s','fd','env d']]],['amp',[['s','aa','a'],['s','ad','d'],['s','as','s'],['s','ar','r']]]];})();

@@ -43,7 +43,5 @@
    ['analog 2p sweep',{o1md:0,f1m:5,res:90,cut:50,l2c1:40,l2r:20}],
    ['hypersub stab',{hden:5,hsb:90,cut:60,fenv:60,fd:40,fs:0,ad:45,as:0}]],AP);
  if(b){b.code='VIR–TI';b.name='virus ti';}
- PANEL.virus.sec=[['oscillators',[['k','o1sh','shape 1'],['w','o1ws','wave 1'],['k','o2sh','shape 2'],['k','o2st','semi'],['k','o2dt','detune'],['k','fm','fm'],['w','sync','sync']]],
-  ['mixer',[['k','bal','balance'],['k','subv','sub'],['k','nzv','noise'],['k','ringv','ring'],['k','ovol','osc vol']]],
-  ['filters',[['k','cut','cutoff'],['k','cut2','cut 2'],['k','res','reso'],['k','fenv','env amt'],['k','kf','key'],['w','f1m','mode'],['w','rout','routing'],['k','fbal','bal']]],
-  ['envelopes',[['k','fa','f.a'],['k','fd','f.d'],['k','fs','f.s'],['k','aa','a'],['k','ad','d'],['k','as','s'],['k','ar','r']]],['lfo',[['k','l1r','rate 1'],['k','l1o1','osc'],['k','l2r','rate 2'],['k','l2c1','cutoff']]]];})();
+ PANEL.virus.sec=[['oscillators',[['k','o1sh','shape 1'],['k','o2sh','shape 2'],['k','o2st','semi'],['k','fm','fm']]],['mixer',[['k','bal','balance'],['k','subv','sub'],['k','ovol','osc vol']]],
+  ['filters',[['k','cut','cutoff'],['k','res','reso'],['k','fenv','env amt'],['w','f1m','mode'],['w','rout','routing']]],['envelopes',[['k','fa','f.atk'],['k','fd','f.dec'],['k','aa','atk'],['k','ar','rel']]],['lfo',[['k','l1r','rate 1'],['k','l2r','rate 2']]]];})();

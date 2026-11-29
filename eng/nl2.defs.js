@@ -33,7 +33,5 @@
    ['noise wind',{o2w:3,o2s:40,mix:127,ft:3,cut:70,res:100,l1d:2,l1a:60,l1r:20,l1w:4,aa:60,ar:80}],
    ['24db squelch',{ft:1,cut:25,res:110,fenv:80,fd:45,fs:0,mode:1}]],AP);
  if(b){b.code='NL–2';b.name='nord lead 2';}
- PANEL.nord.sec=[['oscillators',[['w','o1w','osc 1'],['w','o2w','osc 2'],['k','o2s','semi'],['k','o2f','fine'],['k','fm','fm'],['w','sr','ring/sync'],['k','pw','pw']]],
-  ['mixer',[['k','mix','balance']]],['mod env',[['k','ma','a'],['k','md','d'],['k','mamt','amount'],['w','mdst','dest']]],
-  ['filter',[['k','cut','freq'],['k','res','res'],['k','fenv','env amt'],['w','ft','type'],['w','kt','kbd'],['w','dist','dist'],['k','fa','a'],['k','fd','d'],['k','fs','s'],['k','fr','r']]],
-  ['amp env',[['k','aa','a'],['k','ad','d'],['k','as','s'],['k','ar','r']]],['lfo',[['k','l1r','rate 1'],['k','l1a','amt 1'],['w','l1d','dest'],['k','l2r','rate 2'],['k','l2a','amt 2']]]];})();
+ PANEL.nord.sec=[['oscillators',[['w','o1w','osc 1'],['w','o2w','osc 2'],['k','o2s','semi'],['k','fm','fm'],['w','sr','ring/sync']]],['mixer',[['k','mix','balance'],['k','pw','pw']]],
+  ['mod env',[['k','ma','a'],['k','md','d'],['k','mamt','amount']]],['filter',[['k','cut','freq'],['k','res','res'],['k','fenv','env amt'],['w','ft','type']]],['amp env',[['k','aa','a'],['k','ad','d'],['k','as','s'],['k','ar','r']]],['lfo',[['k','l1r','rate'],['k','l1a','amount']]]];})();

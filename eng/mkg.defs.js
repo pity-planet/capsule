@@ -38,6 +38,5 @@
    ['patch wah',{ps2:3,pd2:4,pi2:50,l2f:50,res:80,cut:60,ft:1}]],
   'DWGS·Vox 파형 데이터, 노브 값의 시간·주파수 곡선, 크로스 모듈·패치 세기 범위, 필터 구조와 공진 최대 동작, 디스토션 곡선은 근사. 레이어·보코더·아르페지에이터 없음');
  if(m){m.code='MKG–1';m.name='microkorg';}
- PANEL.microkorg.sec=[['osc 1',[['w','o1w','wave'],['k','c1','ctrl 1'],['k','c2','ctrl 2']]],['osc 2',[['w','o2w','wave'],['w','omod','mod'],['k','o2s','semi'],['k','o2t','tune']]],
-  ['mixer',[['k','m1','osc 1'],['k','m2','osc 2'],['k','mn','noise']]],['filter',[['w','ft','type'],['k','cut','cutoff'],['k','res','reso'],['k','feg','eg int'],['k','fkt','key trk']]],
-  ['amp eg',[['k','aa','a'],['k','ad','d'],['k','as','s'],['k','ar','r']]],['lfo',[['k','l1f','freq 1'],['k','l2f','freq 2'],['k','vib','vib']]]];})();
+ PANEL.microkorg.sec=[['osc 1',[['w','o1w','wave'],['k','c1','ctrl 1'],['k','c2','ctrl 2']]],['osc 2',[['w','o2w','wave'],['w','omod','mod'],['k','o2s','semi']]],
+  ['mixer',[['k','m1','osc 1'],['k','m2','osc 2'],['k','mn','noise']]],['filter',[['w','ft','type'],['k','cut','cutoff'],['k','res','reso'],['k','feg','eg int']]],['amp eg',[['k','aa','a'],['k','ad','d'],['k','as','s'],['k','ar','r']]],['lfo',[['k','l1f','freq 1'],['k','l2f','freq 2']]]];})();
