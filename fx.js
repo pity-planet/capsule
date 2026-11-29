@@ -255,6 +255,15 @@ function envFilt(x,type){/* Mu-Tron III식 엔벨로프 SVF (eng/fx_flt.js flt) 
 /* debounce */
 function deb(f,ms=80){let t=null;return(...a)=>{clearTimeout(t);t=setTimeout(()=>f(...a),ms);};}
 let NB=null;function noiseBuf(){if(NB)return NB;const n=X.sampleRate*2;NB=X.createBuffer(1,n,X.sampleRate);const d=NB.getChannelData(0);for(let i=0;i<n;i++)d[i]=Math.random()*2-1;return NB;}
+/* 실제 기기를 본뜬 이펙트에서 근사로 만든 부분 (CLAUDE.md 규칙: 화면에 표시). 이펙트 화면이 d.approx를 보여 주면 된다 */
+const FXAP={jchor:'LFO 속도는 Juno-60 서비스 매뉴얼 값, 지연 범위와 BBD 필터는 근사',rotor:'혼·드럼 속도는 Leslie 122 값, 지향성·캐비닛 반사·가속 곡선은 근사','st-rot':'혼·드럼 속도는 Leslie 122 값, 지향성·반사·가속은 근사',
+ scan:'탭 간격과 LC 지연선 대역은 근사',ens:'Solina식 두 LFO 구조, BBD 수치는 근사','st-chor':'MN3007 BBD 클록 모델, 필터 수치는 근사','st-flng':'SAD1024 BBD 클록 모델, 수치는 근사',
+ 'st-phas':'Phase 90 JFET 4단 구조, 쓸기 범위는 근사','st-vibe':'Uni-Vibe 단별 커패시터 비, 전구·LDR 응답은 근사','st-trem':'광학(LED·LDR) 응답 시간은 근사','st-dly':'MN3005 두 개 BBD 클록 모델과 NE570 컴팬더, 필터 수치는 근사',
+ tdel:'헤드 1:2:3 간격, 와우·플러터 크기, 포화 곡선은 근사',spring:'분산 전역통과 스프링 모델, 탱크 지연값은 근사','st-spring':'분산 전역통과 스프링 모델, 탱크 지연값은 근사',
+ comp:'회로별 구조(앞먹임/되먹임, 검출, 옵토 두 단계 해제)는 따르되 시정수·고조파 양은 근사','st-comp':'OTA 컴프 구조, 시정수는 근사',
+ amp:'톤 스택은 Fender·Marshall 부품값 그대로, 3극관 단과 캐비닛(필터)은 근사',bamp:'톤 스택은 부품값 그대로, 3극관 단과 캐비닛은 근사',gampp:'톤 스택은 부품값 그대로, 3극관 단과 캐비닛은 근사',bampl:'톤 스택은 부품값 그대로, 3극관 단과 캐비닛은 근사',
+ 'st-wah':'Cry Baby 주파수 범위, 응답 모양은 근사','st-env':'Mu-Tron III식 SVF, 엔벨로프 시정수는 근사',glow:'진공관·테이프·트랜스 포화 곡선은 근사'};
+for(const k in FXAP)if(FXD[k])FXD[k].approx=FXAP[k];
 const FXCATS=[...new Set(FX.map(f=>f.c))];
 /* ===== fx instance ===== */
 function makeFx(id,P){const d=FXD[id];if(!d)return null;const inst={id,d,P:{},byp:false};d.p.forEach(q=>inst.P[q.k]=P&&P[q.k]!=null?P[q.k]:q.d);const i=G(),o=G();inst.in=i;inst.out=o;
