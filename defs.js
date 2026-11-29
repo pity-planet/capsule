@@ -408,3 +408,38 @@ PANEL.tb303.sec=[['',[['w','wave','waveform'],['k','tune','tuning'],['k','cut','
  PANEL.juno.sec=[['lfo',[['s','jlr','rate'],['s','jld','delay']]],['dco',[['s','dlfo','lfo'],['s','pw','pwm'],['w','pwm','l/m'],['w','rng','range'],['w','sq','pulse'],['w','sw','saw'],['s','sub','sub'],['s','nz','noise']]],
   ['hpf',[['s','hpf','freq']]],['vcf',[['s','cut','freq'],['s','res','res'],['w','pol','pol'],['s','env','env'],['s','flfo','lfo'],['s','kyb','kybd']]],['vca',[['w','vca','e/g'],['s','lvl','level']]],
   ['env',[['s','a','a'],['s','d','d'],['s','s','s'],['s','r','r']]],['chorus',[['w','cho','mode']]]];})();
+/* ---- SH-101 ---- */
+(()=>{const OF=['off','on'];
+ dedSP('sh1',{rng:['range',0,3,1,'sel',["16'","8'","4'","2'"]],vmod:K10('vco mod',0),pw:K10('pulse width',0),pwms:['pwm source',0,2,1,'sel',['lfo','man','env']],
+  pls:K10('pulse',10),saw:K10('saw',0),sub:K10('sub',0),subm:['sub mode',0,2,0,'sel',['1 oct','2 oct','2 oct 25%']],nz:K10('noise',0),
+  cut:K10('vcf freq',5),res:K10('vcf res',0),env:K10('vcf env',5),fmod:K10('vcf mod',0),kyb:K10('kybd',5),vca:['vca',0,1,0,'sel',['env','gate']],
+  a:K10('attack',0),d:K10('decay',4),s:K10('sustain',5),r:K10('release',2),ltrg:['lfo trig',0,1,0,'sel',OF],mode:['env trigger',1,2,1,'sel',['','gate+trig','gate']],
+  lfw:['lfo wave',0,3,0,'sel',['tri','square','random','noise']],slr:K10('lfo rate',5),port:K10('portamento',0),pmode:['porta mode',0,2,0,'sel',['off','on','auto']],tune:['tune',-.5,.5,0]});
+ EK.sh1=['rng','vmod','pw','pwms','pls','saw','sub','subm','nz','cut','res','env','fmod','kyb','vca','a','d','s','r','ltrg','mode','lfw','slr','port','pmode'];
+ dedModel('sh101','sh1',{rng:1,pls:0,saw:10,sub:6,subm:0,cut:4,res:3,env:5,kyb:5,a:0,d:5,s:3,r:3,mode:1,vol:.8},
+  [['vco',['rng','vmod','pw','pwms']],['source',['pls','saw','sub','subm']],['vcf',['cut','res','env','fmod']],['vcf2',['kyb','nz','vca','mode']],['env',['a','d','s','r']],['lfo',['lfw','slr','ltrg','tune']],['porta',['port','pmode','vol',null]]],
+  [['101 bass',{}],['sub bass',{saw:3,sub:10,cut:2,res:1,env:3}],['squelch',{res:8,env:7,d:4.5,s:0,cut:2}],['pwm lead',{saw:0,pls:10,pw:5,pwms:0,slr:4,cut:7,res:2,env:2,s:8,port:3,pmode:2,vmod:.5}],
+   ['zap',{saw:0,pls:10,pw:3,pwms:2,cut:3,res:7,env:9,d:3.5,s:0,r:3}],['noise hat',{saw:0,sub:0,nz:10,cut:8,res:1,env:0,a:0,d:3.5,s:0,r:3,kyb:0}],
+   ['arp blip',{saw:0,pls:10,pw:6,pwms:1,cut:4,res:5,env:5,d:4,s:0,r:3}],['lfo trig seq',{ltrg:1,slr:6,lfw:1,d:4,s:0,res:6,env:6,cut:3}],
+   ['random filter',{fmod:6,lfw:2,slr:6,res:7,cut:4,env:0,s:10}]],
+  'VCO MOD·VCF MOD 최대 깊이와 엔벨로프 곡선은 근사');
+ PANEL.sh101.sec=[['modulator',[['s','slr','rate'],['w','lfw','wave']]],['vco',[['s','vmod','mod'],['w','rng','range'],['s','pw','pw'],['w','pwms','pwm']]],['source mixer',[['s','pls','pulse'],['s','saw','saw'],['s','sub','sub'],['w','subm','sub'],['s','nz','noise']]],
+  ['vcf',[['s','cut','freq'],['s','res','res'],['s','env','env'],['s','fmod','mod'],['s','kyb','kybd']]],['vca',[['w','vca','env/gate']]],['env',[['w','mode','trig'],['s','a','a'],['s','d','d'],['s','s','s'],['s','r','r']]]];})();
+/* ---- MS-20 ---- */
+(()=>{const SC=["32'","16'","8'","4'"],B5=l=>[l,-5,5,0];
+ dedSP('ms2',{v1w:['vco1 wave',0,3,1,'sel',['tri','saw','pulse','noise']],v1pw:K10('pw',0),v1s:['vco1 scale',0,3,2,'sel',SC],v2w:['vco2 wave',0,3,0,'sel',['saw','square','narrow','ring']],
+  v2s:['vco2 scale',0,3,2,'sel',SC],v2p:['vco2 pitch',-12,12,0],m1:K10('vco1 level',8),m2:K10('vco2 level',0),fm1:K10('fm mg',0),fm2:K10('fm eg1',0),
+  hcut:K10('hpf cutoff',0),hpk:K10('hpf peak',0),mgh:B5('hpf mg'),egh:B5('hpf eg2'),lcut:K10('lpf cutoff',7),lpk:K10('lpf peak',0),mgl:B5('lpf mg'),egl:B5('lpf eg2'),
+  e1d:K10('eg1 delay',0),e1a:K10('eg1 attack',0),e1r:K10('eg1 release',3),e2h:K10('eg2 hold',0),e2a:K10('eg2 attack',0),e2d:K10('eg2 decay',5),e2s:K10('eg2 sustain',7),e2r:K10('eg2 release',3),
+  mgw:K10('mg wave',5),mgf:K10('mg freq',5),port:K10('portamento',0),tune:['master tune',-1,1,0],mode:['trigger',1,2,1,'sel',['','retrig','legato']]});
+ EK.ms2=['v1w','v1pw','v1s','v2w','v2s','v2p','m1','m2','fm1','fm2','hcut','hpk','mgh','egh','lcut','lpk','mgl','egl','e1d','e1a','e1r','e2h','e2a','e2d','e2s','e2r','mgw','mgf','port','mode'];
+ dedModel('ms20','ms2',{v1w:1,v2w:0,v2p:-.08,m1:8,m2:6,hcut:1,hpk:0,lcut:5,lpk:5,egl:3,e2a:0,e2d:4,e2s:6,e2r:2,mode:1,vol:.8},
+  [['vco1',['v1w','v1pw','v1s','m1']],['vco2',['v2w','v2s','v2p','m2']],['fm',['fm1','fm2','port','tune']],['hpf',['hcut','hpk','mgh','egh']],['lpf',['lcut','lpk','mgl','egl']],
+   ['eg1',['e1d','e1a','e1r','mode']],['eg2',['e2a','e2d','e2s','e2r']],['mg',['mgw','mgf','e2h','vol']]],
+  [['ms bass',{v1s:1,v2s:1,lcut:3,lpk:6,egl:4,e2d:3,e2s:3}],['scream lead',{lcut:5,lpk:9,hpk:6,hcut:3,egl:2,port:2,fm1:.4,mgf:6}],['hp sweep',{hcut:2,hpk:8,egh:4,lcut:10,lpk:0,e2d:6,e2s:2}],
+   ['ring sfx',{v2w:3,v2p:7,m1:0,m2:10,lcut:8,fm2:4,e1a:3,e1r:4}],['wah lead',{mgl:3,mgw:5,mgf:5,lpk:8,lcut:5}],['growl',{v1w:2,v1pw:5,m2:8,lpk:8,hpk:5,hcut:2,lcut:3,egl:4,e2d:2,e2s:2}],
+   ['eg1 delay vibrato',{fm1:.5,mgf:6,e1d:6,e1a:5,lcut:6,lpk:3,e2s:8}],['self-osc dual peak',{m1:0,m2:0,hpk:10,lpk:10,hcut:4,lcut:6,e2s:10}]],
+  'FM 최대 깊이, 포르타멘토 최대, 좁은 펄스 폭, 필터 포화 곡선은 근사');
+ PANEL.ms20.sec=[['vco 1',[['w','v1w','wave'],['k','v1pw','pw'],['w','v1s','scale']]],['vco 2',[['w','v2w','wave'],['w','v2s','scale'],['k','v2p','pitch']]],['mixer',[['k','m1','vco 1'],['k','m2','vco 2']]],
+  ['hpf',[['k','hcut','cutoff'],['k','hpk','peak'],['k','mgh','mg'],['k','egh','eg2']]],['lpf',[['k','lcut','cutoff'],['k','lpk','peak'],['k','mgl','mg'],['k','egl','eg2']]],
+  ['eg 1',[['k','e1d','delay'],['k','e1a','a'],['k','e1r','r']]],['eg 2',[['k','e2h','hold'],['k','e2a','a'],['k','e2d','d'],['k','e2s','s'],['k','e2r','r']]],['mg',[['k','mgw','wave'],['k','mgf','freq']]]];})();
