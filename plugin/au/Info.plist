@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleExecutable</key>
+	<string>capsule</string>
+	<key>CFBundleIdentifier</key>
+	<string>com.yhk.capsule.component</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>capsule</string>
+	<key>CFBundlePackageType</key>
+	<string>BNDL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>1.0.0</string>
+	<key>CFBundleVersion</key>
+	<string>1.0.0</string>
+	<key>CFBundleSignature</key>
+	<string>????</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>11.0</string>
+	<key>NSHumanReadableCopyright</key>
+	<string>@yhk</string>
+	<key>AudioComponents</key>
+	<array>
+		<dict>
+			<key>description</key>
+			<string>capsule: tb-303, minimoog model d, juno-106, sh-101, ms-20, dx7 circuit models</string>
+			<key>factoryFunction</key>
+			<string>CapsuleFactory</string>
+			<key>manufacturer</key>
+			<string>Yhk_</string>
+			<key>name</key>
+			<string>@yhk: capsule</string>
+			<key>sandboxSafe</key>
+			<true/>
+			<key>subtype</key>
+			<string>Caps</string>
+			<key>tags</key>
+			<array>
+				<string>Synthesizer</string>
+			</array>
+			<key>type</key>
+			<string>aumu</string>
+			<key>version</key>
+			<integer>65536</integer>
+		</dict>
+	</array>
+</dict>
+</plist>
