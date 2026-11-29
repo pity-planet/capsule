@@ -1183,92 +1183,6 @@ HOOK.cr78={prep(S,p){const b=K(p.bal);S.crBd=Math.min(1,2*(1-b));S.crHi=Math.min
 const ini=ENG.cr78[0];ENG.cr78[0]=(v,p,S)=>{ini(v,p,S);if(!v.dead&&v.ac)v.g=Math.pow(10,K(p.acc)*6/20);};/* ACCENT 최대 약 +6dB(근사) */
 })();
 
-/* ===================== 드럼 머신 (회로 재현): drm =====================
-   기계: 0 TR-808, 1 TR-909, 2 CR-78, 3 Simmons SDS-V. 패드 16개(36번 노트부터)를 기계마다 실제 악기에 대응시킨다.
-   기준 자료
-   - TR-808: Roland TR-808 서비스 노트(브리지드-T 공진기로 만든 BD·SD·톰·콩가·림·클라베, 사각파 발진기 6개의 금속음),
-     K. Werner, J. Abel, J. Smith "A Physically-Informed, Circuit-Bendable, Digital Model of the Roland TR-808 Bass Drum Circuit"(DAFx-14),
-     K. Werner "The TR-808 Cymbal: a Physically-Informed, Circuit-Bendable, Digital Model"(ICMC 2014)
-   - TR-909: 서비스 노트(BD·SD·톰은 아날로그 VCO와 피치 엔벨로프, 림·클랩은 808 방식, 하이햇·심벌은 6비트 PCM)
-   - CR-78: 서비스 노트(공진기와 노이즈 회로), SDS-V: 사용 설명서(VCO 피치 벤드 + 노이즈 필터 믹스)
-   근사: 공진기의 정확한 부품값 대신 알려진 공진 주파수·감쇠 시간을 쓴다. 909 하이햇·심벌의 원래 샘플은 없으므로 금속성 합성음을 6비트로 줄여 흉내 낸다.
-   CR-78과 SDS-V는 공개 회로 해석이 적어 소리 구조만 따른 근사다 */
-/* 브리지드-T를 2극 공진기로: 트리거 펄스가 들어오면 감쇠 사인으로 울린다. f, 감쇠 시간(초, -60dB) */
-class DRes{constructor(){this.y1=0;this.y2=0;}
- run(x,f,t60){const w=2*Math.PI*Math.min(f,SR*.45)*ISR,r=Math.exp(-6.9078/(Math.max(.002,t60)*SR));const y=x*Math.sin(w)+2*r*Math.cos(w)*this.y1-r*r*this.y2;this.y2=this.y1;this.y1=y;return y;}}
-const DM808=[205.3,304.4,369.6,522.7,540,800];/* 808 금속음 발진기 6개(서비스 노트) */
-function drmMet(v,f){let m=0;for(let j=0;j<6;j++){v.mp[j]+=DM808[j]*f*ISR;if(v.mp[j]>=1)v.mp[j]-=1;m+=v.mp[j]<.5?1:-1;}return m/6;}
-const DRMN=[['bass drum','bd long','snare','rim shot','hand clap','closed hat','open hat','cymbal','low tom','mid tom','hi tom','cowbell','claves','maracas','hi conga','low conga'],
- ['bass drum','bd long','snare','rim shot','hand clap','closed hat','open hat','ride','low tom','mid tom','hi tom','crash','rim 2','clap 2','tom l 2','tom h 2'],
- ['bass drum','bd long','snare','rim shot','guiro','closed hat','open hat','cymbal','low bongo','hi bongo','conga','cowbell','tambourine','maracas','metal beat','accent bd'],
- ['bass drum','bd deep','snare','rim','clap','closed hat','open hat','cymbal','tom 1','tom 2','tom 3','tom 4','zap','snare 2','tom 5','sweep']];
-function drmI(v,p,S){const pad=((v.n-36)%16+16)%16,mc=p.kit|0;v.pad=pad;v.mc=mc;v.t=0;v.S=S;
- v.tn=Math.pow(2,((p.tune||0)+(p['t'+pad]||0))/12);v.dc=(p.dec??1)*(p['d'+pad]??1);v.g=v.vel*(v.ac?1+(p.acc??.5):1)*(p['l'+pad]??1);
- const pn=p['n'+pad]||0;v.pl=Math.cos((pn+1)*Math.PI/4);v.pr=Math.sin((pn+1)*Math.PI/4);
- v.quiet=0;v.r1=new DRes();v.r2=new DRes();v.r3=new DRes();v.f1=new SVF();v.f2=new SVF();v.f3=new SVF();v.mp=new Float64Array(6).map(()=>Math.random());v.ph=0;v.ph2=0;v.e=1;v.e2=1;v.q=0;v.qc=0;
- /* 하이햇 초크: 닫힌 햇이 열린 햇을 끊는다(808·909·CR-78 공통 회로) */
- if(pad===5&&S.drmOH&&!S.drmOH.dead)S.drmOH.kill=1;if(pad===6)S.drmOH=v;}
-function drmRel(v){}
-function drmR(v,p,k,S){const t=v.t++,ts=t*ISR,mc=v.mc,pad=v.pad,tn=v.tn,dc=v.dc;let s=0;const nz=Math.random()*2-1;const imp=t===0?1:0;/* 트리거: 단일 표본 임펄스(공진기 진폭이 곧 레벨) */
- const E=(t60)=>Math.exp(-6.9078*ts/(t60*dc));/* 감쇠 값은 -60dB까지 걸리는 시간(초) */
- if(mc===0){/* ---- TR-808 ---- */
-  switch(pad){
-  case 0:case 1:{/* BD: 공진 약 56Hz, 시작 직후 피치가 조금 높았다가 내려온다(Werner). 톤은 뒤 저역 통과, 높은 레벨에서 둥근 클리핑 */
-   const f=(pad?49:56)*tn*(1+.07*Math.exp(-ts/.012));s=v.r1.run(imp,f,(pad?2.2:.8)*dc);v.f1.run(s,gtan(p.tone?200+p.tone*4800:2600),1.4);s=th(v.f1.lp*1.6)*.9;break;}
-  case 2:{/* SD: 공진기 약 238Hz·476Hz(톤 노브가 비율), 노이즈는 고역 통과 후 스내피 엔벨로프 */
-   const a=v.r1.run(imp,238*tn,.16*dc),b=v.r2.run(imp,476*tn,.1*dc);v.f1.run(nz,gtan(1800),1);const sn_=v.f1.hp*E(.25)*(p.snp??.6);s=a*.6+b*.35+sn_*.9;break;}
-  case 3:{/* RS: 455Hz·1667Hz 공진을 섞어 클리퍼와 고역 통과에 */
-   const a=v.r1.run(imp,455*tn,.02*dc),b=v.r2.run(imp,1667*tn,.02*dc);v.f1.run(th((a+b)*3),gtan(900),1);s=v.f1.hp*.8;break;}
-  case 4:{/* CP: 노이즈 → 대역 통과 약 1kHz, 톱니 모양 엔벨로프 세 번(약 10ms 간격) 뒤 잔향 꼬리 */
-   const b=ts<.03?Math.exp(-((ts%.0105)/.0032)):0,tail=ts>.02?.75*Math.exp(-(ts-.02)/(.11*dc)):0;v.f1.run(nz,gtan(1000*tn),.55);s=v.f1.bp*Math.max(b,tail)*2.2;if(ts>.05&&tail<1e-4)v.dead=true;break;}
-  case 5:case 6:case 7:{/* 햇·심벌: 사각파 6개 합 → 대역 통과 3.44kHz → 고역 통과 7.1kHz(햇). 심벌은 저·중·고 세 갈래(Werner) */
-   const m=drmMet(v,tn);v.f1.run(m,gtan(3440),1.3);if(pad<7){v.f2.run(v.f1.bp,gtan(7100),1.2);s=v.f2.hp*E(pad===5?.09:.7)*3;}
-   else{v.f2.run(m,gtan(7100),1.2);v.f3.run(v.f1.bp,gtan(3440),1);const lo=v.f3.bp*E(2.2),hi=v.f2.hp*E(1)*(1+(p.tone||0));s=(lo*.9+hi*1.6)*1.6;}break;}
-  case 8:case 9:case 10:{/* 톰: 브리지드-T, 엔벨로프로 피치가 조금 내려오고 핑크 계열 노이즈가 조금 섞인다 */
-   const f=[85,125,175][pad-8]*tn*(1+.12*Math.exp(-ts/.02));s=v.r1.run(imp,f,.38*dc);v.f1.run(nz,gtan(800),1);s+=v.f1.lp*E(.2)*.12;break;}
-  case 11:{/* CB: 540Hz·800Hz 사각파 → 대역 통과, 두 단계 감쇠 */
-   v.ph=(v.ph+540*tn*ISR)%1;v.ph2=(v.ph2+800*tn*ISR)%1;const x=((v.ph<.5?1:-1)+(v.ph2<.5?1:-1))*.5;v.f1.run(x,gtan(1200*tn),.9);s=v.f1.bp*(ts<.008?1:.35+.65*Math.exp(-(ts-.008)/.004))*E(.6)*1.6;break;}
-  case 12:s=v.r1.run(imp,2500*tn,.03*dc);break;/* CL: 2.5kHz 공진 */
-  case 13:{v.f1.run(nz,gtan(5000),1);s=v.f1.hp*(ts<.002?ts/.002:E(.12))*.9;break;}/* MA: 고역 통과 노이즈 짧게 */
-  case 14:case 15:s=v.r1.run(imp,(pad===14?370:250)*tn,.18*dc);break;/* 콩가: 공진 짧게, 노이즈 없음 */
-  }}
- else if(mc===1){/* ---- TR-909 ---- */
-  switch(pad){
-  case 0:case 1:{/* BD: VCO 피치 엔벨로프(약 30ms에 200Hz대에서 50Hz대로), 정형된 삼각→사인, 어택 클릭(펄스+노이즈) */
-   const f=(pad?45:52)*tn*(1+3.2*Math.exp(-ts/.028));v.ph=(v.ph+f*ISR)%1;const tri=1-4*Math.abs(v.ph-.5);s=Math.sin(tri*1.5708)*E(pad?1.6:.7);
-   if(ts<.004)s+=(nz*.5+(ts<.0007?1:0))*(1-ts/.004)*(p.tone??.5);s=th(s*1.3);break;}
-  case 2:{/* SD: 삼각 VCO 두 개(약 180·330Hz)에 짧은 피치 벤드, 노이즈는 톤 필터 뒤 스내피 */
-   const b=1+.25*Math.exp(-ts/.01);v.ph=(v.ph+180*tn*b*ISR)%1;v.ph2=(v.ph2+330*tn*b*ISR)%1;const o=(1-4*Math.abs(v.ph-.5))*.6+(1-4*Math.abs(v.ph2-.5))*.4;
-   v.f1.run(nz,gtan(3000+(p.tone||0)*4000),.8);s=o*E(.3)*.7+v.f1.lp*E(.4)*(p.snp??.6)*.9;break;}
-  case 3:case 12:{const a=v.r1.run(imp,(pad===3?470:820)*tn,.02*dc),b=v.r2.run(imp,1700*tn,.018*dc);v.f1.run(th((a+b)*3),gtan(1000),1);s=v.f1.hp*.8;break;}
-  case 4:case 13:{const b=ts<.03?Math.exp(-((ts%.0105)/.003)):0,tail=ts>.02?.7*Math.exp(-(ts-.02)/(.13*dc)):0;v.f1.run(nz,gtan((pad===4?1100:1500)*tn),.5);s=v.f1.bp*Math.max(b,tail)*2.2;if(ts>.05&&tail<1e-4)v.dead=true;break;}
-  case 5:case 6:case 7:case 11:{/* 하이햇·라이드·크래시: 원래 6비트 PCM. 금속성 합성음을 만들고 6비트로 줄인다(근사) */
-   const m=drmMet(v,tn*(pad===7?1.15:pad===11?.9:1.32));v.f1.run(m+nz*(pad===11?.6:.25),gtan(pad===7?5000:7600),1);const env=E(pad===5?.1:pad===6?.9:pad===7?2.5:3);
-   if(++v.qc>=2){v.qc=0;v.q=Math.round(v.f1.hp*env*31)/31;}s=v.q*2.4;break;}
-  case 8:case 9:case 10:case 14:case 15:{/* 톰: VCO 피치 벤드 + 노이즈 */
-   const fb=[90,130,180,70,220][[8,9,10,14,15].indexOf(pad)];const f=fb*tn*(1+.5*Math.exp(-ts/.05));v.ph=(v.ph+f*ISR)%1;const tri=1-4*Math.abs(v.ph-.5);v.f1.run(nz,gtan(f*4),1);s=(Math.sin(tri*1.5708)+v.f1.lp*.25)*E(.8);break;}
-  }}
- else if(mc===2){/* ---- CR-78 (근사) ---- */
-  switch(pad){
-  case 0:case 1:case 15:{const f=(pad===1?55:68)*tn;s=v.r1.run(imp,f,(pad===1?.7:.25)*dc)*(pad===15?1.3:1);break;}
-  case 2:{const a=v.r1.run(imp,290*tn,.1*dc);v.f1.run(nz,gtan(2500),1);s=a*.5+v.f1.bp*E(.3)*(p.snp??.6)*1.2;break;}
-  case 3:s=v.r1.run(imp,1200*tn,.025*dc)*.9;break;
-  case 4:{/* 귀로: 노이즈 펄스 열(약 60ms 동안 15개) */const g=ts<.07?((ts*220)%1<.45?1:0):0;v.f1.run(nz,gtan(2200),2);s=v.f1.bp*g*1.4;if(ts>.08)v.dead=true;break;}
-  case 5:case 6:case 7:case 14:{v.f1.run(nz,gtan(pad===14?3000:8000),pad===14?1.5:1);s=(pad===14?v.f1.bp:v.f1.hp)*E(pad===5?.08:pad===6?.6:pad===7?1.8:.35)*1.1;break;}
-  case 8:case 9:case 10:s=v.r1.run(imp,[280,420,190][pad-8]*tn,.12*dc);break;
-  case 11:{v.ph=(v.ph+800*tn*ISR)%1;v.f1.run(v.ph<.5?1:-1,gtan(1500),1);s=v.f1.bp*E(.35)*1.2;break;}
-  case 12:case 13:{v.f1.run(nz,gtan(7000),1);s=v.f1.hp*(ts<.004?ts/.004:E(pad===12?.4:.15));break;}
-  }}
- else{/* ---- Simmons SDS-V (근사): VCO 피치 벤드 + 노이즈 필터, 믹스 ---- */
-  const tone=[60,50,200,600,0,0,0,0,110,150,200,260,400,230,330,90][pad]*tn;
-  if(pad>=4&&pad<=7){v.f1.run(nz,gtan(pad===4?1200:8000),pad===4?.6:1);s=(pad===4?v.f1.bp:v.f1.hp)*E([.4,.1,.7,2][pad-4])*1.3;}
-  else{const bend=pad===12?4:pad===15?-.6:1.2;const f=tone*Math.max(.3,1+bend*Math.exp(-ts/(pad===15?.3:.06)));v.ph=(v.ph+f*ISR)%1;v.f1.run(nz,gtan(f*6),1);
-   s=(sn(v.ph)*.8+v.f1.lp*(pad===2||pad===13?.8:.25))*E(pad===1?1.6:pad===2?.45:.9);}}
- s*=v.g;v.quiet=Math.max(Math.abs(s),v.quiet*.9995);if(ts>.05&&v.quiet<1e-4)v.dead=true;if(ts>8)v.dead=true;return s*.55;}/* 피크 추적이 -80dB 아래로 내려가면 끝 */
-Object.assign(ENG,{drm:[drmI,drmR,drmRel,null]});POLY.drm=24;
-/* 드라이브와 출력 톤(기기 전체) */
-HOOK.drm={post(S,p,k,L,R,n){const dr=p.drv||0;if(dr<=0)return;for(let i=0;i<n;i++){L[i]=th(L[i]*(1+dr*5))/(1+dr*.8);R[i]=th(R[i]*(1+dr*5))/(1+dr*.8);}}};
-
 /* ===================== 피아노 (물리 모델): pno =====================
    기준: J. Bank, V. Välimäki 외 "Physics-based sound synthesis of the piano"(Helsinki Univ. of Technology, 2000),
    J. Rauhala, V. Välimäki "Tunable dispersion filter design for piano synthesis"(IEEE SPL 2006),
@@ -1381,6 +1295,85 @@ function cym(id,closed){const q=k=>id+k;return{choke:closed!=null?'hh':null,open
 const pads=new Array(16).fill(null);pads[0]=drum('b');pads[2]=drum('s');pads[8]=drum('t1');pads[9]=drum('t2');pads[10]=drum('t3');
 pads[5]=cym('h',true);pads[6]=cym('h',false);pads[7]=cym('c',null);
 dkRegister('sdsv',{pads,gain:.6});})();
+
+/* ===================== Roland TR-808 (tr808) =====================
+   기준: Roland TR-808 Service Notes(1981, 회로도와 14쪽 기준값 표: 음색별 음정, 1/10까지 감쇠, 보통/액센트 출력 Vpp),
+   K. J. Werner·J. Abel·J. O. Smith "A Physically-Informed, Circuit-Bendable, Digital Model of the Roland TR-808 Bass Drum Circuit"(DAFx-14),
+   같은 저자들의 TR-808 심벌 논문(ICMC/SMC 2014), Werner 박사 논문(Stanford 2016), Norgatronics의 808 스네어 해석.
+   - 트리거: 약 1ms, 보통 4V, 액센트 스텝은 ACCENT 노브에 따라 4–14V. 소리 차이는 트리거 높이로만 생긴다(클랩만 따로 지수 이득 입력)
+   - BD: 펄스 셰이퍼(올라가는 모서리는 그대로, 곧 0.045배로 가라앉고, 내려가는 모서리는 다이오드로 -0.71V에서 잘림) → 브리지드-T 공진(56Hz, 서비스 노트)
+     · 공격: Q43이 약 4.5ms 동안 R165를 단락시켜 공진이 약 129Hz로 반 주기 남짓 울림 → 꺼질 때 C39 재트리거 펄스가 기본 주파수로 다시 친다
+     · 한숨: R161 누설로 진폭이 클 때 주파수가 최대 약 +2.5반음 올라갔다가 약 200ms에 걸쳐 내려옴(진폭 의존, 액센트일수록 깊고 김)
+     · DECAY: 1/10까지 50/300/800ms(노브 최소/중간/최대, 표). TONE: R171 220Ω + (10k∥VR5)와 0.1µF의 저역 통과(약 305Hz–7.2kHz)
+   - SD: 브리지드-T 둘(1981년 6월 변경 후 값 173Hz Q16, 336Hz Q10. 표의 238/476Hz는 변경 전 값), TONE은 두 발진기 비율,
+     SNAPPY는 잡음 크기(2.75kHz Q0.73 고역 통과 잡음)
+   - 톰·콩가: 브리지드-T + 되먹임단. 음정 범위와 감쇠는 표(LT 80–100Hz 200ms … HC 370–455Hz 80ms). 큰 진폭에서 다이오드가 저항을 낮춰 처음 음이 높다.
+     실기는 채널마다 TOM/CONGA 스위치로 한쪽만 쓰지만 여기서는 두 소리를 다른 패드에 두고 노브(TUNING, LEVEL)를 같이 쓴다. LT에만 핑크 잡음(τ 86ms, 400Hz 저역)
+   - RS 1667Hz + 455Hz → 스윙 VCA(클립, 10ms) → 약 590Hz Q2.9 고역. CL 2500Hz 25ms. 실기 스위치 RS/CL, CP/MA도 패드를 나누고 LEVEL을 같이 씀
+   - CP: 잡음 → 1.25kHz Q1.85 대역 → 톱니 엔벨로프(30ms 창 안에서 빠른 톱니 셋 + 마지막 긴 톱니, 트랜지스터 지수 변환) + 잔향 VCA(τ 47ms)
+   - MA: 잡음 → 짧은 게이트 → 10.6kHz Q2.3 고역(25/35ms)
+   - CB: 540·800Hz 사각파(듀티 48%) → VCA(빠른 τ 10ms + 느린 τ 70ms) → 대역 통과
+   - CY·OH·CH: 사각파 여섯(205.3, 304.4, 369.6, 522.7, 540, 800Hz) → 대역 통과 3.44kHz·7.1kHz.
+     CY는 세 갈래(낮은 대역은 DECAY 노브, 위 두 대역은 고정, 가장 밝은 대역이 가장 빨리), TONE은 주로 셋째 갈래를 줄임.
+     OH는 7.1kHz 대역 → VCA(전류 거울 방전이라 거의 직선으로 떨어짐, 90/450/600ms) → 7.8kHz Q2.5 고역. CH는 11.7kHz Q2.5 고역, 50ms. CH가 OH를 바로 끊는다
+   근사: 브리지드-T와 스윙 VCA는 표의 주파수·감쇠·레벨에 맞춘 소신호 모델(Werner의 파동 디지털 필터 수준은 아님),
+   클랩 톱니 간격(약 10ms, 측정 자료 없음), 카우벨 대역 통과 중심(회로 판독 불가, 약 850Hz Q4 추정), 톰의 다이오드 피치 하강 폭(최대 약 15%) */
+(()=>{
+const K=v=>(v??5)/10,aT=k=>Math.pow(K(k),2);/* LEVEL은 A 테이퍼 */
+const lin=(tb,u)=>{const x=cl(u,0,1)*(tb.length-1),i=Math.min(tb.length-2,x|0);return tb[i]+(tb[i+1]-tb[i])*(x-i);};
+/* 액센트: 트리거 4V → 4+ACCENT(0–10)V. 표의 보통/액센트 Vpp 비를 노브 최대일 때의 비로 쓴다 */
+const accG=(v,p,ratio)=>v.ac?1+(ratio-1)*K(p.acc):1;
+const T20=t=>t*3;/* 1/10(-20dB) 시간 → -60dB 시간 */
+const SQ=[205.3,304.4,369.6,522.7,540,800];
+class Sq48{constructor(fs){this.f=fs;this.p=new Float64Array(fs.length).map(()=>Math.random());}run(){let s=0;for(let j=0;j<this.f.length;j++){this.p[j]+=this.f[j]*ISR;if(this.p[j]>=1)this.p[j]-=1;s+=this.p[j]<.48?1:-1;}return s/this.f.length;}}
+/* 스윙 VCA: 엔벨로프가 작아지면 급히 닫히는 트랜지스터 VCA(근사) */
+const swing=(x,e)=>x*Math.max(0,e-.03)/(1-.03);
+const P={};
+/* ---- BD ---- */
+P.bd={init(v,p){v.sgN=9;v.r=new DKRes();v.lp=new DKOne();v.hp=new DKOne();v.am=0;v.sg=0;v.E=accG(v,p,10/3.5);},
+ run(v,p,S,ts){const E=v.E;
+  /* 펄스 셰이퍼: 모서리 스파이크 → 0.045배 평탄 → 1ms에 내려가는 모서리(-0.71V에서 잘림), Q43 끝(4.5ms)에 재트리거 펄스 */
+  let x=0;if(ts<.001){x=(Math.exp(-ts/.000067)*(1-.045)+.045)*E;}else if(ts<.0012)x=-Math.min(.71/4,.045*E)*Math.exp(-(ts-.001)/.00007);
+  if(Math.abs(ts-.0045)<ISR*.5)x+=.35*E;
+  if(ts<.0045)v.am=0;const amp=v.am;v.sg=Math.max(amp,v.sg*.99985);/* 공격 구간(129Hz)의 봉우리는 빼고 본체 진폭만 *//* 한숨: 진폭 추적, 약 200ms에 걸쳐 내려옴 */
+  const f=ts<.0045?129:56*Math.pow(2,2.5*Math.min(1,v.sg/(v.sgN*2.86))/12);/* 한숨 깊이: 액센트 최대 진폭(내부 약 30)에서 +2.5반음 */
+  const t20=lin([.12,.84,2.1],K(p.bdd));/* 공진 자체의 감쇠. 공격 봉우리 기준 1/10 측정이 표(50/300/800ms)와 맞도록 맞춤 */let y=v.r.run(x*14,f,ts<.0045?.012:T20(t20));v.am=Math.max(Math.abs(y),v.am*.999);
+  const vr=10000*(1-K(p.bdt));const fc=1/(2*Math.PI*(220+(vr*10000/(vr+10000)))*1e-7);y=v.lp.lp(y,fc);return v.hp.hp(y,5)*aT(p.bdl)*.028;}};
+/* ---- SD ---- */
+P.sd={init(v,p){v.r1=new DKRes();v.r2=new DKRes();v.h=new DKSvf();v.E=accG(v,p,10/3);},
+ run(v,p,S,ts){const x=v.t===1?v.E:0;const lo=v.r1.run(x*2.2,173,T20(.069)),hi=v.r2.run(x*2.2,336,T20(.022));const tn=K(p.sdt);
+  v.h.run(Math.random()*2-1,2750,.73);const nz=v.h.hp*Math.exp(-ts/.026)*v.E*K(p.sds)*.55;return ((lo*(1-tn)+hi*tn)*.9+nz)*aT(p.sdl)*.35;}};
+/* ---- 톰·콩가 ---- f범위(표 Low/High), 감쇠(1/10, 표), 노브 키, 액센트비 */
+const TL={lt:.9,mt:.8,ht:.94,lc:.94,mc:.8,hc:.94};/* 표의 보통 출력(3–3.5Vpp)에 맞춘 크기 */
+const TC={lt:[[80,90,100],.2,'lt',12/3.5,1],mt:[[120,135,160],.13,'mt',11/3,0],ht:[[165,185,220],.1,'ht',12/3.5,0],lc:[[165,185,220],.18,'lt',12/3.5,0],mc:[[250,280,310],.1,'mt',10/3,0],hc:[[370,400,455],.08,'ht',12/3.5,0]};/* 표의 TUNING 저·중·고 */
+for(const id in TC){const [ft,d,kk,ar,pink]=TC[id];P[id]={init(v,p){v.r=new DKRes();v.E=accG(v,p,ar);v.am=0;if(pink){v.pn=new DKPink();v.pl2=new DKOne();}},
+ run(v,p,S,ts){const x=v.t===1?v.E:0;const f=lin(ft,K(p[kk+'t']))*(1+.04*Math.min(1,v.am/2));/* 다이오드: 큰 진폭에서 처음 음이 조금 높다(근사 폭) */let y=v.r.run(x*2.2,f,T20(d));v.am=Math.max(Math.abs(y),v.am*.9995);
+  if(pink)y+=v.pl2.lp(v.pn.run(),400)*Math.exp(-ts/.086)*v.E*.35;return y*aT(p[kk+'l'])*.42*TL[id];}};}
+/* ---- RS / CL ---- */
+P.rs={init(v,p){v.r1=new DKRes();v.r2=new DKRes();v.h=new DKSvf();v.E=accG(v,p,10/3);},run(v,p,S,ts){const x=v.t===1?v.E:0;let s=v.r1.run(x*3,1667,.03)+v.r2.run(x*3,455,.04);
+ s=th(s*.1)*Math.exp(-ts/(.01/2.303));v.h.run(s,590,2.9);return v.h.hp*aT(p.rsl)*2.1;}};
+P.cl={init(v,p){v.r=new DKRes();v.E=accG(v,p,8/2.5);},run(v,p,S,ts){return v.r.run(v.t===1?v.E*2:0,2500,T20(.025))*aT(p.rsl)*.29;}};
+/* ---- CP / MA ---- */
+P.cp={init(v,p){v.b=new DKSvf();v.E=v.ac?Math.pow(10,K(p.acc)*4.4/20):1;},/* 액센트는 따로 들어가는 지수 이득(표의 보통 6Vpp 대비 근사 +4.4dB) */
+ run(v,p,S,ts){v.b.run(Math.random()*2-1,1250,1.85);const teeth=[0,.0103,.0206];let sw=0;for(const t0 of teeth)if(ts>=t0&&ts<t0+.0103)sw=Math.exp(-(ts-t0)/.0385);if(ts>=.03)sw=Math.exp(-(ts-.03)/.0385);
+  const g=Math.exp(10*(sw-1));const rv=.6*Math.exp(-ts/.07);/* 잔향 VCA: 공칭 τ 47ms, 표의 100ms에 맞춤 */return v.b.bp*(g+rv)*v.E*aT(p.cpl)*1.3;}};
+P.ma={init(v,p){v.h=new DKSvf();v.E=accG(v,p,5/3);},run(v,p,S,ts){v.h.run(Math.random()*2-1,10600,2.3);const d=v.ac?.035:.025;const e=(1-Math.exp(-ts/.0015))*Math.exp(-ts/(d/2.303));return v.h.hp*e*v.E*aT(p.cpl)*.6;}};
+/* ---- CB ---- */
+P.cb={init(v,p){v.o=new Sq48([540,800]);v.b=new DKSvf();v.E=accG(v,p,12/3.5);},run(v,p,S,ts){const e=.8*Math.exp(-ts/.01)+.2*Math.exp(-ts/.07);v.b.run(v.o.run(),850,4);
+ return swing(v.b.bp*.8+v.o.run()*.12,1)*e*v.E*aT(p.cbl)*.56;}};
+/* ---- CY / OH / CH ---- */
+const metalSrc=v=>{v.o=new Sq48(SQ);v.b1=new DKSvf();v.b2=new DKSvf();};
+P.cy={init(v,p){metalSrc(v);v.h2=new DKSvf();v.h3=new DKSvf();v.E=accG(v,p,2);},
+ run(v,p,S,ts){const x=v.o.run();v.b1.run(x,3440,2);v.b2.run(x,7100,2);const t20=lin([.44,1,1.5],K(p.cyd));
+  const lo=swing(v.b1.bp,Math.exp(-ts/(t20/2.303)));v.h2.run(v.b2.bp,8800,1);const mid=swing(v.h2.hp,Math.exp(-ts/.12));v.h3.run(v.b2.bp,10500,1.6);const hi=swing(v.h3.hp,Math.exp(-ts/.05));
+  return (lo*1.2+mid*1.6+hi*2.2*(1-.85*K(p.cyt)))*v.E*aT(p.cyl)*.88;}};
+P.oh={choke:'hh',open:true,init(v,p){metalSrc(v);v.h=new DKSvf();v.h2=new DKOne();v.E=accG(v,p,2);v.T=lin([.09,.45,.6],K(p.ohd))/.9;},/* 거의 직선 방전: 1/10 시점에서 맞춤 */
+ run(v,p,S,ts){const x=v.o.run();v.b2.run(x,7100,2);v.h.run(v.b2.bp,7800,2.5);const e=Math.max(0,1-ts/v.T);if(e<=0){v.dead=true;return 0;}return v.h2.hp(swing(v.h.hp,e),8700)*v.E*aT(p.ohl)*4.2;}};
+P.ch={choke:'hh',init(v,p){metalSrc(v);v.h=new DKSvf();v.h2=new DKOne();v.E=accG(v,p,2);},
+ run(v,p,S,ts){const x=v.o.run();v.b2.run(x,7100,2);v.h.run(v.b2.bp,11700,2.5);return v.h2.hp(swing(v.h.hp,Math.exp(-ts/(.06/2.303))),10300)*v.E*aT(p.chl)*9.6;}};
+/* 패드 배치(역할 순서): 0 BD, 1 LC, 2 SD, 3 RS, 4 CP, 5 CH, 6 OH, 7 CY, 8 LT, 9 MT, 10 HT, 11 CB, 12 CL, 13 MA, 14 MC, 15 HC */
+const pads=[P.bd,P.lc,P.sd,P.rs,P.cp,P.ch,P.oh,P.cy,P.lt,P.mt,P.ht,P.cb,P.cl,P.ma,P.mc,P.hc];
+dkRegister('tr808',{pads,gain:1});})();
 
 /* ===================== Roland TR-909 (tr909) =====================
    기준: Roland TR-909 Service Notes(1984, 부품값과 회로도), 실기 측정값(AudioRealism 녹음 격자, Lemus ro-drums-909 문서의 측정표·펌웨어 액센트 표),
@@ -2471,92 +2464,6 @@ HOOK.cr78={prep(S,p){const b=K(p.bal);S.crBd=Math.min(1,2*(1-b));S.crHi=Math.min
 const ini=ENG.cr78[0];ENG.cr78[0]=(v,p,S)=>{ini(v,p,S);if(!v.dead&&v.ac)v.g=Math.pow(10,K(p.acc)*6/20);};/* ACCENT 최대 약 +6dB(근사) */
 })();
 
-/* ===================== 드럼 머신 (회로 재현): drm =====================
-   기계: 0 TR-808, 1 TR-909, 2 CR-78, 3 Simmons SDS-V. 패드 16개(36번 노트부터)를 기계마다 실제 악기에 대응시킨다.
-   기준 자료
-   - TR-808: Roland TR-808 서비스 노트(브리지드-T 공진기로 만든 BD·SD·톰·콩가·림·클라베, 사각파 발진기 6개의 금속음),
-     K. Werner, J. Abel, J. Smith "A Physically-Informed, Circuit-Bendable, Digital Model of the Roland TR-808 Bass Drum Circuit"(DAFx-14),
-     K. Werner "The TR-808 Cymbal: a Physically-Informed, Circuit-Bendable, Digital Model"(ICMC 2014)
-   - TR-909: 서비스 노트(BD·SD·톰은 아날로그 VCO와 피치 엔벨로프, 림·클랩은 808 방식, 하이햇·심벌은 6비트 PCM)
-   - CR-78: 서비스 노트(공진기와 노이즈 회로), SDS-V: 사용 설명서(VCO 피치 벤드 + 노이즈 필터 믹스)
-   근사: 공진기의 정확한 부품값 대신 알려진 공진 주파수·감쇠 시간을 쓴다. 909 하이햇·심벌의 원래 샘플은 없으므로 금속성 합성음을 6비트로 줄여 흉내 낸다.
-   CR-78과 SDS-V는 공개 회로 해석이 적어 소리 구조만 따른 근사다 */
-/* 브리지드-T를 2극 공진기로: 트리거 펄스가 들어오면 감쇠 사인으로 울린다. f, 감쇠 시간(초, -60dB) */
-class DRes{constructor(){this.y1=0;this.y2=0;}
- run(x,f,t60){const w=2*Math.PI*Math.min(f,SR*.45)*ISR,r=Math.exp(-6.9078/(Math.max(.002,t60)*SR));const y=x*Math.sin(w)+2*r*Math.cos(w)*this.y1-r*r*this.y2;this.y2=this.y1;this.y1=y;return y;}}
-const DM808=[205.3,304.4,369.6,522.7,540,800];/* 808 금속음 발진기 6개(서비스 노트) */
-function drmMet(v,f){let m=0;for(let j=0;j<6;j++){v.mp[j]+=DM808[j]*f*ISR;if(v.mp[j]>=1)v.mp[j]-=1;m+=v.mp[j]<.5?1:-1;}return m/6;}
-const DRMN=[['bass drum','bd long','snare','rim shot','hand clap','closed hat','open hat','cymbal','low tom','mid tom','hi tom','cowbell','claves','maracas','hi conga','low conga'],
- ['bass drum','bd long','snare','rim shot','hand clap','closed hat','open hat','ride','low tom','mid tom','hi tom','crash','rim 2','clap 2','tom l 2','tom h 2'],
- ['bass drum','bd long','snare','rim shot','guiro','closed hat','open hat','cymbal','low bongo','hi bongo','conga','cowbell','tambourine','maracas','metal beat','accent bd'],
- ['bass drum','bd deep','snare','rim','clap','closed hat','open hat','cymbal','tom 1','tom 2','tom 3','tom 4','zap','snare 2','tom 5','sweep']];
-function drmI(v,p,S){const pad=((v.n-36)%16+16)%16,mc=p.kit|0;v.pad=pad;v.mc=mc;v.t=0;v.S=S;
- v.tn=Math.pow(2,((p.tune||0)+(p['t'+pad]||0))/12);v.dc=(p.dec??1)*(p['d'+pad]??1);v.g=v.vel*(v.ac?1+(p.acc??.5):1)*(p['l'+pad]??1);
- const pn=p['n'+pad]||0;v.pl=Math.cos((pn+1)*Math.PI/4);v.pr=Math.sin((pn+1)*Math.PI/4);
- v.quiet=0;v.r1=new DRes();v.r2=new DRes();v.r3=new DRes();v.f1=new SVF();v.f2=new SVF();v.f3=new SVF();v.mp=new Float64Array(6).map(()=>Math.random());v.ph=0;v.ph2=0;v.e=1;v.e2=1;v.q=0;v.qc=0;
- /* 하이햇 초크: 닫힌 햇이 열린 햇을 끊는다(808·909·CR-78 공통 회로) */
- if(pad===5&&S.drmOH&&!S.drmOH.dead)S.drmOH.kill=1;if(pad===6)S.drmOH=v;}
-function drmRel(v){}
-function drmR(v,p,k,S){const t=v.t++,ts=t*ISR,mc=v.mc,pad=v.pad,tn=v.tn,dc=v.dc;let s=0;const nz=Math.random()*2-1;const imp=t===0?1:0;/* 트리거: 단일 표본 임펄스(공진기 진폭이 곧 레벨) */
- const E=(t60)=>Math.exp(-6.9078*ts/(t60*dc));/* 감쇠 값은 -60dB까지 걸리는 시간(초) */
- if(mc===0){/* ---- TR-808 ---- */
-  switch(pad){
-  case 0:case 1:{/* BD: 공진 약 56Hz, 시작 직후 피치가 조금 높았다가 내려온다(Werner). 톤은 뒤 저역 통과, 높은 레벨에서 둥근 클리핑 */
-   const f=(pad?49:56)*tn*(1+.07*Math.exp(-ts/.012));s=v.r1.run(imp,f,(pad?2.2:.8)*dc);v.f1.run(s,gtan(p.tone?200+p.tone*4800:2600),1.4);s=th(v.f1.lp*1.6)*.9;break;}
-  case 2:{/* SD: 공진기 약 238Hz·476Hz(톤 노브가 비율), 노이즈는 고역 통과 후 스내피 엔벨로프 */
-   const a=v.r1.run(imp,238*tn,.16*dc),b=v.r2.run(imp,476*tn,.1*dc);v.f1.run(nz,gtan(1800),1);const sn_=v.f1.hp*E(.25)*(p.snp??.6);s=a*.6+b*.35+sn_*.9;break;}
-  case 3:{/* RS: 455Hz·1667Hz 공진을 섞어 클리퍼와 고역 통과에 */
-   const a=v.r1.run(imp,455*tn,.02*dc),b=v.r2.run(imp,1667*tn,.02*dc);v.f1.run(th((a+b)*3),gtan(900),1);s=v.f1.hp*.8;break;}
-  case 4:{/* CP: 노이즈 → 대역 통과 약 1kHz, 톱니 모양 엔벨로프 세 번(약 10ms 간격) 뒤 잔향 꼬리 */
-   const b=ts<.03?Math.exp(-((ts%.0105)/.0032)):0,tail=ts>.02?.75*Math.exp(-(ts-.02)/(.11*dc)):0;v.f1.run(nz,gtan(1000*tn),.55);s=v.f1.bp*Math.max(b,tail)*2.2;if(ts>.05&&tail<1e-4)v.dead=true;break;}
-  case 5:case 6:case 7:{/* 햇·심벌: 사각파 6개 합 → 대역 통과 3.44kHz → 고역 통과 7.1kHz(햇). 심벌은 저·중·고 세 갈래(Werner) */
-   const m=drmMet(v,tn);v.f1.run(m,gtan(3440),1.3);if(pad<7){v.f2.run(v.f1.bp,gtan(7100),1.2);s=v.f2.hp*E(pad===5?.09:.7)*3;}
-   else{v.f2.run(m,gtan(7100),1.2);v.f3.run(v.f1.bp,gtan(3440),1);const lo=v.f3.bp*E(2.2),hi=v.f2.hp*E(1)*(1+(p.tone||0));s=(lo*.9+hi*1.6)*1.6;}break;}
-  case 8:case 9:case 10:{/* 톰: 브리지드-T, 엔벨로프로 피치가 조금 내려오고 핑크 계열 노이즈가 조금 섞인다 */
-   const f=[85,125,175][pad-8]*tn*(1+.12*Math.exp(-ts/.02));s=v.r1.run(imp,f,.38*dc);v.f1.run(nz,gtan(800),1);s+=v.f1.lp*E(.2)*.12;break;}
-  case 11:{/* CB: 540Hz·800Hz 사각파 → 대역 통과, 두 단계 감쇠 */
-   v.ph=(v.ph+540*tn*ISR)%1;v.ph2=(v.ph2+800*tn*ISR)%1;const x=((v.ph<.5?1:-1)+(v.ph2<.5?1:-1))*.5;v.f1.run(x,gtan(1200*tn),.9);s=v.f1.bp*(ts<.008?1:.35+.65*Math.exp(-(ts-.008)/.004))*E(.6)*1.6;break;}
-  case 12:s=v.r1.run(imp,2500*tn,.03*dc);break;/* CL: 2.5kHz 공진 */
-  case 13:{v.f1.run(nz,gtan(5000),1);s=v.f1.hp*(ts<.002?ts/.002:E(.12))*.9;break;}/* MA: 고역 통과 노이즈 짧게 */
-  case 14:case 15:s=v.r1.run(imp,(pad===14?370:250)*tn,.18*dc);break;/* 콩가: 공진 짧게, 노이즈 없음 */
-  }}
- else if(mc===1){/* ---- TR-909 ---- */
-  switch(pad){
-  case 0:case 1:{/* BD: VCO 피치 엔벨로프(약 30ms에 200Hz대에서 50Hz대로), 정형된 삼각→사인, 어택 클릭(펄스+노이즈) */
-   const f=(pad?45:52)*tn*(1+3.2*Math.exp(-ts/.028));v.ph=(v.ph+f*ISR)%1;const tri=1-4*Math.abs(v.ph-.5);s=Math.sin(tri*1.5708)*E(pad?1.6:.7);
-   if(ts<.004)s+=(nz*.5+(ts<.0007?1:0))*(1-ts/.004)*(p.tone??.5);s=th(s*1.3);break;}
-  case 2:{/* SD: 삼각 VCO 두 개(약 180·330Hz)에 짧은 피치 벤드, 노이즈는 톤 필터 뒤 스내피 */
-   const b=1+.25*Math.exp(-ts/.01);v.ph=(v.ph+180*tn*b*ISR)%1;v.ph2=(v.ph2+330*tn*b*ISR)%1;const o=(1-4*Math.abs(v.ph-.5))*.6+(1-4*Math.abs(v.ph2-.5))*.4;
-   v.f1.run(nz,gtan(3000+(p.tone||0)*4000),.8);s=o*E(.3)*.7+v.f1.lp*E(.4)*(p.snp??.6)*.9;break;}
-  case 3:case 12:{const a=v.r1.run(imp,(pad===3?470:820)*tn,.02*dc),b=v.r2.run(imp,1700*tn,.018*dc);v.f1.run(th((a+b)*3),gtan(1000),1);s=v.f1.hp*.8;break;}
-  case 4:case 13:{const b=ts<.03?Math.exp(-((ts%.0105)/.003)):0,tail=ts>.02?.7*Math.exp(-(ts-.02)/(.13*dc)):0;v.f1.run(nz,gtan((pad===4?1100:1500)*tn),.5);s=v.f1.bp*Math.max(b,tail)*2.2;if(ts>.05&&tail<1e-4)v.dead=true;break;}
-  case 5:case 6:case 7:case 11:{/* 하이햇·라이드·크래시: 원래 6비트 PCM. 금속성 합성음을 만들고 6비트로 줄인다(근사) */
-   const m=drmMet(v,tn*(pad===7?1.15:pad===11?.9:1.32));v.f1.run(m+nz*(pad===11?.6:.25),gtan(pad===7?5000:7600),1);const env=E(pad===5?.1:pad===6?.9:pad===7?2.5:3);
-   if(++v.qc>=2){v.qc=0;v.q=Math.round(v.f1.hp*env*31)/31;}s=v.q*2.4;break;}
-  case 8:case 9:case 10:case 14:case 15:{/* 톰: VCO 피치 벤드 + 노이즈 */
-   const fb=[90,130,180,70,220][[8,9,10,14,15].indexOf(pad)];const f=fb*tn*(1+.5*Math.exp(-ts/.05));v.ph=(v.ph+f*ISR)%1;const tri=1-4*Math.abs(v.ph-.5);v.f1.run(nz,gtan(f*4),1);s=(Math.sin(tri*1.5708)+v.f1.lp*.25)*E(.8);break;}
-  }}
- else if(mc===2){/* ---- CR-78 (근사) ---- */
-  switch(pad){
-  case 0:case 1:case 15:{const f=(pad===1?55:68)*tn;s=v.r1.run(imp,f,(pad===1?.7:.25)*dc)*(pad===15?1.3:1);break;}
-  case 2:{const a=v.r1.run(imp,290*tn,.1*dc);v.f1.run(nz,gtan(2500),1);s=a*.5+v.f1.bp*E(.3)*(p.snp??.6)*1.2;break;}
-  case 3:s=v.r1.run(imp,1200*tn,.025*dc)*.9;break;
-  case 4:{/* 귀로: 노이즈 펄스 열(약 60ms 동안 15개) */const g=ts<.07?((ts*220)%1<.45?1:0):0;v.f1.run(nz,gtan(2200),2);s=v.f1.bp*g*1.4;if(ts>.08)v.dead=true;break;}
-  case 5:case 6:case 7:case 14:{v.f1.run(nz,gtan(pad===14?3000:8000),pad===14?1.5:1);s=(pad===14?v.f1.bp:v.f1.hp)*E(pad===5?.08:pad===6?.6:pad===7?1.8:.35)*1.1;break;}
-  case 8:case 9:case 10:s=v.r1.run(imp,[280,420,190][pad-8]*tn,.12*dc);break;
-  case 11:{v.ph=(v.ph+800*tn*ISR)%1;v.f1.run(v.ph<.5?1:-1,gtan(1500),1);s=v.f1.bp*E(.35)*1.2;break;}
-  case 12:case 13:{v.f1.run(nz,gtan(7000),1);s=v.f1.hp*(ts<.004?ts/.004:E(pad===12?.4:.15));break;}
-  }}
- else{/* ---- Simmons SDS-V (근사): VCO 피치 벤드 + 노이즈 필터, 믹스 ---- */
-  const tone=[60,50,200,600,0,0,0,0,110,150,200,260,400,230,330,90][pad]*tn;
-  if(pad>=4&&pad<=7){v.f1.run(nz,gtan(pad===4?1200:8000),pad===4?.6:1);s=(pad===4?v.f1.bp:v.f1.hp)*E([.4,.1,.7,2][pad-4])*1.3;}
-  else{const bend=pad===12?4:pad===15?-.6:1.2;const f=tone*Math.max(.3,1+bend*Math.exp(-ts/(pad===15?.3:.06)));v.ph=(v.ph+f*ISR)%1;v.f1.run(nz,gtan(f*6),1);
-   s=(sn(v.ph)*.8+v.f1.lp*(pad===2||pad===13?.8:.25))*E(pad===1?1.6:pad===2?.45:.9);}}
- s*=v.g;v.quiet=Math.max(Math.abs(s),v.quiet*.9995);if(ts>.05&&v.quiet<1e-4)v.dead=true;if(ts>8)v.dead=true;return s*.55;}/* 피크 추적이 -80dB 아래로 내려가면 끝 */
-Object.assign(ENG,{drm:[drmI,drmR,drmRel,null]});POLY.drm=24;
-/* 드라이브와 출력 톤(기기 전체) */
-HOOK.drm={post(S,p,k,L,R,n){const dr=p.drv||0;if(dr<=0)return;for(let i=0;i<n;i++){L[i]=th(L[i]*(1+dr*5))/(1+dr*.8);R[i]=th(R[i]*(1+dr*5))/(1+dr*.8);}}};
-
 /* ===================== 피아노 (물리 모델): pno =====================
    기준: J. Bank, V. Välimäki 외 "Physics-based sound synthesis of the piano"(Helsinki Univ. of Technology, 2000),
    J. Rauhala, V. Välimäki "Tunable dispersion filter design for piano synthesis"(IEEE SPL 2006),
@@ -2669,6 +2576,85 @@ function cym(id,closed){const q=k=>id+k;return{choke:closed!=null?'hh':null,open
 const pads=new Array(16).fill(null);pads[0]=drum('b');pads[2]=drum('s');pads[8]=drum('t1');pads[9]=drum('t2');pads[10]=drum('t3');
 pads[5]=cym('h',true);pads[6]=cym('h',false);pads[7]=cym('c',null);
 dkRegister('sdsv',{pads,gain:.6});})();
+
+/* ===================== Roland TR-808 (tr808) =====================
+   기준: Roland TR-808 Service Notes(1981, 회로도와 14쪽 기준값 표: 음색별 음정, 1/10까지 감쇠, 보통/액센트 출력 Vpp),
+   K. J. Werner·J. Abel·J. O. Smith "A Physically-Informed, Circuit-Bendable, Digital Model of the Roland TR-808 Bass Drum Circuit"(DAFx-14),
+   같은 저자들의 TR-808 심벌 논문(ICMC/SMC 2014), Werner 박사 논문(Stanford 2016), Norgatronics의 808 스네어 해석.
+   - 트리거: 약 1ms, 보통 4V, 액센트 스텝은 ACCENT 노브에 따라 4–14V. 소리 차이는 트리거 높이로만 생긴다(클랩만 따로 지수 이득 입력)
+   - BD: 펄스 셰이퍼(올라가는 모서리는 그대로, 곧 0.045배로 가라앉고, 내려가는 모서리는 다이오드로 -0.71V에서 잘림) → 브리지드-T 공진(56Hz, 서비스 노트)
+     · 공격: Q43이 약 4.5ms 동안 R165를 단락시켜 공진이 약 129Hz로 반 주기 남짓 울림 → 꺼질 때 C39 재트리거 펄스가 기본 주파수로 다시 친다
+     · 한숨: R161 누설로 진폭이 클 때 주파수가 최대 약 +2.5반음 올라갔다가 약 200ms에 걸쳐 내려옴(진폭 의존, 액센트일수록 깊고 김)
+     · DECAY: 1/10까지 50/300/800ms(노브 최소/중간/최대, 표). TONE: R171 220Ω + (10k∥VR5)와 0.1µF의 저역 통과(약 305Hz–7.2kHz)
+   - SD: 브리지드-T 둘(1981년 6월 변경 후 값 173Hz Q16, 336Hz Q10. 표의 238/476Hz는 변경 전 값), TONE은 두 발진기 비율,
+     SNAPPY는 잡음 크기(2.75kHz Q0.73 고역 통과 잡음)
+   - 톰·콩가: 브리지드-T + 되먹임단. 음정 범위와 감쇠는 표(LT 80–100Hz 200ms … HC 370–455Hz 80ms). 큰 진폭에서 다이오드가 저항을 낮춰 처음 음이 높다.
+     실기는 채널마다 TOM/CONGA 스위치로 한쪽만 쓰지만 여기서는 두 소리를 다른 패드에 두고 노브(TUNING, LEVEL)를 같이 쓴다. LT에만 핑크 잡음(τ 86ms, 400Hz 저역)
+   - RS 1667Hz + 455Hz → 스윙 VCA(클립, 10ms) → 약 590Hz Q2.9 고역. CL 2500Hz 25ms. 실기 스위치 RS/CL, CP/MA도 패드를 나누고 LEVEL을 같이 씀
+   - CP: 잡음 → 1.25kHz Q1.85 대역 → 톱니 엔벨로프(30ms 창 안에서 빠른 톱니 셋 + 마지막 긴 톱니, 트랜지스터 지수 변환) + 잔향 VCA(τ 47ms)
+   - MA: 잡음 → 짧은 게이트 → 10.6kHz Q2.3 고역(25/35ms)
+   - CB: 540·800Hz 사각파(듀티 48%) → VCA(빠른 τ 10ms + 느린 τ 70ms) → 대역 통과
+   - CY·OH·CH: 사각파 여섯(205.3, 304.4, 369.6, 522.7, 540, 800Hz) → 대역 통과 3.44kHz·7.1kHz.
+     CY는 세 갈래(낮은 대역은 DECAY 노브, 위 두 대역은 고정, 가장 밝은 대역이 가장 빨리), TONE은 주로 셋째 갈래를 줄임.
+     OH는 7.1kHz 대역 → VCA(전류 거울 방전이라 거의 직선으로 떨어짐, 90/450/600ms) → 7.8kHz Q2.5 고역. CH는 11.7kHz Q2.5 고역, 50ms. CH가 OH를 바로 끊는다
+   근사: 브리지드-T와 스윙 VCA는 표의 주파수·감쇠·레벨에 맞춘 소신호 모델(Werner의 파동 디지털 필터 수준은 아님),
+   클랩 톱니 간격(약 10ms, 측정 자료 없음), 카우벨 대역 통과 중심(회로 판독 불가, 약 850Hz Q4 추정), 톰의 다이오드 피치 하강 폭(최대 약 15%) */
+(()=>{
+const K=v=>(v??5)/10,aT=k=>Math.pow(K(k),2);/* LEVEL은 A 테이퍼 */
+const lin=(tb,u)=>{const x=cl(u,0,1)*(tb.length-1),i=Math.min(tb.length-2,x|0);return tb[i]+(tb[i+1]-tb[i])*(x-i);};
+/* 액센트: 트리거 4V → 4+ACCENT(0–10)V. 표의 보통/액센트 Vpp 비를 노브 최대일 때의 비로 쓴다 */
+const accG=(v,p,ratio)=>v.ac?1+(ratio-1)*K(p.acc):1;
+const T20=t=>t*3;/* 1/10(-20dB) 시간 → -60dB 시간 */
+const SQ=[205.3,304.4,369.6,522.7,540,800];
+class Sq48{constructor(fs){this.f=fs;this.p=new Float64Array(fs.length).map(()=>Math.random());}run(){let s=0;for(let j=0;j<this.f.length;j++){this.p[j]+=this.f[j]*ISR;if(this.p[j]>=1)this.p[j]-=1;s+=this.p[j]<.48?1:-1;}return s/this.f.length;}}
+/* 스윙 VCA: 엔벨로프가 작아지면 급히 닫히는 트랜지스터 VCA(근사) */
+const swing=(x,e)=>x*Math.max(0,e-.03)/(1-.03);
+const P={};
+/* ---- BD ---- */
+P.bd={init(v,p){v.sgN=9;v.r=new DKRes();v.lp=new DKOne();v.hp=new DKOne();v.am=0;v.sg=0;v.E=accG(v,p,10/3.5);},
+ run(v,p,S,ts){const E=v.E;
+  /* 펄스 셰이퍼: 모서리 스파이크 → 0.045배 평탄 → 1ms에 내려가는 모서리(-0.71V에서 잘림), Q43 끝(4.5ms)에 재트리거 펄스 */
+  let x=0;if(ts<.001){x=(Math.exp(-ts/.000067)*(1-.045)+.045)*E;}else if(ts<.0012)x=-Math.min(.71/4,.045*E)*Math.exp(-(ts-.001)/.00007);
+  if(Math.abs(ts-.0045)<ISR*.5)x+=.35*E;
+  if(ts<.0045)v.am=0;const amp=v.am;v.sg=Math.max(amp,v.sg*.99985);/* 공격 구간(129Hz)의 봉우리는 빼고 본체 진폭만 *//* 한숨: 진폭 추적, 약 200ms에 걸쳐 내려옴 */
+  const f=ts<.0045?129:56*Math.pow(2,2.5*Math.min(1,v.sg/(v.sgN*2.86))/12);/* 한숨 깊이: 액센트 최대 진폭(내부 약 30)에서 +2.5반음 */
+  const t20=lin([.12,.84,2.1],K(p.bdd));/* 공진 자체의 감쇠. 공격 봉우리 기준 1/10 측정이 표(50/300/800ms)와 맞도록 맞춤 */let y=v.r.run(x*14,f,ts<.0045?.012:T20(t20));v.am=Math.max(Math.abs(y),v.am*.999);
+  const vr=10000*(1-K(p.bdt));const fc=1/(2*Math.PI*(220+(vr*10000/(vr+10000)))*1e-7);y=v.lp.lp(y,fc);return v.hp.hp(y,5)*aT(p.bdl)*.028;}};
+/* ---- SD ---- */
+P.sd={init(v,p){v.r1=new DKRes();v.r2=new DKRes();v.h=new DKSvf();v.E=accG(v,p,10/3);},
+ run(v,p,S,ts){const x=v.t===1?v.E:0;const lo=v.r1.run(x*2.2,173,T20(.069)),hi=v.r2.run(x*2.2,336,T20(.022));const tn=K(p.sdt);
+  v.h.run(Math.random()*2-1,2750,.73);const nz=v.h.hp*Math.exp(-ts/.026)*v.E*K(p.sds)*.55;return ((lo*(1-tn)+hi*tn)*.9+nz)*aT(p.sdl)*.35;}};
+/* ---- 톰·콩가 ---- f범위(표 Low/High), 감쇠(1/10, 표), 노브 키, 액센트비 */
+const TL={lt:.9,mt:.8,ht:.94,lc:.94,mc:.8,hc:.94};/* 표의 보통 출력(3–3.5Vpp)에 맞춘 크기 */
+const TC={lt:[[80,90,100],.2,'lt',12/3.5,1],mt:[[120,135,160],.13,'mt',11/3,0],ht:[[165,185,220],.1,'ht',12/3.5,0],lc:[[165,185,220],.18,'lt',12/3.5,0],mc:[[250,280,310],.1,'mt',10/3,0],hc:[[370,400,455],.08,'ht',12/3.5,0]};/* 표의 TUNING 저·중·고 */
+for(const id in TC){const [ft,d,kk,ar,pink]=TC[id];P[id]={init(v,p){v.r=new DKRes();v.E=accG(v,p,ar);v.am=0;if(pink){v.pn=new DKPink();v.pl2=new DKOne();}},
+ run(v,p,S,ts){const x=v.t===1?v.E:0;const f=lin(ft,K(p[kk+'t']))*(1+.04*Math.min(1,v.am/2));/* 다이오드: 큰 진폭에서 처음 음이 조금 높다(근사 폭) */let y=v.r.run(x*2.2,f,T20(d));v.am=Math.max(Math.abs(y),v.am*.9995);
+  if(pink)y+=v.pl2.lp(v.pn.run(),400)*Math.exp(-ts/.086)*v.E*.35;return y*aT(p[kk+'l'])*.42*TL[id];}};}
+/* ---- RS / CL ---- */
+P.rs={init(v,p){v.r1=new DKRes();v.r2=new DKRes();v.h=new DKSvf();v.E=accG(v,p,10/3);},run(v,p,S,ts){const x=v.t===1?v.E:0;let s=v.r1.run(x*3,1667,.03)+v.r2.run(x*3,455,.04);
+ s=th(s*.1)*Math.exp(-ts/(.01/2.303));v.h.run(s,590,2.9);return v.h.hp*aT(p.rsl)*2.1;}};
+P.cl={init(v,p){v.r=new DKRes();v.E=accG(v,p,8/2.5);},run(v,p,S,ts){return v.r.run(v.t===1?v.E*2:0,2500,T20(.025))*aT(p.rsl)*.29;}};
+/* ---- CP / MA ---- */
+P.cp={init(v,p){v.b=new DKSvf();v.E=v.ac?Math.pow(10,K(p.acc)*4.4/20):1;},/* 액센트는 따로 들어가는 지수 이득(표의 보통 6Vpp 대비 근사 +4.4dB) */
+ run(v,p,S,ts){v.b.run(Math.random()*2-1,1250,1.85);const teeth=[0,.0103,.0206];let sw=0;for(const t0 of teeth)if(ts>=t0&&ts<t0+.0103)sw=Math.exp(-(ts-t0)/.0385);if(ts>=.03)sw=Math.exp(-(ts-.03)/.0385);
+  const g=Math.exp(10*(sw-1));const rv=.6*Math.exp(-ts/.07);/* 잔향 VCA: 공칭 τ 47ms, 표의 100ms에 맞춤 */return v.b.bp*(g+rv)*v.E*aT(p.cpl)*1.3;}};
+P.ma={init(v,p){v.h=new DKSvf();v.E=accG(v,p,5/3);},run(v,p,S,ts){v.h.run(Math.random()*2-1,10600,2.3);const d=v.ac?.035:.025;const e=(1-Math.exp(-ts/.0015))*Math.exp(-ts/(d/2.303));return v.h.hp*e*v.E*aT(p.cpl)*.6;}};
+/* ---- CB ---- */
+P.cb={init(v,p){v.o=new Sq48([540,800]);v.b=new DKSvf();v.E=accG(v,p,12/3.5);},run(v,p,S,ts){const e=.8*Math.exp(-ts/.01)+.2*Math.exp(-ts/.07);v.b.run(v.o.run(),850,4);
+ return swing(v.b.bp*.8+v.o.run()*.12,1)*e*v.E*aT(p.cbl)*.56;}};
+/* ---- CY / OH / CH ---- */
+const metalSrc=v=>{v.o=new Sq48(SQ);v.b1=new DKSvf();v.b2=new DKSvf();};
+P.cy={init(v,p){metalSrc(v);v.h2=new DKSvf();v.h3=new DKSvf();v.E=accG(v,p,2);},
+ run(v,p,S,ts){const x=v.o.run();v.b1.run(x,3440,2);v.b2.run(x,7100,2);const t20=lin([.44,1,1.5],K(p.cyd));
+  const lo=swing(v.b1.bp,Math.exp(-ts/(t20/2.303)));v.h2.run(v.b2.bp,8800,1);const mid=swing(v.h2.hp,Math.exp(-ts/.12));v.h3.run(v.b2.bp,10500,1.6);const hi=swing(v.h3.hp,Math.exp(-ts/.05));
+  return (lo*1.2+mid*1.6+hi*2.2*(1-.85*K(p.cyt)))*v.E*aT(p.cyl)*.88;}};
+P.oh={choke:'hh',open:true,init(v,p){metalSrc(v);v.h=new DKSvf();v.h2=new DKOne();v.E=accG(v,p,2);v.T=lin([.09,.45,.6],K(p.ohd))/.9;},/* 거의 직선 방전: 1/10 시점에서 맞춤 */
+ run(v,p,S,ts){const x=v.o.run();v.b2.run(x,7100,2);v.h.run(v.b2.bp,7800,2.5);const e=Math.max(0,1-ts/v.T);if(e<=0){v.dead=true;return 0;}return v.h2.hp(swing(v.h.hp,e),8700)*v.E*aT(p.ohl)*4.2;}};
+P.ch={choke:'hh',init(v,p){metalSrc(v);v.h=new DKSvf();v.h2=new DKOne();v.E=accG(v,p,2);},
+ run(v,p,S,ts){const x=v.o.run();v.b2.run(x,7100,2);v.h.run(v.b2.bp,11700,2.5);return v.h2.hp(swing(v.h.hp,Math.exp(-ts/(.06/2.303))),10300)*v.E*aT(p.chl)*9.6;}};
+/* 패드 배치(역할 순서): 0 BD, 1 LC, 2 SD, 3 RS, 4 CP, 5 CH, 6 OH, 7 CY, 8 LT, 9 MT, 10 HT, 11 CB, 12 CL, 13 MA, 14 MC, 15 HC */
+const pads=[P.bd,P.lc,P.sd,P.rs,P.cp,P.ch,P.oh,P.cy,P.lt,P.mt,P.ht,P.cb,P.cl,P.ma,P.mc,P.hc];
+dkRegister('tr808',{pads,gain:1});})();
 
 /* ===================== Roland TR-909 (tr909) =====================
    기준: Roland TR-909 Service Notes(1984, 부품값과 회로도), 실기 측정값(AudioRealism 녹음 격자, Lemus ro-drums-909 문서의 측정표·펌웨어 액센트 표),
@@ -3302,23 +3288,6 @@ function dxP(alg,fb,ops,g){const p=Object.assign({dalg:alg-1,dfb:fb,dosc:1,dlr:3
   '귀로 게이트 길이, 탬버린 탱크 주파수, 카우벨 탱크 값(회로도에서 흐림), 액센트 양은 근사. 나머지는 공장 교정표 값');
  if(m){m.drum=1;m.scene='drum';m.padN=()=>N;m.code='CR–78';m.name='cr-78';}})();
 
-/* ---- 드럼 머신 (회로 재현): TR-808, TR-909, CR-78, SDS-V ---- 엔진은 eng/drm.js */
-(()=>{const MN=['tr-808','tr-909','cr-78','sds-v'];
- const o={kit:['machine',0,3,0,'sel',MN],tune:['tune',-12,12,0],dec:['decay',.2,3,1,'exp'],tone:['tone',0,1,.5],snp:['snappy',0,1,.6],acc:['accent',0,1,.5],drv:['drive',0,1,0]};
- for(let i=0;i<16;i++){o['t'+i]=['pad '+(i+1)+' tune',-24,24,0];o['d'+i]=['pad '+(i+1)+' decay',.1,4,1,'exp'];o['l'+i]=['pad '+(i+1)+' level',0,1.5,1];o['n'+i]=['pad '+(i+1)+' pan',-1,1,0];}
- dedSP('drm',o);EK.drm=['kit','tune','dec','tone','snp','acc','drv',...[...Array(16).keys()].flatMap(i=>['t'+i,'d'+i,'l'+i,'n'+i])];
- const pages=[['kit',['kit','tune','dec','tone']],['pad',null],['out',['snp','acc','drv','vol']]];
- const padN=p=>(typeof DRMN!=='undefined'?DRMN:null)||null;
- const names=[['bass drum','bd long','snare','rim shot','hand clap','closed hat','open hat','cymbal','low tom','mid tom','hi tom','cowbell','claves','maracas','hi conga','low conga'],
-  ['bass drum','bd long','snare','rim shot','hand clap','closed hat','open hat','ride','low tom','mid tom','hi tom','crash','rim 2','clap 2','tom l 2','tom h 2'],
-  ['bass drum','bd long','snare','rim shot','guiro','closed hat','open hat','cymbal','low bongo','hi bongo','conga','cowbell','tambourine','maracas','metal beat','accent bd'],
-  ['bass drum','bd deep','snare','rim','clap','closed hat','open hat','cymbal','tom 1','tom 2','tom 3','tom 4','zap','snare 2','tom 5','sweep']];
- const set=(m,k)=>{m.pages=pages;m.scene='drum';m.drum=1;m.padN=p=>names[(p.kit|0)&3];return m;};
- const AP='CR-78·SDS-V는 공개 회로 해석이 적어 소리 구조만 따른 근사, 909 하이햇·심벌은 원래 PCM 대신 합성음을 6비트로 줄인 근사';
- const a=dedModel('beat','drm',{kit:0,vol:.8},pages,[['808 deep',{tune:-2,d0:1.6}],['808 tight',{dec:.6,snp:.8}]],AP);if(a){set(a,0);a.code='TR–8';a.name='tr-808';}
- /* 909, CR-78, SDS-V는 기계별 엔진(tr909, cr78, sdsv)으로 옮겼고 모델은 _drums.defs.js가 만든다. 이 파일은 TR-808 전용 엔진이 생기면 지운다 */
-})();
-
 /* ---- 피아노 (물리 모델): 그랜드, 업라이트, 펠트, CP-70 ---- 엔진은 eng/pno.js */
 (()=>{dedSP('pno',{typ:['instrument',0,3,0,'sel',['grand','upright','felt','cp-70']],hard:['hammer',0,1,.5],dec:['sustain',.2,2,1],det:['unison detune',0,4,1],inh:['stiffness',0,1,.5],
   pos:['strike pos',.05,.3,.12],tone:['brightness',0,1,.6],nz:['mechanics',0,1,.3],r:['damper',.05,2,.3,'exp'],spr:['stereo',0,1,.5],bod:['soundboard',0,1,.5]});
@@ -3342,6 +3311,19 @@ function dxP(alg,fb,ops,g){const p=Object.assign({dalg:alg-1,dfb:fb,dosc:1,dlr:3
  const m=dedModel('sdsv','sdsv',{vol:.8},pages,[['80s toms',{t1bd:9,t2bd:9,t3bd:9,t1dc:6,t2dc:6,t3dc:6,t1nt:1,t2nt:1,t3nt:1}],['tight kit',{bdc:2,sdc:2,t1dc:3,t2dc:3,t3dc:3}],['noisy snare',{snt:9,snp:8,sck:7}]],
   '부품값이 공개 자료에 없어 음높이 범위·벤드 폭(역설계 문서 값), 감쇠·스윕 시간, 스네어 변조, EPROM 심벌 원음은 근사. 모듈 구조와 노브는 원본 회로도·설명서대로');
  if(m){m.drum=1;m.scene='drum';m.padN=()=>N;m.code='SDS–V';m.name='simmons sds-v';}})();
+
+/* ---- Roland TR-808 ---- 엔진은 eng/tr808.js. 노브는 실기 패널 그대로(0–10). TOM/CONGA, RS/CL, CP/MA는 패드를 나누고 노브를 같이 쓴다 */
+(()=>{const k=(l,d)=>[l,0,10,d??5];
+ dedSP('tr808',{acc:k('accent',7),bdl:k('bd level',8),bdt:k('bd tone',5),bdd:k('bd decay',5),sdl:k('sd level',8),sdt:k('sd tone',5),sds:k('sd snappy',5),
+  ltt:k('lt·lc tuning'),ltl:k('lt·lc level',8),mtt:k('mt·mc tuning'),mtl:k('mt·mc level',8),htt:k('ht·hc tuning'),htl:k('ht·hc level',8),
+  rsl:k('rs·cl level',8),cpl:k('cp·ma level',8),cbl:k('cb level',8),cyl:k('cy level',7),cyt:k('cy tone'),cyd:k('cy decay'),ohl:k('oh level',7),ohd:k('oh decay'),chl:k('ch level',7)});
+ EK.tr808=['acc','bdl','bdt','bdd','sdl','sdt','sds','ltt','ltl','mtt','mtl','htt','htl','rsl','cpl','cbl','cyl','cyt','cyd','ohl','ohd','chl'];
+ const pages=[['bass drum',['bdl','bdt','bdd','acc']],['snare',['sdl','sdt','sds','acc']],['toms · congas',['ltt','mtt','htt','acc']],['tom levels',['ltl','mtl','htl','vol']],
+  ['rim · clap · bell',['rsl','cpl','cbl','acc']],['cymbal',['cyl','cyt','cyd','acc']],['hats',['ohl','ohd','chl','vol']]];
+ const N=['bass drum','low conga','snare','rim shot','hand clap','closed hat','open hat','cymbal','low tom','mid tom','hi tom','cowbell','claves','maracas','mid conga','hi conga'];
+ const m=dedModel('beat','tr808',{acc:7,vol:.8},pages,[['deep',{bdd:9,bdt:3}],['tight',{bdd:2,sds:8,ohd:2,cyd:2}],['bright',{bdt:8,sdt:7,cyt:8}]],
+  '브리지드-T·스윙 VCA는 서비스 노트 표의 음정·감쇠·레벨에 맞춘 소신호 모델(Werner의 파동 디지털 필터 수준 아님), 클랩 톱니 간격, 카우벨 필터 중심, 톰 피치 하강 폭은 근사');
+ if(m){m.drum=1;m.scene='drum';m.padN=()=>N;m.code='TR–8';m.name='tr-808';}})();
 
 /* ---- Roland TR-909 ---- 엔진은 eng/tr909.js. 노브는 실기 패널 그대로(0–10) */
 (()=>{const k=(l,d)=>[l,0,10,d??5];
