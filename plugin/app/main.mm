@@ -1,0 +1,368 @@
+/* capsule 단독 앱: 같은 DSP(plugin/dsp)를 CoreAudio 기본 출력(AUHAL)으로 울리고, CoreMIDI 모든 입력을 받는다.
+   화면: 모델, 프리셋, 현재 모델의 파라미터, 마우스 건반, 컴퓨터 자판 연주(a s d f ... / w e t y u o p, z x = 옥타브, shift = 액센트), 볼륨
+   teenage engineering풍: 소문자, 얇은 글꼴, 그림자·그라데이션 없음 */
+#import <Cocoa/Cocoa.h>
+#include <AudioToolbox/AudioToolbox.h>
+#include <CoreMIDI/CoreMIDI.h>
+#include <os/lock.h>
+#include <atomic>
+#include <map>
+#include <string>
+#include <vector>
+#include <algorithm>
+#include "../dsp/synth.h"
+
+using namespace caps;
+
+/* ---------------- 오디오 엔진 ---------------- */
+struct Engine {
+  Synth* synth = nullptr;
+  AudioUnit out = nullptr;
+  double sr = 48000;
+  os_unfair_lock lock = OS_UNFAIR_LOCK_INIT;
+  std::vector<Event> q, work;
+  std::vector<float> scratch;
+  std::atomic<int> model{0};
+  std::atomic<float> master{1.0f};
+  std::atomic<float> meter{0.0f};
+  void push(const Event& e) { os_unfair_lock_lock(&lock); if (q.size() < 4096) q.push_back(e); os_unfair_lock_unlock(&lock); }
+};
+static Engine G;
+static const UInt32 kAccentVel = 100; /* MIDI 벨로시티 100 이상 = 액센트 (AU와 같음) */
+
+static OSStatus renderCB(void*, AudioUnitRenderActionFlags*, const AudioTimeStamp*, UInt32, UInt32 n, AudioBufferList* io) {
+  float* L = (float*)io->mBuffers[0].mData; float* R = io->mNumberBuffers > 1 ? (float*)io->mBuffers[1].mData : nullptr;
+  if (!R) { if (G.scratch.size() < n) return noErr; R = G.scratch.data(); }
+  G.work.clear();
+  if (os_unfair_lock_trylock(&G.lock)) { G.work.swap(G.q); os_unfair_lock_unlock(&G.lock); }
+  for (auto& e : G.work) e.off = 0;
+  const int m = G.model.load(); if (m != G.synth->model) G.synth->setModel(m);
+  G.synth->process(L, R, (int)n, G.work.data(), (int)G.work.size());
+  const float g = G.master.load(); float pk = 0;
+  for (UInt32 i = 0; i < n; i++) { L[i] *= g; R[i] *= g; pk = std::max(pk, std::fabs(L[i])); }
+  G.meter = std::max(pk, G.meter.load() * 0.9f);
+  G.work.clear();
+  return noErr;
+}
+static bool startAudio() {
+  AudioComponentDescription d = {kAudioUnitType_Output, kAudioUnitSubType_DefaultOutput, kAudioUnitManufacturer_Apple, 0, 0};
+  AudioComponent c = AudioComponentFindNext(nullptr, &d); if (!c) return false;
+  if (AudioComponentInstanceNew(c, &G.out)) return false;
+  AudioStreamBasicDescription hw = {}; UInt32 sz = sizeof hw;
+  AudioUnitGetProperty(G.out, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Output, 0, &hw, &sz);
+  G.sr = hw.mSampleRate > 0 ? hw.mSampleRate : 48000;
+  AudioStreamBasicDescription f = {};
+  f.mSampleRate = G.sr; f.mFormatID = kAudioFormatLinearPCM; f.mFormatFlags = kAudioFormatFlagsNativeFloatPacked | kAudioFormatFlagIsNonInterleaved;
+  f.mBytesPerPacket = 4; f.mFramesPerPacket = 1; f.mBytesPerFrame = 4; f.mChannelsPerFrame = 2; f.mBitsPerChannel = 32;
+  AudioUnitSetProperty(G.out, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input, 0, &f, sizeof f);
+  G.synth = new Synth(G.sr); G.q.reserve(4096); G.work.reserve(4096); G.scratch.assign(8192, 0);
+  AURenderCallbackStruct cb = {renderCB, nullptr};
+  AudioUnitSetProperty(G.out, kAudioUnitProperty_SetRenderCallback, kAudioUnitScope_Input, 0, &cb, sizeof cb);
+  if (AudioUnitInitialize(G.out)) return false;
+  return AudioOutputUnitStart(G.out) == noErr;
+}
+static void noteOn(int n, double vel, bool ac) { Event e; e.type = Event::ON; e.note = n; e.vel = vel; e.ac = ac; G.push(e); }
+static void noteOff(int n) { Event e; e.type = Event::OFF; e.note = n; G.push(e); }
+
+/* ---------------- CoreMIDI: 모든 입력 ---------------- */
+static MIDIClientRef gClient = 0; static MIDIPortRef gPort = 0;
+static void midiMsg(UInt32 st, UInt32 d1, UInt32 d2) {
+  Event e; const UInt32 s = st & 0xF0;
+  if (s == 0x90 && d2 > 0) { noteOn((int)d1, d2 / 127.0, d2 >= kAccentVel); return; }
+  if (s == 0x80 || s == 0x90) { noteOff((int)d1); return; }
+  if (s == 0xE0) { e.type = Event::BEND; e.val = (((d2 << 7) | d1) / 8192.0 - 1) * 2; G.push(e); return; }
+  if (s == 0xB0) {
+    if (d1 == 1) { e.type = Event::MW; e.val = d2 / 127.0; G.push(e); }
+    else if (d1 == 123) { e.type = Event::SOFT; G.push(e); }
+    else if (d1 == 120) { e.type = Event::PANIC; G.push(e); }
+  }
+}
+static void connectAll() {
+  const ItemCount n = MIDIGetNumberOfSources();
+  for (ItemCount i = 0; i < n; i++) { MIDIEndpointRef s = MIDIGetSource(i); MIDIPortDisconnectSource(gPort, s); MIDIPortConnectSource(gPort, s, nullptr); }
+}
+static void startMIDI() {
+  if (MIDIClientCreateWithBlock(CFSTR("capsule"), &gClient, ^(const MIDINotification* m) { if (m->messageID == kMIDIMsgSetupChanged) dispatch_async(dispatch_get_main_queue(), ^{ connectAll(); }); })) return;
+  if (MIDIInputPortCreateWithProtocol(gClient, CFSTR("capsule in"), kMIDIProtocol_1_0, &gPort, ^(const MIDIEventList* el, void*) {
+        const MIDIEventPacket* p = &el->packet[0];
+        for (UInt32 k = 0; k < el->numPackets; k++) {
+          for (UInt32 w = 0; w < p->wordCount; w++) {
+            const UInt32 u = p->words[w];
+            if ((u >> 28) == 2) midiMsg((u >> 16) & 0xFF, (u >> 8) & 0x7F, u & 0x7F); /* UMP MIDI 1.0 채널 보이스 */
+          }
+          p = MIDIEventPacketNext(p);
+        }
+      })) return;
+  connectAll();
+}
+
+/* ---------------- 모양 ---------------- */
+static NSColor* rgb(uint32_t c) { return [NSColor colorWithSRGBRed:((c >> 16) & 255) / 255.0 green:((c >> 8) & 255) / 255.0 blue:(c & 255) / 255.0 alpha:1]; }
+static NSColor *BG, *FG, *DIM, *ACC, *LINE, *KEYW, *KEYB;
+static NSFont* thin(CGFloat s) { return [NSFont systemFontOfSize:s weight:NSFontWeightLight]; }
+static NSTextField* label(NSString* s, CGFloat size, NSColor* c) {
+  NSTextField* t = [NSTextField labelWithString:s.lowercaseString]; t.font = thin(size); t.textColor = c; t.drawsBackground = NO; t.bezeled = NO; t.editable = NO; t.selectable = NO; return t;
+}
+static NSString* fmtVal(const ParamSpec& s, double v) {
+  if (!strcmp(s.curve, "int")) return [NSString stringWithFormat:@"%d", (int)std::lround(v)];
+  if (std::fabs(s.mx - s.mn) <= 3) return [NSString stringWithFormat:@"%.2f", v];
+  return [NSString stringWithFormat:@"%.1f", v];
+}
+
+/* 가로 막대 슬라이더: 얇은 선, 채운 부분만 강조색. 더블클릭 = 기본값 */
+@interface CapsSlider : NSView
+@property double mn, mx, val, def; @property BOOL isInt, squared;
+@property (copy) void (^onChange)(double);
+@end
+@implementation CapsSlider
+- (BOOL)isFlipped { return YES; }
+- (double)norm { double t = (self.val - self.mn) / (self.mx - self.mn); t = std::max(0.0, std::min(1.0, t)); return self.squared ? std::sqrt(t) : t; }
+- (void)drawRect:(NSRect)r {
+  const CGFloat w = self.bounds.size.width, h = self.bounds.size.height, y = std::floor(h / 2);
+  [LINE setFill]; NSRectFill(NSMakeRect(0, y, w, 1));
+  const CGFloat x = std::round([self norm] * (w - 4));
+  [ACC setFill]; NSRectFill(NSMakeRect(0, y - 1, x + 2, 3));
+  [FG setFill]; NSRectFill(NSMakeRect(x, y - 5, 4, 11));
+}
+- (void)setFromX:(CGFloat)x {
+  double t = std::max(0.0, std::min(1.0, (double)(x / (self.bounds.size.width - 4)))); if (self.squared) t = t * t;
+  double v = self.mn + t * (self.mx - self.mn); if (self.isInt) v = std::round(v);
+  if (v != self.val) { self.val = v; self.needsDisplay = YES; if (self.onChange) self.onChange(v); }
+}
+- (void)mouseDown:(NSEvent*)e {
+  if (e.clickCount == 2) { self.val = self.def; self.needsDisplay = YES; if (self.onChange) self.onChange(self.def); return; }
+  [self setFromX:[self convertPoint:e.locationInWindow fromView:nil].x];
+}
+- (void)mouseDragged:(NSEvent*)e { [self setFromX:[self convertPoint:e.locationInWindow fromView:nil].x]; }
+- (void)scrollWheel:(NSEvent*)e {
+  const double step = self.isInt ? 1 : (self.mx - self.mn) / 200; double v = self.val + (e.scrollingDeltaY > 0 ? step : e.scrollingDeltaY < 0 ? -step : 0);
+  v = std::max(self.mn, std::min(self.mx, v)); if (v != self.val) { self.val = v; self.needsDisplay = YES; if (self.onChange) self.onChange(v); }
+}
+@end
+
+/* 선택 칸: 글자와 밑줄. 클릭하면 메뉴 */
+@interface CapsSel : NSView
+@property (strong) NSArray<NSString*>* items; @property NSInteger index; @property CGFloat fontSize;
+@property (copy) void (^onChange)(NSInteger);
+@end
+@implementation CapsSel
+- (BOOL)isFlipped { return YES; }
+- (void)drawRect:(NSRect)r {
+  NSString* s = self.index >= 0 && self.index < (NSInteger)self.items.count ? self.items[self.index] : @"";
+  NSDictionary* a = @{NSFontAttributeName : thin(self.fontSize > 0 ? self.fontSize : 12), NSForegroundColorAttributeName : FG};
+  [[s.lowercaseString stringByAppendingString:@"  ▾"] drawAtPoint:NSMakePoint(0, 1) withAttributes:a];
+  [LINE setFill]; NSRectFill(NSMakeRect(0, self.bounds.size.height - 1, self.bounds.size.width, 1));
+}
+- (void)mouseDown:(NSEvent*)e {
+  NSMenu* m = [[NSMenu alloc] init]; m.font = thin(12);
+  for (NSInteger i = 0; i < (NSInteger)self.items.count; i++) {
+    NSMenuItem* it = [[NSMenuItem alloc] initWithTitle:self.items[i].lowercaseString action:@selector(pick:) keyEquivalent:@""];
+    it.target = self; it.tag = i; it.state = i == self.index ? NSControlStateValueOn : NSControlStateValueOff; [m addItem:it];
+  }
+  [m popUpMenuPositioningItem:(self.index >= 0 && self.index < m.numberOfItems ? [m itemAtIndex:self.index] : nil) atLocation:NSMakePoint(0, self.bounds.size.height) inView:self];
+}
+- (void)pick:(NSMenuItem*)it { self.index = it.tag; self.needsDisplay = YES; if (self.onChange) self.onChange(it.tag); }
+@end
+
+/* 마우스 건반: 평평한 흰 건반과 검은 건반, 누른 건반은 강조색 */
+@interface KeysView : NSView
+@property int base; @property int octaves; @property int held;
+@property (strong) NSMutableSet<NSNumber*>* lit;
+@end
+@implementation KeysView
+- (instancetype)initWithFrame:(NSRect)f { if ((self = [super initWithFrame:f])) { _base = 48; _octaves = 3; _held = -1; _lit = [NSMutableSet set]; } return self; }
+- (BOOL)isFlipped { return YES; }
+static const int WHITE[7] = {0, 2, 4, 5, 7, 9, 11};
+- (int)noteAt:(NSPoint)p {
+  const int nw = self.octaves * 7 + 1; const CGFloat ww = self.bounds.size.width / nw, h = self.bounds.size.height;
+  if (p.y < h * 0.6) {
+    for (int i = 0; i < nw - 1; i++) { const int pc = WHITE[i % 7]; if (pc == 4 || pc == 11) continue;
+      const CGFloat x = (i + 1) * ww - ww * 0.3; if (p.x >= x && p.x < x + ww * 0.6) return self.base + 12 * (i / 7) + pc + 1; }
+  }
+  int i = std::max(0, std::min(nw - 1, (int)(p.x / ww))); return self.base + 12 * (i / 7) + WHITE[i % 7];
+}
+- (void)drawRect:(NSRect)r {
+  const int nw = self.octaves * 7 + 1; const CGFloat ww = self.bounds.size.width / nw, h = self.bounds.size.height;
+  [BG setFill]; NSRectFill(self.bounds);
+  for (int i = 0; i < nw; i++) {
+    const int n = self.base + 12 * (i / 7) + WHITE[i % 7]; NSRect k = NSMakeRect(std::round(i * ww), 0, std::round(ww) - 1, h - 1);
+    [([self.lit containsObject:@(n)] ? ACC : KEYW) setFill]; NSRectFill(k);
+    if (WHITE[i % 7] == 0) [[NSString stringWithFormat:@"c%d", n / 12 - 1] drawAtPoint:NSMakePoint(k.origin.x + 4, h - 16) withAttributes:@{NSFontAttributeName : thin(9), NSForegroundColorAttributeName : DIM}];
+  }
+  for (int i = 0; i < nw - 1; i++) { const int pc = WHITE[i % 7]; if (pc == 4 || pc == 11) continue;
+    const int n = self.base + 12 * (i / 7) + pc + 1; [([self.lit containsObject:@(n)] ? ACC : KEYB) setFill];
+    NSRectFill(NSMakeRect(std::round((i + 1) * ww - ww * 0.3), 0, std::round(ww * 0.6), std::round(h * 0.6))); }
+}
+- (void)press:(int)n { if (n == self.held) return; if (self.held >= 0) { noteOff(self.held); [self.lit removeObject:@(self.held)]; }
+  self.held = n; if (n >= 0) { noteOn(n, 0.85, ([NSEvent modifierFlags] & NSEventModifierFlagShift) != 0); [self.lit addObject:@(n)]; } self.needsDisplay = YES; }
+- (void)mouseDown:(NSEvent*)e { [self press:[self noteAt:[self convertPoint:e.locationInWindow fromView:nil]]]; }
+- (void)mouseDragged:(NSEvent*)e { [self press:[self noteAt:[self convertPoint:e.locationInWindow fromView:nil]]]; }
+- (void)mouseUp:(NSEvent*)e { [self press:-1]; }
+@end
+
+/* ---------------- 창 ---------------- */
+@interface MainView : NSView @end
+@interface FlipView : NSView @end
+@implementation FlipView
+- (BOOL)isFlipped { return YES; }
+@end
+@interface AppDelegate : NSObject <NSApplicationDelegate, NSWindowDelegate>
+@property (strong) NSWindow* win; @property (strong) MainView* main;
+@property (strong) CapsSel *modelSel, *presetSel; @property (strong) CapsSlider* volume;
+@property (strong) NSScrollView* scroll; @property (strong) NSView* doc; @property (strong) KeysView* keys;
+@property (strong) NSTextField *approx, *octLabel, *status;
+@property (strong) NSMutableArray<NSView*>* cells;
+@property int octave; @property (strong) NSMutableDictionary<NSString*, NSNumber*>* down;
+- (void)rebuild; - (void)layoutCells; - (void)keyDown:(NSEvent*)e; - (void)keyUp:(NSEvent*)e;
+@end
+static AppDelegate* gApp;
+
+@implementation MainView
+- (BOOL)isFlipped { return YES; }
+- (BOOL)acceptsFirstResponder { return YES; }
+- (void)drawRect:(NSRect)r { [BG setFill]; NSRectFill(self.bounds); [LINE setFill]; NSRectFill(NSMakeRect(16, 52, self.bounds.size.width - 32, 1)); }
+- (void)keyDown:(NSEvent*)e { [gApp keyDown:e]; }
+- (void)keyUp:(NSEvent*)e { [gApp keyUp:e]; }
+@end
+
+@implementation AppDelegate
+- (void)applicationDidFinishLaunching:(NSNotification*)n {
+  gApp = self; self.cells = [NSMutableArray array]; self.down = [NSMutableDictionary dictionary]; self.octave = 4;
+  BG = rgb(0xe9e9e6); FG = rgb(0x1c1c1c); DIM = rgb(0x8a8a86); ACC = rgb(0xef5a22); LINE = rgb(0xbdbdb8); KEYW = rgb(0xf7f7f4); KEYB = rgb(0x2a2a2a);
+  const bool audioOK = startAudio(); startMIDI();
+  NSRect fr = NSMakeRect(0, 0, 980, 640);
+  self.win = [[NSWindow alloc] initWithContentRect:fr styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable backing:NSBackingStoreBuffered defer:NO];
+  self.win.title = @"capsule"; self.win.delegate = self; self.win.minSize = NSMakeSize(640, 440); self.win.appearance = [NSAppearance appearanceNamed:NSAppearanceNameAqua];
+  self.main = [[MainView alloc] initWithFrame:fr]; self.win.contentView = self.main;
+  NSTextField* title = label(@"capsule", 20, FG); title.frame = NSMakeRect(16, 14, 110, 28); [self.main addSubview:title];
+  NSMutableArray* mn = [NSMutableArray array]; for (int m = 0; m < NMODELS; m++) [mn addObject:[NSString stringWithUTF8String:MODELS[m]->name]];
+  NSTextField* l1 = label(@"model", 10, DIM); l1.frame = NSMakeRect(130, 8, 80, 14); [self.main addSubview:l1];
+  self.modelSel = [[CapsSel alloc] initWithFrame:NSMakeRect(130, 24, 170, 20)]; self.modelSel.items = mn; self.modelSel.index = 0; self.modelSel.fontSize = 13;
+  __weak AppDelegate* ws = self;
+  self.modelSel.onChange = ^(NSInteger i) { G.model = (int)i; [ws rebuild]; };
+  [self.main addSubview:self.modelSel];
+  NSTextField* l2 = label(@"preset", 10, DIM); l2.frame = NSMakeRect(320, 8, 80, 14); [self.main addSubview:l2];
+  self.presetSel = [[CapsSel alloc] initWithFrame:NSMakeRect(320, 24, 200, 20)]; self.presetSel.fontSize = 13;
+  self.presetSel.onChange = ^(NSInteger i) { G.synth->loadPreset(G.model, (int)i); [ws rebuild]; };
+  [self.main addSubview:self.presetSel];
+  NSTextField* l3 = label(@"volume", 10, DIM); l3.autoresizingMask = NSViewMinXMargin; l3.frame = NSMakeRect(fr.size.width - 196, 8, 80, 14); [self.main addSubview:l3];
+  self.volume = [[CapsSlider alloc] initWithFrame:NSMakeRect(fr.size.width - 196, 24, 120, 20)]; self.volume.autoresizingMask = NSViewMinXMargin;
+  self.volume.mn = 0; self.volume.mx = 1.5; self.volume.val = 1; self.volume.def = 1; self.volume.onChange = ^(double v) { G.master = (float)v; };
+  [self.main addSubview:self.volume];
+  self.status = label(audioOK ? [NSString stringWithFormat:@"%.0f hz", G.sr] : @"no audio", 10, DIM); self.status.autoresizingMask = NSViewMinXMargin;
+  self.status.frame = NSMakeRect(fr.size.width - 66, 28, 60, 14); [self.main addSubview:self.status];
+
+  self.scroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(16, 60, fr.size.width - 32, fr.size.height - 60 - 190)];
+  self.scroll.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable; self.scroll.hasVerticalScroller = YES; self.scroll.drawsBackground = NO; self.scroll.borderType = NSNoBorder;
+  self.scroll.scrollerStyle = NSScrollerStyleOverlay;
+  self.doc = [[FlipView alloc] initWithFrame:NSMakeRect(0, 0, self.scroll.frame.size.width, 100)];
+  self.scroll.documentView = self.doc; [self.main addSubview:self.scroll];
+
+  self.approx = label(@"", 10, DIM); self.approx.autoresizingMask = NSViewWidthSizable | NSViewMinYMargin;
+  self.approx.frame = NSMakeRect(16, fr.size.height - 186, fr.size.width - 32, 14); self.approx.lineBreakMode = NSLineBreakByTruncatingTail; [self.main addSubview:self.approx];
+  self.octLabel = label(@"", 10, DIM); self.octLabel.autoresizingMask = NSViewWidthSizable | NSViewMinYMargin;
+  self.octLabel.frame = NSMakeRect(16, fr.size.height - 168, fr.size.width - 32, 14); [self.main addSubview:self.octLabel];
+  self.keys = [[KeysView alloc] initWithFrame:NSMakeRect(16, fr.size.height - 148, fr.size.width - 32, 132)];
+  self.keys.autoresizingMask = NSViewWidthSizable | NSViewMinYMargin; [self.main addSubview:self.keys];
+  [[NSNotificationCenter defaultCenter] addObserverForName:NSViewFrameDidChangeNotification object:self.scroll queue:nil usingBlock:^(NSNotification*) { [ws layoutCells]; }];
+  self.scroll.postsFrameChangedNotifications = YES;
+  [self rebuild]; [self updateOct];
+  [self.win center]; [self.win makeKeyAndOrderFront:nil]; [self.win makeFirstResponder:self.main];
+  [NSApp activateIgnoringOtherApps:YES];
+  /* 검사용: capsule --snapshot out.png [--model n] [--note n]  창을 그림으로 저장하고 끝낸다 */
+  NSArray<NSString*>* args = [NSProcessInfo processInfo].arguments; NSUInteger si = [args indexOfObject:@"--snapshot"];
+  if (si != NSNotFound && si + 1 < args.count) {
+    NSUInteger mi = [args indexOfObject:@"--model"]; if (mi != NSNotFound && mi + 1 < args.count) { G.model = args[mi + 1].intValue; self.modelSel.index = G.model; [self rebuild]; }
+    NSUInteger ni = [args indexOfObject:@"--note"]; if (ni != NSNotFound && ni + 1 < args.count) { const int nn = args[ni + 1].intValue; noteOn(nn, 0.85, false); [self.keys.lit addObject:@(nn)]; }
+    NSString* path = args[si + 1];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+      NSView* v = ws.win.contentView; NSBitmapImageRep* rep = [v bitmapImageRepForCachingDisplayInRect:v.bounds]; [v cacheDisplayInRect:v.bounds toBitmapImageRep:rep];
+      [[rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:path atomically:YES];
+      std::printf("snapshot %s  meter %.3f  voices %d  sr %.0f\n", path.UTF8String, G.meter.load(), G.synth->voiceCount(), G.sr); std::fflush(stdout);
+      [NSApp terminate:nil]; });
+  }
+  [NSTimer scheduledTimerWithTimeInterval:0.1 repeats:YES block:^(NSTimer*) { ws.status.stringValue = [NSString stringWithFormat:@"%.0f hz  %@", G.sr, G.meter.load() > 0.99f ? @"clip" : @""]; }];
+}
+- (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication*)a { return YES; }
+- (void)applicationWillTerminate:(NSNotification*)n { if (G.out) { AudioOutputUnitStop(G.out); AudioComponentInstanceDispose(G.out); } }
+- (void)updateOct { self.octLabel.stringValue = [NSString stringWithFormat:@"oct %d   keys a w s e d f t g y h u j k o l p ;   z x = octave   shift = accent   midi: all inputs", self.octave];
+  self.keys.base = 12 * (self.octave + 1) - 12; if (self.keys.base < 12) self.keys.base = 12; self.keys.needsDisplay = YES; }
+- (void)rebuild {
+  const int m = G.model; const ModelDef* d = MODELS[m];
+  NSMutableArray* pn = [NSMutableArray array]; for (int p = 0; p < d->npreset; p++) [pn addObject:[NSString stringWithUTF8String:d->presetNames[p]]];
+  self.presetSel.items = pn; if (self.presetSel.index >= (NSInteger)pn.count) self.presetSel.index = 0; self.presetSel.needsDisplay = YES;
+  self.approx.stringValue = [@"circuit model · 근사: " stringByAppendingString:[NSString stringWithUTF8String:d->approx]];
+  for (NSView* v in self.cells) [v removeFromSuperview]; [self.cells removeAllObjects];
+  for (int i = 0; i < d->nparam; i++) {
+    const ParamSpec& s = d->spec[i];
+    /* dx7은 오퍼레이터마다 머리글 */
+    if (m == E_DX7 && (!strcmp(s.key + (s.key[0] == 'd' && s.key[1] >= '1' && s.key[1] <= '6' ? 2 : 0), "on") || i == 0 || !strcmp(s.key, "pr1") || !strcmp(s.key, "gl"))) {
+      NSString* h = i == 0 ? @"voice · lfo" : !strcmp(s.key, "pr1") ? @"pitch eg" : !strcmp(s.key, "gl") ? @"perf" : [NSString stringWithFormat:@"op %c", s.key[1]];
+      NSTextField* t = label(h, 12, FG); [self.doc addSubview:t]; [self.cells addObject:t];
+    }
+    NSView* cell = [[FlipView alloc] initWithFrame:NSMakeRect(0, 0, 180, 40)];
+    NSTextField* lb = label([NSString stringWithUTF8String:s.label], 10, DIM); lb.frame = NSMakeRect(0, 0, 180, 14); [cell addSubview:lb];
+    double* pv = &G.synth->P[m][i];
+    if (!strcmp(s.curve, "sel")) {
+      CapsSel* sel = [[CapsSel alloc] initWithFrame:NSMakeRect(0, 16, 160, 20)];
+      NSMutableArray* items = [NSMutableArray array];
+      for (int v = (int)s.mn; v <= (int)s.mx; v++) { const char* o = v < s.nopt ? s.opt[v] : ""; [items addObject:(o && *o) ? [NSString stringWithUTF8String:o] : [NSString stringWithFormat:@"%d", v]]; }
+      sel.items = items; sel.index = (NSInteger)std::lround(*pv - s.mn);
+      const double mn = s.mn; sel.onChange = ^(NSInteger k) { *pv = mn + k; };
+      [cell addSubview:sel];
+    } else {
+      CapsSlider* sl = [[CapsSlider alloc] initWithFrame:NSMakeRect(0, 16, 124, 20)];
+      sl.mn = s.mn; sl.mx = s.mx; sl.val = *pv; sl.def = d->presets[i]; sl.isInt = !strcmp(s.curve, "int"); sl.squared = !strcmp(s.curve, "pow");
+      NSTextField* vt = label(fmtVal(s, *pv), 10, FG); vt.frame = NSMakeRect(130, 18, 50, 14); [cell addSubview:vt];
+      const ParamSpec* sp = &s; sl.onChange = ^(double v) { *pv = v; vt.stringValue = fmtVal(*sp, v); };
+      [cell addSubview:sl];
+    }
+    [self.doc addSubview:cell]; [self.cells addObject:cell];
+  }
+  [self layoutCells];
+}
+- (void)layoutCells {
+  const CGFloat W = self.scroll.frame.size.width - 16, cw = 190, ch = 44; const int cols = std::max(1, (int)(W / cw));
+  CGFloat y = 4; int c = 0;
+  for (NSView* v in self.cells) {
+    if ([v isKindOfClass:[NSTextField class]]) { /* 머리글 */ if (c) { y += ch; c = 0; } v.frame = NSMakeRect(0, y, W, 18); y += 22; continue; }
+    v.frame = NSMakeRect(c * cw, y, cw - 10, 40); if (++c >= cols) { c = 0; y += ch; }
+  }
+  if (c) y += ch;
+  [self.doc setFrameSize:NSMakeSize(W, std::max(y + 8, self.scroll.contentSize.height))];
+}
+static int keyNote(NSString* k) {
+  static NSDictionary<NSString*, NSNumber*>* M = @{@"a" : @0, @"w" : @1, @"s" : @2, @"e" : @3, @"d" : @4, @"f" : @5, @"t" : @6, @"g" : @7, @"y" : @8, @"h" : @9,
+    @"u" : @10, @"j" : @11, @"k" : @12, @"o" : @13, @"l" : @14, @"p" : @15, @";" : @16, @"'" : @17};
+  NSNumber* n = M[k]; return n ? n.intValue : -1;
+}
+- (void)keyDown:(NSEvent*)e {
+  if (e.modifierFlags & NSEventModifierFlagCommand) return;
+  NSString* k = e.charactersIgnoringModifiers.lowercaseString; if (!k.length) return;
+  if (e.isARepeat) return;
+  if ([k isEqualToString:@"z"]) { self.octave = std::max(0, self.octave - 1); [self updateOct]; return; }
+  if ([k isEqualToString:@"x"]) { self.octave = std::min(8, self.octave + 1); [self updateOct]; return; }
+  const int off = keyNote(k); if (off < 0 || self.down[k]) return;
+  const int n = 12 * (self.octave + 1) + off; self.down[k] = @(n);
+  noteOn(n, 0.85, (e.modifierFlags & NSEventModifierFlagShift) != 0); [self.keys.lit addObject:@(n)]; self.keys.needsDisplay = YES;
+}
+- (void)keyUp:(NSEvent*)e {
+  NSString* k = e.charactersIgnoringModifiers.lowercaseString; NSNumber* n = self.down[k]; if (!n) return;
+  [self.down removeObjectForKey:k]; noteOff(n.intValue); [self.keys.lit removeObject:n]; self.keys.needsDisplay = YES;
+}
+- (void)windowDidResignKey:(NSNotification*)n { /* 창을 떠나면 눌린 자판 음을 모두 끈다 */
+  for (NSNumber* v in self.down.allValues) { noteOff(v.intValue); [self.keys.lit removeObject:v]; } [self.down removeAllObjects]; self.keys.needsDisplay = YES;
+}
+@end
+
+int main(int argc, const char* argv[]) {
+  @autoreleasepool {
+    NSApplication* app = [NSApplication sharedApplication];
+    [app setActivationPolicy:NSApplicationActivationPolicyRegular];
+    NSMenu* bar = [[NSMenu alloc] init]; NSMenuItem* appItem = [[NSMenuItem alloc] init]; [bar addItem:appItem];
+    NSMenu* am = [[NSMenu alloc] init]; [am addItemWithTitle:@"quit capsule" action:@selector(terminate:) keyEquivalent:@"q"]; appItem.submenu = am; app.mainMenu = bar;
+    AppDelegate* d = [[AppDelegate alloc] init]; app.delegate = d;
+    [app run];
+  }
+  return 0;
+}
