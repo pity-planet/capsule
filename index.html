@@ -1273,6 +1273,54 @@ HOOK.jp8={prep(S,p,k,n){p.mode=(p.asg|0)===0?0:1;/* SOLO·UNISON은 단음(재�
  lfo(S,p,k){S.jpph=(S.jpph||0)+k.jpLr*ISR;if(S.jpph>=1){S.jpph-=1;S.jpsh=Math.random()*2-1;}const ph=S.jpph,w=p.lfw|0;
   S.jpl=w===0?1-4*Math.abs(ph-.5):w===1?2*ph-1:w===2?(ph<.5?1:-1):(S.jpsh||0);}};
 
+/* ---------------- Mono/Poly (mpl) ----------------
+   기준: Sound On Sound "Korg Mono/Poly" 회고 리뷰(soundonsound.com/reviews/korg-monopoly), Wikipedia "Korg Mono/Poly",
+         Music Technology 1988 기사(muzines.co.uk/articles/playing-the-game/1137), gearspace 사용자 설명
+   - VCO 4개가 VCF 하나, VCA 하나, EG 두 개(VCF용, VCA용)를 함께 쓰는 파라포닉 구조
+   - VCO마다 옥타브, 파형(삼각, 톱니, 펄스, PWM), 레벨. VCO 2–4는 VCO 1에 대한 디튠. 펄스 폭과 PWM 깊이는 넷이 같이 쓴다(PWM은 MG2 삼각)
+   - 키 할당: UNISON(MONO, 넷이 한 음), POLY(VCO 하나가 한 음, 1→2→3→4 차례로), UNISON/SHARE(1음이면 넷, 2음이면 둘씩, 3음이면 하나씩과 하나 쉼, 4음이면 하나씩)
+   - 트리거: MULTIPLE(새 음마다 EG 재시작), SINGLE(모든 건반을 뗀 뒤에만). AUTO DAMP: 건반을 떼면 그 VCO만 바로 끈다
+   - EFFECTS: SYNC(싱글: VCO 2·3·4가 VCO 1에 리셋, 더블: 2←1, 4←3), X-MOD(싱글: VCO 1이 2·3·4의 주파수를 변조, 더블: 1→2, 3→4), 둘 다 동시에 가능.
+     FREQ MOD: VCF EG 또는 MG1으로 슬레이브 VCO들의 음높이를 움직인다
+   - VCF: 4극 24dB/oct, 자기 발진, EG INT(정·역), KBD TRACK. 화이트 노이즈
+   - 근사: 옥타브 스위치 범위(16'–2'), 디튠 범위(±50센트), MG1 파형(삼각, 올림 톱니, 내림 톱니, 사각)과 속도 범위(0.1–30Hz),
+     MG2 속도 범위, X-MOD 최대 깊이(±4옥타브)와 FREQ MOD 최대(+4옥타브), VCF 칩(Polysix와 같은 SSM2044로 보고 래더 모델로 대신함)과 범위,
+     EG 시간 범위(1ms–10s), 1음 SHARE에서 VCO 넷의 미세한 어긋남 없음(디튠 노브만) */
+const MPO=[-12,0,12,24];
+function mpI(v,p,S){v.S=S;v.o=[0,1,2,3].map(()=>new AnaOsc());v.f=new AnaLad();v.e1=new AEnv();v.e2=new AEnv();v.e1.on();v.e2.on();v.hs=null;v.y1=0;
+ if(!S.mpN){S.mpN=[v.n,v.n,v.n,v.n];S.mpC=[v.n,v.n,v.n,v.n];S.mpG=[0,0,0,0];S.mpA=[0,0,0,0];S.mpRR=0;}}
+function mpRT(v){v.e1.on();v.e2.on();}
+function mpRel(v){v.e1.off();v.e2.off();}
+/* 건반 목록(S.held)이 바뀌면 VCO마다 음을 다시 정한다 */
+function mpAssign(v,p,S){const H=S.held,N=S.mpN,G=S.mpG,md=p.asg|0;v.hs=H;
+ if(md===0){if(H.length){const n=H[H.length-1];for(let i=0;i<4;i++){N[i]=n;G[i]=1;}}else for(let i=0;i<4;i++)G[i]=0;}
+ else if(md===2){const h=H.slice(-4),c=h.length;if(c){const m=c===1?[0,0,0,0]:c===2?[0,0,1,1]:c===3?[0,1,2,-1]:[0,1,2,3];for(let i=0;i<4;i++){if(m[i]<0)G[i]=0;else{N[i]=h[m[i]];G[i]=1;}}}else for(let i=0;i<4;i++)G[i]=0;}
+ else{/* POLY: 놓은 건반의 VCO는 게이트만 내리고, 새 건반은 차례로 다음 VCO에 */
+  for(let i=0;i<4;i++)if(G[i]&&!H.includes(N[i]))G[i]=0;
+  for(const n of H.slice(-4)){let on=false;for(let i=0;i<4;i++)if(G[i]&&N[i]===n)on=true;if(on)continue;
+   let j=-1;for(let t=0;t<4;t++){const c=(S.mpRR+t)&3;if(!G[c]){j=c;break;}}if(j<0)j=S.mpRR&3;N[j]=n;G[j]=1;S.mpRR=(j+1)&3;}}}
+function mpR(v,p,k,S){if(v.hs!==S.held)mpAssign(v,p,S);v.cn=S.mpN[0];
+ const e1=v.e1.tick(k.mpA1,k.mpD1,(p.s1??5)/10,k.mpR1),e2=v.e2.tick(k.mpA2,k.mpD2,(p.s2??8)/10,k.mpR2);if(v.e2.st===0){v.dead=true;return 0;}
+ const C=S.mpC,N=S.mpN,A=S.mpA,G=S.mpG;const dmp=(p.damp|0)===1||(p.asg|0)!==1;/* POLY가 아니면 쉬는 VCO는 곧바로 끈다 */
+ const pw=.5-(p.pw||0)/10*.45,pwm=cl(pw-(p.pwm||0)/10*.4*(.5+.5*S.mpm2),.02,.98);
+ const mg1=S.mpm1;const efm=(p.efm||0)/10*4*((p.efs|0)?mg1:e1);const dbl=(p.dbl|0)===1,xm=(p.xmd|0)?(p.xm||0)/10*4:0,sy=(p.syn|0)===1;
+ const pm=mg1*(p.mgp||0)/10+(S.bend+(p.tune||0))/12;let mix=0;const W=[2,0,1,1];
+ for(let i=0;i<4;i++){C[i]+=(N[i]-C[i])*k.gc;A[i]+=((dmp?G[i]:1)-A[i])*.01;}
+ for(let i=0;i<4;i++){const w=p['w'+(i+1)]|0;const slave=dbl?(i&1)===1:i>0,src=dbl?(i&2):0;/* 슬레이브와 그 주인(싱글: VCO 1, 더블: 1→2, 3→4) */
+  let oc=(C[i]+MPO[p['o'+(i+1)]??1]-69)/12+(i?(p['dt'+(i+1)]||0)/1200:0)+pm;if(slave)oc+=efm+xm*v.o[src].y;
+  const dt=Math.min(.45,440*Math.pow(2,oc)*ISR);
+  const y=v.o[i].run(dt,W[w],w===3?pwm:w===2?pw:.5,sy&&slave?v.o[src].wd:-1);v.o[i].y=y;mix+=y*(p['l'+(i+1)]??(i?0:10))/10*A[i];}
+ mix=mix*.35+(Math.random()*2-1)*(p.nz||0)/10*.9;if(p._mute)mix=0;
+ const lc=Math.log2(10)+(p.cut??5)*1.0966+e1*(p.eg||0)*.8+mg1*(p.mgc||0)*.3+(N[0]-60)/12*(p.kbd??5)/10;
+ const y=v.f.run(mix+tiny(),Math.pow(2,lc),(p.res||0)/10*1.04,1,4);return y*e2*.8;}
+Object.assign(ENG,{mpl:[mpI,mpR,mpRel,mpRT]});POLY.mpl=1;
+HOOK.mpl={prep(S,p,k,n){p.mode=(p.trg|0)===1?1:2;/* MULTIPLE = 재트리거, SINGLE = 레가토 */
+  k.mpA1=kn(p.a1??0,.001,10);k.mpD1=kn(p.d1??5,.001,10);k.mpR1=kn(p.r1??3,.001,10);k.mpA2=kn(p.a2??0,.001,10);k.mpD2=kn(p.d2??5,.001,10);k.mpR2=kn(p.r2??3,.001,10);
+  k.mpM1=kn(p.mg1??5,.1,30);k.mpM2=kn(p.mg2??5,.1,30);},
+ lfo(S,p,k){S.mpp1=((S.mpp1||0)+k.mpM1*ISR)%1;S.mpp2=((S.mpp2||0)+k.mpM2*ISR)%1;const a=S.mpp1,w=p.mgw|0;
+  S.mpm1=w===0?1-4*Math.abs(a-.5):w===1?2*a-1:w===2?1-2*a:(a<.5?1:-1);S.mpm2=1-4*Math.abs(S.mpp2-.5);},
+ post(S,p,k,L,R,n){for(let i=0;i<n;i++){const x=hp1(S,'mpdc',L[i],8);L[i]=R[i]=x;}}};
+
 /* ---------------- Polysix (ps6) ----------------
    기준: Korg Polysix 사용 설명서와 사양표(manualslib.com/manual/631589, 5·9·10·11·14–16·23쪽),
          이펙트 회로 해석(asahi-net.or.jp/~wz4k-tnk/MY/ps6fx.html: MN3004 BBD, NE571 컴팬더, 4069 인버터 LFO 3개)
@@ -2421,6 +2469,54 @@ HOOK.jp8={prep(S,p,k,n){p.mode=(p.asg|0)===0?0:1;/* SOLO·UNISON은 단음(재�
  lfo(S,p,k){S.jpph=(S.jpph||0)+k.jpLr*ISR;if(S.jpph>=1){S.jpph-=1;S.jpsh=Math.random()*2-1;}const ph=S.jpph,w=p.lfw|0;
   S.jpl=w===0?1-4*Math.abs(ph-.5):w===1?2*ph-1:w===2?(ph<.5?1:-1):(S.jpsh||0);}};
 
+/* ---------------- Mono/Poly (mpl) ----------------
+   기준: Sound On Sound "Korg Mono/Poly" 회고 리뷰(soundonsound.com/reviews/korg-monopoly), Wikipedia "Korg Mono/Poly",
+         Music Technology 1988 기사(muzines.co.uk/articles/playing-the-game/1137), gearspace 사용자 설명
+   - VCO 4개가 VCF 하나, VCA 하나, EG 두 개(VCF용, VCA용)를 함께 쓰는 파라포닉 구조
+   - VCO마다 옥타브, 파형(삼각, 톱니, 펄스, PWM), 레벨. VCO 2–4는 VCO 1에 대한 디튠. 펄스 폭과 PWM 깊이는 넷이 같이 쓴다(PWM은 MG2 삼각)
+   - 키 할당: UNISON(MONO, 넷이 한 음), POLY(VCO 하나가 한 음, 1→2→3→4 차례로), UNISON/SHARE(1음이면 넷, 2음이면 둘씩, 3음이면 하나씩과 하나 쉼, 4음이면 하나씩)
+   - 트리거: MULTIPLE(새 음마다 EG 재시작), SINGLE(모든 건반을 뗀 뒤에만). AUTO DAMP: 건반을 떼면 그 VCO만 바로 끈다
+   - EFFECTS: SYNC(싱글: VCO 2·3·4가 VCO 1에 리셋, 더블: 2←1, 4←3), X-MOD(싱글: VCO 1이 2·3·4의 주파수를 변조, 더블: 1→2, 3→4), 둘 다 동시에 가능.
+     FREQ MOD: VCF EG 또는 MG1으로 슬레이브 VCO들의 음높이를 움직인다
+   - VCF: 4극 24dB/oct, 자기 발진, EG INT(정·역), KBD TRACK. 화이트 노이즈
+   - 근사: 옥타브 스위치 범위(16'–2'), 디튠 범위(±50센트), MG1 파형(삼각, 올림 톱니, 내림 톱니, 사각)과 속도 범위(0.1–30Hz),
+     MG2 속도 범위, X-MOD 최대 깊이(±4옥타브)와 FREQ MOD 최대(+4옥타브), VCF 칩(Polysix와 같은 SSM2044로 보고 래더 모델로 대신함)과 범위,
+     EG 시간 범위(1ms–10s), 1음 SHARE에서 VCO 넷의 미세한 어긋남 없음(디튠 노브만) */
+const MPO=[-12,0,12,24];
+function mpI(v,p,S){v.S=S;v.o=[0,1,2,3].map(()=>new AnaOsc());v.f=new AnaLad();v.e1=new AEnv();v.e2=new AEnv();v.e1.on();v.e2.on();v.hs=null;v.y1=0;
+ if(!S.mpN){S.mpN=[v.n,v.n,v.n,v.n];S.mpC=[v.n,v.n,v.n,v.n];S.mpG=[0,0,0,0];S.mpA=[0,0,0,0];S.mpRR=0;}}
+function mpRT(v){v.e1.on();v.e2.on();}
+function mpRel(v){v.e1.off();v.e2.off();}
+/* 건반 목록(S.held)이 바뀌면 VCO마다 음을 다시 정한다 */
+function mpAssign(v,p,S){const H=S.held,N=S.mpN,G=S.mpG,md=p.asg|0;v.hs=H;
+ if(md===0){if(H.length){const n=H[H.length-1];for(let i=0;i<4;i++){N[i]=n;G[i]=1;}}else for(let i=0;i<4;i++)G[i]=0;}
+ else if(md===2){const h=H.slice(-4),c=h.length;if(c){const m=c===1?[0,0,0,0]:c===2?[0,0,1,1]:c===3?[0,1,2,-1]:[0,1,2,3];for(let i=0;i<4;i++){if(m[i]<0)G[i]=0;else{N[i]=h[m[i]];G[i]=1;}}}else for(let i=0;i<4;i++)G[i]=0;}
+ else{/* POLY: 놓은 건반의 VCO는 게이트만 내리고, 새 건반은 차례로 다음 VCO에 */
+  for(let i=0;i<4;i++)if(G[i]&&!H.includes(N[i]))G[i]=0;
+  for(const n of H.slice(-4)){let on=false;for(let i=0;i<4;i++)if(G[i]&&N[i]===n)on=true;if(on)continue;
+   let j=-1;for(let t=0;t<4;t++){const c=(S.mpRR+t)&3;if(!G[c]){j=c;break;}}if(j<0)j=S.mpRR&3;N[j]=n;G[j]=1;S.mpRR=(j+1)&3;}}}
+function mpR(v,p,k,S){if(v.hs!==S.held)mpAssign(v,p,S);v.cn=S.mpN[0];
+ const e1=v.e1.tick(k.mpA1,k.mpD1,(p.s1??5)/10,k.mpR1),e2=v.e2.tick(k.mpA2,k.mpD2,(p.s2??8)/10,k.mpR2);if(v.e2.st===0){v.dead=true;return 0;}
+ const C=S.mpC,N=S.mpN,A=S.mpA,G=S.mpG;const dmp=(p.damp|0)===1||(p.asg|0)!==1;/* POLY가 아니면 쉬는 VCO는 곧바로 끈다 */
+ const pw=.5-(p.pw||0)/10*.45,pwm=cl(pw-(p.pwm||0)/10*.4*(.5+.5*S.mpm2),.02,.98);
+ const mg1=S.mpm1;const efm=(p.efm||0)/10*4*((p.efs|0)?mg1:e1);const dbl=(p.dbl|0)===1,xm=(p.xmd|0)?(p.xm||0)/10*4:0,sy=(p.syn|0)===1;
+ const pm=mg1*(p.mgp||0)/10+(S.bend+(p.tune||0))/12;let mix=0;const W=[2,0,1,1];
+ for(let i=0;i<4;i++){C[i]+=(N[i]-C[i])*k.gc;A[i]+=((dmp?G[i]:1)-A[i])*.01;}
+ for(let i=0;i<4;i++){const w=p['w'+(i+1)]|0;const slave=dbl?(i&1)===1:i>0,src=dbl?(i&2):0;/* 슬레이브와 그 주인(싱글: VCO 1, 더블: 1→2, 3→4) */
+  let oc=(C[i]+MPO[p['o'+(i+1)]??1]-69)/12+(i?(p['dt'+(i+1)]||0)/1200:0)+pm;if(slave)oc+=efm+xm*v.o[src].y;
+  const dt=Math.min(.45,440*Math.pow(2,oc)*ISR);
+  const y=v.o[i].run(dt,W[w],w===3?pwm:w===2?pw:.5,sy&&slave?v.o[src].wd:-1);v.o[i].y=y;mix+=y*(p['l'+(i+1)]??(i?0:10))/10*A[i];}
+ mix=mix*.35+(Math.random()*2-1)*(p.nz||0)/10*.9;if(p._mute)mix=0;
+ const lc=Math.log2(10)+(p.cut??5)*1.0966+e1*(p.eg||0)*.8+mg1*(p.mgc||0)*.3+(N[0]-60)/12*(p.kbd??5)/10;
+ const y=v.f.run(mix+tiny(),Math.pow(2,lc),(p.res||0)/10*1.04,1,4);return y*e2*.8;}
+Object.assign(ENG,{mpl:[mpI,mpR,mpRel,mpRT]});POLY.mpl=1;
+HOOK.mpl={prep(S,p,k,n){p.mode=(p.trg|0)===1?1:2;/* MULTIPLE = 재트리거, SINGLE = 레가토 */
+  k.mpA1=kn(p.a1??0,.001,10);k.mpD1=kn(p.d1??5,.001,10);k.mpR1=kn(p.r1??3,.001,10);k.mpA2=kn(p.a2??0,.001,10);k.mpD2=kn(p.d2??5,.001,10);k.mpR2=kn(p.r2??3,.001,10);
+  k.mpM1=kn(p.mg1??5,.1,30);k.mpM2=kn(p.mg2??5,.1,30);},
+ lfo(S,p,k){S.mpp1=((S.mpp1||0)+k.mpM1*ISR)%1;S.mpp2=((S.mpp2||0)+k.mpM2*ISR)%1;const a=S.mpp1,w=p.mgw|0;
+  S.mpm1=w===0?1-4*Math.abs(a-.5):w===1?2*a-1:w===2?1-2*a:(a<.5?1:-1);S.mpm2=1-4*Math.abs(S.mpp2-.5);},
+ post(S,p,k,L,R,n){for(let i=0;i<n;i++){const x=hp1(S,'mpdc',L[i],8);L[i]=R[i]=x;}}};
+
 /* ---------------- Polysix (ps6) ----------------
    기준: Korg Polysix 사용 설명서와 사양표(manualslib.com/manual/631589, 5·9·10·11·14–16·23쪽),
          이펙트 회로 해석(asahi-net.or.jp/~wz4k-tnk/MY/ps6fx.html: MN3004 BBD, NE571 컴팬더, 4069 인버터 LFO 3개)
@@ -3059,6 +3155,34 @@ function dxP(alg,fb,ops,g){const p=Object.assign({dalg:alg-1,dfb:fb,dosc:1,dlr:3
   ['vco-1',[['s','xm','xm'],['w','rg1','rng'],['w','w1','wave']]],['vco-2',[['w','syn','sync'],['w','rg2','rng'],['s','f2','fine'],['w','w2','wave']]],['mix',[['s','mix','src'],['s','hpf','hpf']]],
   ['vcf',[['s','cut','freq'],['s','res','res'],['w','slp','slp'],['s','env','env'],['s','flfo','lfo'],['s','kyb','key']]],['vca',[['s','lvl','lvl']]],
   ['env-1',[['s','a1','a'],['s','d1','d'],['s','s1','s'],['s','r1','r']]],['env-2',[['s','a2','a'],['s','d2','d'],['s','s2','s'],['s','r2','r']]]];})();
+
+/* ---- Mono/Poly (회로 재현) ---- 엔진은 eng/mpl.js. 노브는 0–10 */
+(()=>{const OF=['off','on'],OC=["16'","8'","4'","2'"],WV=['tri','saw','pulse','pwm'],o={};
+ for(let i=1;i<=4;i++){o['o'+i]=['vco'+i+' octave',0,3,1,'sel',OC];o['w'+i]=['vco'+i+' wave',0,3,1,'sel',WV];o['l'+i]=K10('vco'+i+' level',i===1?10:8);if(i>1)o['dt'+i]=['vco'+i+' detune',-50,50,0];}
+ Object.assign(o,{pw:K10('pulse width',3),pwm:K10('pwm (mg2)',3),mg1:K10('mg1 freq',5),mgw:['mg1 wave',0,3,0,'sel',['tri','saw up','saw down','square']],mg2:K10('mg2 freq',4),
+  mgp:K10('mg1 > pitch',0),mgc:K10('mg1 > vcf',0),syn:['sync',0,1,0,'sel',OF],xmd:['x-mod',0,1,0,'sel',OF],dbl:['effects mode',0,1,0,'sel',['single','double']],xm:K10('x-mod int',3),
+  efm:K10('freq mod int',0),efs:['freq mod src',0,1,0,'sel',['vcf eg','mg1']],asg:['key assign',0,2,0,'sel',['unison','poly','share']],trg:['trigger',0,1,1,'sel',['single','multiple']],damp:['auto damp',0,1,1,'sel',OF],
+  nz:K10('noise',0),cut:K10('cutoff',5),res:K10('peak',0),eg:['eg int',-10,10,4],kbd:K10('kbd track',5),
+  a1:K10('vcf attack',0),d1:K10('vcf decay',5),s1:K10('vcf sustain',4),r1:K10('vcf release',3),a2:K10('vca attack',0),d2:K10('vca decay',5),s2:K10('vca sustain',8),r2:K10('vca release',3),
+  gl:['portamento',0,1.5,0,'pow'],tune:['tune',-12,12,0]});
+ dedSP('mpl',o);EK.mpl=Object.keys(o).filter(x=>x!=='tune');
+ const I={o1:1,o2:1,o3:0,o4:2,w1:1,w2:1,w3:1,w4:1,l1:10,l2:8,l3:8,l4:6,dt2:7,dt3:-5,dt4:3,cut:4.5,res:2,eg:4,kbd:5,a2:0,d2:5,s2:8,r2:3,asg:0,trg:1,vol:.8};
+ const m=dedModel('monopoly','mpl',I,
+  [['vco 1',['o1','w1','l1','tune']],['vco 2',['o2','w2','l2','dt2']],['vco 3',['o3','w3','l3','dt3']],['vco 4',['o4','w4','l4','dt4']],['pw',['pw','pwm','mg2','nz']],
+   ['effects',['syn','xmd','dbl','xm']],['freq mod',['efm','efs','mgp','mgc']],['mg1',['mg1','mgw','gl','vol']],['vcf',['cut','res','eg','kbd']],['vcf eg',['a1','d1','s1','r1']],['vca eg',['a2','d2','s2','r2']],['assign',['asg','trg','damp',null]]],
+  [['unison fat lead',{dt2:9,dt3:-8,dt4:4,o3:1,o4:1,cut:5.5,res:2,eg:3,gl:.05,mgp:.2,mg1:5.5}],
+   ['poly chords',{asg:1,o1:1,o2:1,o3:1,o4:1,dt2:0,dt3:0,dt4:0,l1:10,l2:10,l3:10,l4:10,cut:4,res:3,eg:4,d1:5,s1:2,a2:0,d2:6,s2:7,r2:4,trg:1}],
+   ['share pad',{asg:2,o1:1,o2:1,o3:1,o4:1,dt2:6,dt3:-6,dt4:2,l2:10,l3:10,l4:10,w1:3,w2:3,w3:3,w4:3,pw:2,pwm:5,mg2:3,cut:5,eg:2,a1:4,a2:4,d2:6,s2:9,r2:5,trg:0}],
+   ['sync sweep',{syn:1,o2:0,o3:0,o4:0,o1:2,l1:0,l2:10,l3:6,l4:4,efm:6,efs:0,a1:0,d1:6,s1:2,cut:6,eg:2}],
+   ['x-mod bell',{xmd:1,xm:4,o1:1,o2:2,o3:3,o4:1,w1:0,cut:7,eg:1,d2:6,s2:0,r2:6,l1:4}],
+   ['double sync',{syn:1,dbl:1,o1:1,o2:0,o3:0,o4:0,l1:0,l3:0,l2:10,l4:10,dt4:9,efm:4,efs:1,mg1:3,cut:6}],
+   ['bass',{o1:0,o2:0,o3:0,o4:1,w4:2,dt2:6,dt3:-6,cut:2.5,res:4,eg:5,d1:4,s1:1,d2:4.5,s2:5,r2:2,kbd:4}],
+   ['pwm strings',{asg:1,w1:3,w2:3,w3:3,w4:3,o1:1,o2:1,o3:1,o4:1,dt2:0,dt3:0,dt4:0,l2:10,l3:10,l4:10,pw:1,pwm:6,mg2:3.5,cut:6,eg:1,a2:4,d2:6,s2:9,r2:5,trg:1}],
+   ['noise wind',{l1:0,l2:0,l3:0,l4:0,nz:10,res:7,cut:4,mgc:4,mg1:2,eg:0,a2:5,s2:10,r2:6}]],
+  'VCO 옥타브·디튠 범위, MG 파형과 속도 범위, X-MOD·FREQ MOD 최대 깊이, VCF 칩(래더 모델)과 범위, EG 시간 범위는 근사');
+ if(m){m.code='MP–4';m.name='mono/poly';}
+ PANEL.monopoly.sec=[['vco 1-4',[['w','o1','1'],['w','o2','2'],['w','o3','3'],['w','o4','4'],['w','w1','w1'],['w','w2','w2'],['w','w3','w3'],['w','w4','w4']]],['mixer',[['k','l1','1'],['k','l2','2'],['k','l3','3'],['k','l4','4'],['k','nz','nz']]],
+  ['effects',[['w','syn','sync'],['w','xmd','xmod'],['w','dbl','mode'],['k','xm','int'],['k','efm','fm']]],['vcf',[['k','cut','cut'],['k','res','peak'],['k','eg','eg']]],['eg 1',[['k','a1','a'],['k','d1','d'],['k','s1','s'],['k','r1','r']]],['eg 2',[['k','a2','a'],['k','d2','d'],['k','s2','s'],['k','r2','r']]],['assign',[['w','asg','key'],['w','trg','trig']]]];})();
 
 /* ---- Polysix (회로 재현) ---- 엔진은 eng/ps6.js. 노브는 실기처럼 0–10 */
 (()=>{
