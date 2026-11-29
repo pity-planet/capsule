@@ -145,6 +145,28 @@ T.dyn=()=>{console.log('[다이내믹스]');
  {const res=[];let w=0;for(const f of[60,200,700,1200,3000,6000,12000]){const r=proc(mk('mband',{th:0,ratio:1}),sine(f,.3,.5));const g=db(peak(r.L,SR*.3)/.3);res.push(f+':'+g.toFixed(2));w=Math.max(w,Math.abs(g));}note('multipressor 압축 없음 주파수 응답 '+res.join(' '));ok(w<.15,'multipressor 평탄');}
  common('deesser','dess',{freq:6500,th:-30},{freq:[2000,14000],th:[-60,0],mon:[0,1]},{gmin:-20});
  {const a=proc(mk('dess',{freq:6500,th:-30}),sine(10000,.3,.5)),b=proc(mk('dess',{freq:6500,th:-30}),sine(800,.3,.5));const ga=db(peak(a.L,SR*.3)/.3),gb=db(peak(b.L,SR*.3)/.3);note('deesser 10 kHz '+ga.toFixed(1)+' dB (LR4 저역 쪽 새는 몫 -16.5 dB가 한계), 800 Hz '+gb.toFixed(1)+' dB');ok(ga<-10&&Math.abs(gb)<.5,'deesser');}};
+/* 디스토션·페달: 안정성, 게인, 앨리어싱(4배 vs 1배 추정), 회로 특성 */
+/* 고르첼: 정확한 주파수 한 점의 에너지 */
+function tone(y,f,s0){let a=0,b=0;const w=2*Math.PI*f/SR;for(let i=s0||0;i<y.length;i++){const v=y[i]*(.5-.5*Math.cos(2*Math.PI*(i-(s0||0))/(y.length-(s0||0))));a+=v*Math.cos(w*i);b+=v*Math.sin(w*i);}return a*a+b*b;}
+function bandE(y,f,q,s0){const b=new FZ.FzBQ().set('bp',f,q||4);let e=0;for(let i=s0||0;i<y.length;i++){const v=b.run(y[i]);if(i>=(s0||0))e+=v*v;}return e;}
+/* 정현파 응답에서 고조파가 아닌 성분(앨리어싱) 비율: 입력 f0의 배수 주변을 지운 나머지 에너지 / 전체 (DFT) */
+function inharm(y,f0){const N=16384,s0=y.length-N;const re=new Float64Array(N/2),mag=new Float64Array(N/2);for(let k=1;k<N/2;k+=1){let a=0,b=0;const w=2*Math.PI*k/N;if(k%4)continue;for(let i=0;i<N;i+=1){const v=y[s0+i]*(.5-.5*Math.cos(2*Math.PI*i/N));a+=v*Math.cos(w*i);b+=v*Math.sin(w*i);}mag[k]=a*a+b*b;}
+ let tot=0,bad=0;for(let k=4;k<N/2;k+=4){const f=k*SR/N;if(f>18000)break;tot+=mag[k];const h=f/f0,d=Math.abs(h-Math.round(h))*f0;if(d>60)bad+=mag[k];}return 10*Math.log10(bad/tot+1e-15);}
+T.drv=()=>{console.log('[드라이브]');const NM=['tanh','asym diode','si diode','fuzz','tube','tape','xfmr','fold','oct','console'];
+ for(let t=0;t<10;t++)common('drv '+NM[t],'drv',{type:t,drive:.5,tone:8000,level:1},{drive:[0,1],tone:[300,12000],hp:[20,2000],level:[0,3],bias:[0,.6],tilt:[-1,1]},{nx:6,pmax:14});
+ /* 다이오드 상미분방정식 출력이 다이오드 전압 근처에서 멈추는지, 앨리어싱이 낮은지 */
+ for(const[t,dr,lim]of[[0,.5,-60],[3,.5,-55],[2,.5,-35],[2,1,-15],[3,1,-30]]){const r=proc(mk('drv',{type:t,drive:dr,tone:20000,level:1}),sine(3100,.5,1));const ih=inharm(r.L,3100);note('drv '+NM[t]+' drive '+dr+', 3.1 kHz 사인: 비고조파(앨리어싱) '+ih.toFixed(1)+' dB');ok(ih<lim,'drv 앨리어싱 '+t+' '+ih);}
+ {const x=sine(3100,.5,1),y=new Float32Array(x.length);for(let i=0;i<x.length;i++)y[i]=Math.tanh(x[i]*fzD(46));const ih=inharm(y,3100);note('비교: 오버샘플 없는 tanh(같은 이득) 비고조파 '+ih.toFixed(1)+' dB');}
+ const ped=['ts808','klon','rat','ds-1','big muff','fuzz face','octavia'];
+ for(let m=0;m<7;m++){common('ped '+ped[m],'ped',{m,a:.5,b:.5,c:.5},{a:[0,1],b:[0,1],c:[0,1]},{nx:6,pmax:8,gmin:-18});}
+ /* TS808 중역 혹: 작은 신호(-40 dBFS)에서 100 Hz는 거의 그대로, 1 kHz는 크게 증폭 */
+ {const g=f=>{const r=proc(mk('ped',{m:0,a:.3,b:.5,c:.5}),sine(f,.01,.6));return db(peak(r.L,SR*.4)/.01);};const a=g(100),b=g(1000);note('ts808 작은 신호 이득 100 Hz '+a.toFixed(1)+' dB, 1 kHz '+b.toFixed(1)+' dB');ok(b-a>8,'ts808 중역 혹');}
+ /* RAT filter: 노브를 올리면 어두워진다 */{const c=b=>{const r=proc(mk('ped',{m:2,a:.7,b,c:.5}),sine(220,.2,1));let h=0;for(let k=14;k<28;k++)h+=tone(r.L,220*k,SR/2);return 10*Math.log10(h/tone(r.L,660,SR/2));};const a=c(0),b=c(1);note('rat 3~6 kHz 고조파/660 Hz 비: filter 0 '+a.toFixed(1)+' dB, filter 1 '+b.toFixed(1)+' dB');ok(b<a-10,'rat filter');}
+ /* Octavia: 옥타브 위 성분 */{const r=proc(mk('ped',{m:6,a:.6,b:1,c:.5}),sine(220,.3,1));const e2=tone(r.L,440,SR/2),e1=tone(r.L,220,SR/2);note('octavia 440/220 Hz 비 '+(10*Math.log10(e2/e1)).toFixed(1)+' dB');ok(e2>e1*.5,'octavia 옥타브');}
+ /* Fuzz Face bias: 낮추면 비대칭(짝수 고조파) 변화 */{const ev=c=>{const r=proc(mk('ped',{m:5,a:.8,b:.5,c}),sine(200,.3,1));return 10*Math.log10(tone(r.L,400,SR/2)/tone(r.L,200,SR/2));};const e0=ev(0),e5=ev(.5),e1=ev(1);note('fuzz face 2차/1차: bias 0 '+e0.toFixed(1)+' dB, 0.5 '+e5.toFixed(1)+' dB, 1 '+e1.toFixed(1)+' dB');ok(Math.max(e0,e5,e1)-Math.min(e0,e5,e1)>3,'fuzz face bias');}
+ common('pdist','pdst',{amt:.5,cut:600},{amt:[0,1],cut:[50,5000]});
+ common('exciter','drv',{exc:1,type:1,f:4500,drive:.5,col:.3},{f:[1000,12000],drive:[0,1],col:[0,1]});};
+const fzD=d=>Math.pow(10,d/20);
 for(const k in T)if(want(k)){try{T[k]();}catch(e){FAIL.push(k+' 예외 '+e.stack);}}
 console.log('\nFAIL',JSON.stringify(FAIL,null,1));process.exitCode=FAIL.length?1:0;
 module.exports={T,mk,proc,common,ok,note,sine,noise,imp,music,rms,peak,db,rt60,first,modRate,amRate};

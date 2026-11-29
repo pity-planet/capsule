@@ -59,16 +59,19 @@ class FzOS4{constructor(){this.u1=new FzHB(FZ_HB1);this.u2=new FzHB(FZ_HB2);this
  up(x){const t=this.t;this.u1.up(x,t,0);this.u2.up(t[0],this.u,0);this.u2.up(t[1],this.u,2);return this.u;}
  dn(a,b,c,d){const y0=this.d2.dn(a,b),y1=this.d2.dn(c,d);return this.d1.dn(y0,y1);}
  z(){this.u1.z();this.u2.z();this.d2.z();this.d1.z();}}
-/* 다이오드 클리퍼 상미분방정식, 사다리꼴 적분 + 뉴턴 반복
- C dv/dt = a*vin - v/R - 2 Is sinh(v/(n Vt))
+/* 다이오드 클리퍼 상미분방정식, 뒤 오일러(L-안정) + 뉴턴
+ C dv/dt = a*vin - v/R - Id(v)
  Yeh, Abel, Smith, "Simulation of the diode limiter in guitar distortion circuits by numerical solution of ODEs", DAFx-07
+ RC가 표본 간격보다 짧은 뻣뻣한 회로(RAT의 1k·1n 등)에서 사다리꼴 적분은 진동하므로 뒤 오일러를 쓴다 (4배 영역에서 대역 손실은 무시할 만함)
  피드백형(TS808)은 a=1/Rin(전류원), 분로형(RAT, DS-1)은 a=1/R로 쓴다 */
 const FZ_DIO={si:[2.52e-9,1.752],ge:[2e-7,1.3],led:[2.5e-14,2.6],si3:[4e-9,1.9]};/* 1N914/1N4148, 1N34A(근사), 적색 LED(근사) */
-class FzDio{constructor(kind,R,C,a,fs){this.v=0;this.f0=0;this.set(kind,R,C,a,fs);}
- set(kind,R,C,a,fs){const d=FZ_DIO[kind]||FZ_DIO.si;this.Is=d[0];this.nVt=d[1]*.02585;this.R=R;this.C=C;this.a=a;this.T=1/(fs||SR*4);this.k=this.T/(2*C);return this;}
- f(v,x){const s=Math.min(80,Math.max(-80,v/this.nVt));return this.a*x-v/this.R-2*this.Is*Math.sinh(s);}
- run(x){const v0=this.v,fo=this.f(v0,this.xp||0);let v=v0;const k=this.k;
-  for(let it=0;it<6;it++){const s=Math.min(80,Math.max(-80,v/this.nVt));const ch=Math.cosh(s);const F=v-v0-k*(fo+this.a*x-v/this.R-2*this.Is*Math.sinh(s));const dF=1+k*(1/this.R+2*this.Is*ch/this.nVt);let dv=F/dF;if(dv>.3)dv=.3;else if(dv<-.3)dv=-.3;v-=dv;if(Math.abs(dv)<1e-7)break;}
+class FzDio{constructor(kind,R,C,a,fs,m){this.v=0;this.xp=0;this.set(kind,R,C,a,fs,m);}
+ /* m: 음의 방향 다이오드 직렬 개수 비 (1이면 대칭 2 Is sinh, 2면 한쪽에 다이오드 두 개 = 비대칭 클리핑) */
+ set(kind,R,C,a,fs,m){const d=FZ_DIO[kind]||FZ_DIO.si;this.Is=d[0];this.nVt=d[1]*.02585;this.R=R;this.C=C;this.a=a;this.T=1/(fs||SR*4);this.k=this.T/(2*C);this.m=m||1;this.im=1/(this.m*this.nVt);return this;}
+ id(v){const p=Math.min(80,v/this.nVt),q=Math.min(80,-v*this.im);return this.Is*(Math.exp(p)-Math.exp(q));}
+ f(v,x){return this.a*x-v/this.R-this.id(v);}
+ run(x){const v0=this.v;let v=v0;const h=this.T/this.C,Is=this.Is,nv=1/this.nVt,im=this.im,ax=this.a*x,iR=1/this.R;
+  for(let it=0;it<10;it++){const ep=Math.exp(Math.min(80,v*nv)),eq=Math.exp(Math.min(80,-v*im));const F=v-v0-h*(ax-v*iR-Is*(ep-eq));const dF=1+h*(iR+Is*(ep*nv+eq*im));let dv=F/dF;if(dv>.25)dv=.25;else if(dv<-.25)dv=-.25;v-=dv;if(Math.abs(dv)<1e-8)break;}
   this.v=v;this.xp=x;return v;}}
 /* LFO: 사인·삼각·랜덤(부드러운) */
 class FzLFO{constructor(ph){this.ph=ph||0;this.r0=0;this.r1=0;this.rs=0;}
