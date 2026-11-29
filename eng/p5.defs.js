@@ -30,10 +30,8 @@
    ['noise wind',{ma:0,mb:0,mn:10,cut:5,res:7,wmx:0,lfr:1.5,lia:5,wfl:1,aa:4,ar:5}]],
   '노브 눈금과 실제 값(컷오프, 엔벨로프 시간, LFO 범위, 폴리모드 깊이), LO FREQ 배율, 보이스 허용 오차 크기는 근사');
  m.code='P–5';m.name='prophet-5';
- PANEL.prophet.sec=[['poly-mod',[['k','pmf','filt env'],['k','pmo','osc b'],['w','pda','freq a'],['w','ppw','pw a'],['w','pfl','filter']]],
-  ['lfo',[['k','lfr','freq'],['w','lsw','saw'],['w','ltr','tri'],['w','lsq','sq']]],['wheel-mod',[['k','lia','amt'],['k','wmx','mix'],['w','wfa','fa'],['w','wfb','fb'],['w','wpa','pa'],['w','wpb','pb'],['w','wfl','flt']]],
-  ['osc a',[['k','afr','freq'],['w','asw','saw'],['w','asq','sq'],['k','apw','pw'],['w','sync','sync']]],
-  ['osc b',[['k','bfr','freq'],['k','bfi','fine'],['w','bsw','saw'],['w','btr','tri'],['w','bsq','sq'],['k','bpw','pw'],['w','blo','lo'],['w','bkb','kbd']]],
-  ['mixer',[['k','ma','a'],['k','mb','b'],['k','mn','nz']]],['filter',[['k','cut','cutoff'],['k','res','res'],['k','fenv','env'],['w','kbd','kbd']]],
-  ['filter env',[['k','fa','a'],['k','fd','d'],['k','fs','s'],['k','fr','r']]],['amp env',[['k','aa','a'],['k','ad','d'],['k','as','s'],['k','ar','r']]],
-  ['',[['k','gl','glide'],['w','uni','unison'],['w','rel','release'],['k','vol','vol']]]];})();
+ /* 패널: 실기 배치 순서(폴리모드, LFO, 휠 모드, OSC A, OSC B, 믹서, 필터, 엔벨로프). 화면 폭 때문에 주요 노브만 */
+ PANEL.prophet.sec=[['poly-mod',[['k','pmf','f.env'],['k','pmo','osc b'],['w','pda','fr a']]],['lfo',[['k','lfr','freq'],['k','lia','amt']]],
+  ['osc a',[['k','afr','freq'],['k','apw','pw'],['w','sync','sync']]],['osc b',[['k','bfr','freq'],['k','bfi','fine'],['w','blo','lo']]],
+  ['mixer',[['k','ma','a'],['k','mb','b'],['k','mn','nz']]],['filter',[['k','cut','cut'],['k','res','res'],['k','fenv','env'],['w','kbd','kbd']]],
+  ['filter env',[['k','fa','a'],['k','fd','d'],['k','fs','s'],['k','fr','r']]],['amp env',[['k','aa','a'],['k','ad','d'],['k','as','s'],['k','ar','r']]]];})();

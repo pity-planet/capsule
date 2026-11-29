@@ -26,6 +26,6 @@
    ['self-osc',{m1:0,ms:0,m2:0,res:10,cut:5,kbt:5,feg:0,vol:1.3}]],
   '웨이브 노브 모양, 엔벨로프·LFO 노브 범위, EG AMOUNT 환산, MULTIDRIVE 곡선, FEEDBACK 이득, 모드 버스 단순화는 근사');
  m.code='SUB 37';m.name='sub 37';
- PANEL.sub37.sec=[['mod 1',[['k','l1r','rate'],['w','l1s','wave'],['k','l1p','pitch'],['k','l1f','filter']]],['oscillators',[['w','o1o','oct 1'],['k','o1w','wave 1'],['w','o2o','oct 2'],['k','o2w','wave 2'],['k','o2f','freq'],['w','sync','sync'],['w','duo','duo']]],
+ PANEL.sub37.sec=[['mod 1',[['k','l1r','rate'],['k','l1p','pitch'],['k','l1f','filt']]],['oscillators',[['w','o1o','oct 1'],['k','o1w','wave 1'],['w','o2o','oct 2'],['k','o2w','wave 2'],['k','o2f','freq'],['w','sync','sync'],['w','duo','duo']]],
   ['mixer',[['k','m1','osc 1'],['k','ms','sub'],['k','m2','osc 2'],['k','mn','noise'],['k','mfb','fb']]],['filter',[['k','cut','cutoff'],['k','res','res'],['k','mdr','drive'],['w','slp','slope'],['k','kbt','kb'],['k','feg','eg amt']]],
-  ['filter eg',[['k','fa','a'],['k','fd','d'],['k','fs','s'],['k','fr','r']]],['amp eg',[['k','aa','a'],['k','ad','d'],['k','as','s'],['k','ar','r']]],['glide',[['k','gl','time']]]];})();
+  ['filter eg',[['k','fa','a'],['k','fd','d'],['k','fs','s'],['k','fr','r']]],['amp eg',[['k','aa','a'],['k','ad','d'],['k','as','s'],['k','ar','r']]]];})();
