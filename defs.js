@@ -332,3 +332,34 @@ const FMA=[ /* mods[i]: list of modulators for op i (0-based); car */
  {m:[[1],[],[],[],[],[]],c:[0,2,3,4,5]},
  {m:[[],[],[],[],[],[]],c:[0,1,2,3,4,5]}];
 FMA.forEach(a=>{a.isC=[0,1,2,3,4,5].map(i=>a.c.includes(i));});
+
+/* ===================== 전용 엔진 (회로 재현) 파라미터 =====================
+   실제 패널 단위: 아날로그 기기는 0–10, DX7은 0–99. wk.js의 같은 이름 엔진과 짝을 이룬다.
+   ded: 모델 선택 화면에 "회로 재현" 표시. approx: 근사로 만든 부분 (화면에 표시) */
+const DED={};
+function dedSP(e,o){for(const k in o)SPX[e+':'+k]=o[k];}
+const K10=(l,d)=>[l,0,10,d??5];
+/* ---- DX7 ---- */
+const DXCV=['-lin','-exp','+exp','+lin'];
+(()=>{const o={dalg:['algorithm',0,31,0,'sel',[...Array(32).keys()].map(i=>String(i+1))],dfb:['feedback',0,7,0,'int'],dosc:['osc sync',0,1,1,'sel',['off','on']],
+  dlr:['lfo speed',0,99,35,'int'],dld:['lfo delay',0,99,0,'int'],dpmd:['lfo pmd',0,99,0,'int'],damd:['lfo amd',0,99,0,'int'],dlks:['lfo sync',0,1,1,'sel',['off','on']],
+  dlw:['lfo wave',0,5,0,'sel',['triangle','saw down','saw up','square','sine','s/hold']],dpms:['p mod sens',0,7,3,'int'],dtr:['transpose',-24,24,0,'int'],
+  dac:['dac',0,1,1,'sel',['clean','12 bit']]};
+ for(let i=1;i<=4;i++){o['pr'+i]=['pitch eg r'+i,0,99,99,'int'];o['pl'+i]=['pitch eg l'+i,0,99,50,'int'];}
+ for(let i=1;i<=6;i++){const d='d'+i;Object.assign(o,{[d+'on']:['op'+i+' on',0,1,1,'sel',['off','on']],[d+'ol']:['op'+i+' level',0,99,i===1?99:0,'int'],[d+'fm']:['op'+i+' mode',0,1,0,'sel',['ratio','fixed']],
+  [d+'fc']:['op'+i+' coarse',0,31,1,'int'],[d+'ff']:['op'+i+' fine',0,99,0,'int'],[d+'dt']:['op'+i+' detune',0,14,7,'sel',[...Array(15).keys()].map(x=>(x>7?'+':'')+(x-7))],
+  [d+'bp']:['op'+i+' break pt',0,99,39,'sel',[...Array(100).keys()].map(x=>nn(x+9))]/* 화면 표기는 DX7식(c3 = 가운데 도) */,[d+'ld']:['op'+i+' l depth',0,99,0,'int'],[d+'rd']:['op'+i+' r depth',0,99,0,'int'],
+  [d+'lc']:['op'+i+' l curve',0,3,0,'sel',DXCV],[d+'rc']:['op'+i+' r curve',0,3,0,'sel',DXCV],[d+'krs']:['op'+i+' rate scl',0,7,0,'int'],[d+'kvs']:['op'+i+' vel sens',0,7,0,'int'],[d+'ams']:['op'+i+' amp mod',0,3,0,'int']});
+  for(let j=1;j<=4;j++){o[d+'r'+j]=['op'+i+' rate '+j,0,99,99,'int'];o[d+'l'+j]=['op'+i+' level '+j,0,99,j===4?0:99,'int'];}}
+ dedSP('dx7',o);EK.dx7=Object.keys(o).concat(['gl']);})();
+/* 모델을 전용 엔진으로 바꾼다: 엔진, 기본값, 페이지, 프리셋을 새로 쓰고 회로 재현 표시를 붙인다 */
+function dedModel(id,e,def,pages,pres,info){const m=M.find(x=>x.id===id);if(!m)return null;m.e=e;m.def=def;m.pages=pages;m.pre=[];m.ded=1;m.approx=info||'';pre(m,pres);DED[id]=m;return m;}
+/* ---- TB-303 ---- */
+dedSP('tb3',{wave:['waveform',0,1,0,'sel',['saw','square']],cut:K10('cut off freq'),res:K10('resonance'),envmod:K10('env mod'),dec:K10('decay'),acc:K10('accent'),
+ tune:['tuning',-12,12,0],mode:['voice',1,2,1,'sel',['mono','mono','legato']]});
+EK.tb3=['wave','cut','res','envmod','dec','acc','mode'];
+dedModel('tb303','tb3',{mode:1,wave:0,cut:5,res:5,envmod:5,dec:5,acc:5,vol:.8},[['303',['wave','tune','cut','res']],['env',['envmod','dec','acc','vol']]],
+ [['acid squelch',{cut:3,res:9,envmod:7,dec:4,acc:8}],['square bass',{wave:1,cut:4,res:4,envmod:3,dec:3,acc:5}],['rubber',{cut:2.5,res:7,envmod:8,dec:7,acc:6}],
+  ['dark rumble',{cut:1,res:5,envmod:3,dec:6,acc:4}],['screamer',{cut:6,res:10,envmod:9,dec:3,acc:10}],['plastic',{wave:1,cut:6,res:6,envmod:4,dec:1,acc:7}],['deep sub',{cut:0,res:2,envmod:2,dec:8,acc:3}]],
+ '액센트 스윕(연속 액센트 누적)은 근사');
+PANEL.tb303.sec=[['',[['w','wave','waveform'],['k','tune','tuning'],['k','cut','cut off freq'],['k','res','resonance'],['k','envmod','env mod'],['k','dec','decay'],['k','acc','accent'],['k','vol','volume']]]];
