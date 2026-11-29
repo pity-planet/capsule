@@ -1384,6 +1384,71 @@ HOOK.jp8={prep(S,p,k,n){p.mode=(p.asg|0)===0?0:1;/* SOLO·UNISON은 단음(재�
  lfo(S,p,k){S.jpph=(S.jpph||0)+k.jpLr*ISR;if(S.jpph>=1){S.jpph-=1;S.jpsh=Math.random()*2-1;}const ph=S.jpph,w=p.lfw|0;
   S.jpl=w===0?1-4*Math.abs(ph-.5):w===1?2*ph-1:w===2?(ph<.5?1:-1):(S.jpsh||0);}};
 
+/* ---------------- Korg minilogue (mlg) ----------------
+   기준: Korg minilogue 사용 설명서 E3(15–25쪽 파라미터, 34–37쪽 프로그램 편집. aadl.org/files/catalog_guides/minilogue_OM_E3.pdf)
+   - 보이스 4개, 보이스마다 VCO 2개. WAVE 사각·삼각·톱니, OCTAVE 16'–2', PITCH ±1200센트, SHAPE 0–1023(사각은 듀티)
+   - VCO 2 MODULATION: CROSS MOD DEPTH(VCO 1이 VCO 2의 음높이를 변조), PITCH EG INT ±4800센트(EG로 VCO 2만), SYNC(VCO 2를 VCO 1에 맞춤), RING(VCO 1이 VCO 2를 링 변조)
+   - 믹서 VCO 1, VCO 2, 화이트 노이즈(0–1023)
+   - 필터: 2-POLE(12dB/oct) / 4-POLE(24dB/oct), CUTOFF, RESONANCE, EG INT ±100%, KEY TRACK 0/50/100%, VELOCITY 0/50/100%
+   - AMP EG, EG: 둘 다 ADSR(0–1023). AMP VELOCITY 0–127
+   - LFO: 사각·삼각·톱니, RATE, INT, TARGET(CUTOFF / SHAPE / PITCH), EG MOD(OFF / RATE / INT)
+   - 보이스 모드: POLY, DUO(2음 폴리, 음마다 2보이스 유니즌, 디튠 0–50센트), UNISON(4보이스 한 음, 디튠 0–50센트),
+     MONO(VOICE MODE DEPTH 앞 절반에서 보이스 2·3이 1옥타브 아래, 뒤 절반에서 보이스 4가 2옥타브 아래로 들어옴), CHORD(14가지 화음)
+   - 딜레이: HI PASS CUTOFF, TIME, FEEDBACK, 라우팅 BYPASS / PRE FILTER(하이패스는 딜레이 음에만) / POST FILTER(원음과 딜레이 모두)
+   - 근사: 삼각·톱니의 SHAPE 모양(삼각은 웨이브폴더, 톱니는 같은 위상 펄스를 빼서 계단 모양으로 바꾼다고 둠), 사각 SHAPE 폭 범위(50%→5%),
+     CROSS MOD를 지수 피치 변조(최대 ±3옥타브)로 둠, 필터를 래더 모델로 대신함(공진 최대에서도 계속 울지 않게 둠. 원본 minilogue 필터는 자기 발진하지 않는다는 사용자 보고를 따름),
+     노브 0–1023의 시간·주파수 환산(엔벨로프 1ms–8s/10s, 컷오프 10Hz–20kHz, LFO 0.05–30Hz, 딜레이 10ms–1s), LFO 깊이(피치 ±1옥타브, 컷오프 ±4옥타브),
+     VELOCITY 100% = ±2옥타브, 보이스 모드 DELAY·ARP·SIDE CHAIN과 POLY의 INVERT는 없음 */
+const MLO=[-12,0,12,24];
+const MLCH=[[0,7],[0,2,7],[0,3,7],[0,4,7],[0,5,7],[0,3,7,10],[0,4,7,10],[0,5,7,10],[0,4,7,11],[0,4,8],[0,3,6],[0,3,6,10],[0,3,7,11],[0,4,6,11]];
+/* 보이스 모드에 따른 보이스 묶음: [반음 오프셋, 센트 디튠, 레벨 키] */
+function mlStack(p){const vm=p.vm|0,d=(p.vmd||0)/1023;
+ if(vm===1)return [[0,-d*25,1],[0,d*25,1]];
+ if(vm===2)return [[0,-d*50,1],[0,-d*17,1],[0,d*17,1],[0,d*50,1]];
+ if(vm===3)return [[0,0,1],[-12,0,cl(d*2,0,1)],[-12,0,cl(d*2,0,1)],[-24,0,cl(d*2-1,0,1)]];
+ if(vm===4)return MLCH[Math.min(13,Math.floor(d*14))].map(s=>[s,0,1]);
+ return [[0,0,1]];}
+function mlI(v,p,S){v.S=S;v.ae=new AEnv();v.fe=new AEnv();v.ae.on();v.fe.on();v.vl=cl(v.vel,0,1);v.lp=(p.lks|0)?0:(S.mlph||0);
+ v.u=mlStack(p).map(([s,c,g])=>({s,c,g,o1:new AnaOsc(),o2:new AnaOsc(),f:new AnaLad(),dr:{}}));}
+function mlRT(v){v.ae.on();v.fe.on();v.vl=cl(v.vel,0,1);if((v.S.p.lks|0))v.lp=0;}
+function mlRel(v){v.ae.off();v.fe.off();}
+function mlR(v,p,k,S){glide(v,p,k);const n=v.cn;
+ const ae=v.ae.tick(k.mlAa,k.mlAd,(p.as??1023)/1023,k.mlAr),fe=v.fe.tick(k.mlEa,k.mlEd,(p.es??512)/1023,k.mlEr);
+ if(v.ae.st===0||(v.rel&&ae<1e-4)){v.dead=true;return 0;}
+ /* LFO(보이스마다, EG MOD로 속도 또는 깊이를 EG가 바꾼다) */
+ const em=p.lem|0;v.lp=(v.lp+k.mlLr*(em===1?1+fe*3:1)*ISR)%1;const lw=p.lw|0,a=v.lp;
+ const lfo=(lw===0?(a<.5?1:-1):lw===1?1-4*Math.abs(a-.5):2*a-1)*(p.li||0)/1023*(em===2?fe:1);const lt=p.lt|0;
+ const shp=x=>cl(x/1023+(lt===1?lfo*.5:0),0,1);const s1=shp(p.o1s||0),s2=shp(p.o2s||0);
+ const w1=p.o1w|0,w2=p.o2w|0;
+ const base=n+(p.tune||0)+S.bend+(lt===2?lfo*12:0);
+ const kt=[0,.5,1][p.kt??2],vf=[0,.5,1][p.vf??0];
+ const lc=Math.log2(10)+(p.cut??600)/1023*11+fe*(p.eg||0)/100*8+(lt===0?lfo*4:0)+(n-60)/12*kt+(v.vl-.5)*4*vf;
+ const fc=Math.pow(2,lc),r=(p.res||0)/1023*.9,tap=(p.ft|0)===1?4:2,xm=(p.xm||0)/1023*3,pe=fe*(p.peg||0)/1200;
+ let out=0;const N=v.u.length;
+ for(let i=0;i<N;i++){const u=v.u[i];if(u.g<=0)continue;const dr=anaDrift(u.dr,2)+u.c;
+  const d1=Math.min(.45,mtof(base+u.s+MLO[p.o1o??1]+(p.o1p||0)/100+dr*.01)*ISR);const o1=mlW(u.o1,d1,w1,s1,-1);
+  const d2=Math.min(.45,mtof(base+u.s+MLO[p.o2o??1]+(p.o2p||0)/100+pe*12+xm*12*o1+dr*.01)*ISR);
+  let o2=mlW(u.o2,d2,w2,s2,(p.syn|0)?u.o1.wd:-1);if((p.rng|0))o2*=o1;
+  let x=o1*(p.m1??1023)/1023+o2*(p.m2||0)/1023+(Math.random()*2-1)*(p.nz||0)/1023*.6;if(p._mute)x=0;
+  out+=u.f.run(x*.45+tiny(),fc,r,1,tap)*u.g;}
+ const amp=ae*(1-(p.av||0)/127*(1-v.vl));return out*amp*(N>1?.8/Math.sqrt(N):.55);}
+/* 파형과 SHAPE: 0 사각(듀티 50%→5%), 1 삼각(웨이브폴더), 2 톱니(같은 위상 펄스를 빼서 계단 톱니로) */
+function mlW(o,dt,w,s,sd){if(w===0)return o.run(dt,1,.5-s*.45,sd);
+ if(w===1){const t=o.run(dt,2,.5,sd);const g=1+s*3;let y=t*g;y=Math.asin(Math.sin(y*Math.PI/2))*2/Math.PI;return y;}
+ if(!o.q)o.q=new AnaOsc(o.ph);const sw=o.run(dt,0,.5,sd),q=o.q.run(dt,1,.5,o.wd);return sw-s*.5*(q+1)+s*.5;}
+Object.assign(ENG,{mlg:[mlI,mlR,mlRel,mlRT]});POLY.mlg=4;
+HOOK.mlg={prep(S,p,k,n){const vm=p.vm|0;p.mode=vm===1?3:vm>=2?1:0;/* DUO = 2음, UNISON·MONO·CHORD = 단음 */
+  const t=(x,lo,hi)=>kn((x||0)/102.3,lo,hi);k.mlAa=t(p.aa,.001,8);k.mlAd=t(p.ad??512,.001,10);k.mlAr=t(p.ar??300,.001,10);k.mlEa=t(p.ea,.001,8);k.mlEd=t(p.ed??512,.001,10);k.mlEr=t(p.er??300,.001,10);
+  k.mlLr=t(p.lr??512,.05,30);S.mlph=((S.mlph||0)+k.mlLr*n*ISR)%1;
+  k.mlDt=t(p.dt??500,.01,1);k.mlDf=(p.df||0)/1023*.95;k.mlDh=Math.exp(-2*Math.PI*t(p.dh,10,8000)*ISR);},
+ post(S,p,k,L,R,n){const rt=p.dr|0;if(!S.mlb){S.mlb=new Float32Array(1<<16);S.mlw=0;}const M=(1<<16)-1,b=S.mlb;
+  for(let i=0;i<n;i++){let x=hp1(S,'mldc',L[i]+R[i],8)*.7071;/* 출력 커플링, 모노 */
+   if(rt){let r=S.mlw-k.mlDt*SR;if(r<0)r+=M+1;const i0=r|0,fr=r-i0;const d=b[i0&M]+(b[(i0+1)&M]-b[i0&M])*fr;
+    /* 하이패스: PRE는 딜레이 음에만, POST는 원음과 딜레이 모두 */
+    const h=y=>{const o=k.mlDh*((S.mlhy||0)+y-(S.mlhx||0));S.mlhx=y;S.mlhy=o;return o;};
+    b[S.mlw]=th(x+d*k.mlDf);S.mlw=(S.mlw+1)&M;x=rt===1?x+h(d)*.7:h(x+d*.7);}
+   L[i]=R[i]=x;}}};
+
 /* ---------------- Mono/Poly (mpl) ----------------
    기준: Sound On Sound "Korg Mono/Poly" 회고 리뷰(soundonsound.com/reviews/korg-monopoly), Wikipedia "Korg Mono/Poly",
          Music Technology 1988 기사(muzines.co.uk/articles/playing-the-game/1137), gearspace 사용자 설명
@@ -2752,6 +2817,71 @@ HOOK.jp8={prep(S,p,k,n){p.mode=(p.asg|0)===0?0:1;/* SOLO·UNISON은 단음(재�
  lfo(S,p,k){S.jpph=(S.jpph||0)+k.jpLr*ISR;if(S.jpph>=1){S.jpph-=1;S.jpsh=Math.random()*2-1;}const ph=S.jpph,w=p.lfw|0;
   S.jpl=w===0?1-4*Math.abs(ph-.5):w===1?2*ph-1:w===2?(ph<.5?1:-1):(S.jpsh||0);}};
 
+/* ---------------- Korg minilogue (mlg) ----------------
+   기준: Korg minilogue 사용 설명서 E3(15–25쪽 파라미터, 34–37쪽 프로그램 편집. aadl.org/files/catalog_guides/minilogue_OM_E3.pdf)
+   - 보이스 4개, 보이스마다 VCO 2개. WAVE 사각·삼각·톱니, OCTAVE 16'–2', PITCH ±1200센트, SHAPE 0–1023(사각은 듀티)
+   - VCO 2 MODULATION: CROSS MOD DEPTH(VCO 1이 VCO 2의 음높이를 변조), PITCH EG INT ±4800센트(EG로 VCO 2만), SYNC(VCO 2를 VCO 1에 맞춤), RING(VCO 1이 VCO 2를 링 변조)
+   - 믹서 VCO 1, VCO 2, 화이트 노이즈(0–1023)
+   - 필터: 2-POLE(12dB/oct) / 4-POLE(24dB/oct), CUTOFF, RESONANCE, EG INT ±100%, KEY TRACK 0/50/100%, VELOCITY 0/50/100%
+   - AMP EG, EG: 둘 다 ADSR(0–1023). AMP VELOCITY 0–127
+   - LFO: 사각·삼각·톱니, RATE, INT, TARGET(CUTOFF / SHAPE / PITCH), EG MOD(OFF / RATE / INT)
+   - 보이스 모드: POLY, DUO(2음 폴리, 음마다 2보이스 유니즌, 디튠 0–50센트), UNISON(4보이스 한 음, 디튠 0–50센트),
+     MONO(VOICE MODE DEPTH 앞 절반에서 보이스 2·3이 1옥타브 아래, 뒤 절반에서 보이스 4가 2옥타브 아래로 들어옴), CHORD(14가지 화음)
+   - 딜레이: HI PASS CUTOFF, TIME, FEEDBACK, 라우팅 BYPASS / PRE FILTER(하이패스는 딜레이 음에만) / POST FILTER(원음과 딜레이 모두)
+   - 근사: 삼각·톱니의 SHAPE 모양(삼각은 웨이브폴더, 톱니는 같은 위상 펄스를 빼서 계단 모양으로 바꾼다고 둠), 사각 SHAPE 폭 범위(50%→5%),
+     CROSS MOD를 지수 피치 변조(최대 ±3옥타브)로 둠, 필터를 래더 모델로 대신함(공진 최대에서도 계속 울지 않게 둠. 원본 minilogue 필터는 자기 발진하지 않는다는 사용자 보고를 따름),
+     노브 0–1023의 시간·주파수 환산(엔벨로프 1ms–8s/10s, 컷오프 10Hz–20kHz, LFO 0.05–30Hz, 딜레이 10ms–1s), LFO 깊이(피치 ±1옥타브, 컷오프 ±4옥타브),
+     VELOCITY 100% = ±2옥타브, 보이스 모드 DELAY·ARP·SIDE CHAIN과 POLY의 INVERT는 없음 */
+const MLO=[-12,0,12,24];
+const MLCH=[[0,7],[0,2,7],[0,3,7],[0,4,7],[0,5,7],[0,3,7,10],[0,4,7,10],[0,5,7,10],[0,4,7,11],[0,4,8],[0,3,6],[0,3,6,10],[0,3,7,11],[0,4,6,11]];
+/* 보이스 모드에 따른 보이스 묶음: [반음 오프셋, 센트 디튠, 레벨 키] */
+function mlStack(p){const vm=p.vm|0,d=(p.vmd||0)/1023;
+ if(vm===1)return [[0,-d*25,1],[0,d*25,1]];
+ if(vm===2)return [[0,-d*50,1],[0,-d*17,1],[0,d*17,1],[0,d*50,1]];
+ if(vm===3)return [[0,0,1],[-12,0,cl(d*2,0,1)],[-12,0,cl(d*2,0,1)],[-24,0,cl(d*2-1,0,1)]];
+ if(vm===4)return MLCH[Math.min(13,Math.floor(d*14))].map(s=>[s,0,1]);
+ return [[0,0,1]];}
+function mlI(v,p,S){v.S=S;v.ae=new AEnv();v.fe=new AEnv();v.ae.on();v.fe.on();v.vl=cl(v.vel,0,1);v.lp=(p.lks|0)?0:(S.mlph||0);
+ v.u=mlStack(p).map(([s,c,g])=>({s,c,g,o1:new AnaOsc(),o2:new AnaOsc(),f:new AnaLad(),dr:{}}));}
+function mlRT(v){v.ae.on();v.fe.on();v.vl=cl(v.vel,0,1);if((v.S.p.lks|0))v.lp=0;}
+function mlRel(v){v.ae.off();v.fe.off();}
+function mlR(v,p,k,S){glide(v,p,k);const n=v.cn;
+ const ae=v.ae.tick(k.mlAa,k.mlAd,(p.as??1023)/1023,k.mlAr),fe=v.fe.tick(k.mlEa,k.mlEd,(p.es??512)/1023,k.mlEr);
+ if(v.ae.st===0||(v.rel&&ae<1e-4)){v.dead=true;return 0;}
+ /* LFO(보이스마다, EG MOD로 속도 또는 깊이를 EG가 바꾼다) */
+ const em=p.lem|0;v.lp=(v.lp+k.mlLr*(em===1?1+fe*3:1)*ISR)%1;const lw=p.lw|0,a=v.lp;
+ const lfo=(lw===0?(a<.5?1:-1):lw===1?1-4*Math.abs(a-.5):2*a-1)*(p.li||0)/1023*(em===2?fe:1);const lt=p.lt|0;
+ const shp=x=>cl(x/1023+(lt===1?lfo*.5:0),0,1);const s1=shp(p.o1s||0),s2=shp(p.o2s||0);
+ const w1=p.o1w|0,w2=p.o2w|0;
+ const base=n+(p.tune||0)+S.bend+(lt===2?lfo*12:0);
+ const kt=[0,.5,1][p.kt??2],vf=[0,.5,1][p.vf??0];
+ const lc=Math.log2(10)+(p.cut??600)/1023*11+fe*(p.eg||0)/100*8+(lt===0?lfo*4:0)+(n-60)/12*kt+(v.vl-.5)*4*vf;
+ const fc=Math.pow(2,lc),r=(p.res||0)/1023*.9,tap=(p.ft|0)===1?4:2,xm=(p.xm||0)/1023*3,pe=fe*(p.peg||0)/1200;
+ let out=0;const N=v.u.length;
+ for(let i=0;i<N;i++){const u=v.u[i];if(u.g<=0)continue;const dr=anaDrift(u.dr,2)+u.c;
+  const d1=Math.min(.45,mtof(base+u.s+MLO[p.o1o??1]+(p.o1p||0)/100+dr*.01)*ISR);const o1=mlW(u.o1,d1,w1,s1,-1);
+  const d2=Math.min(.45,mtof(base+u.s+MLO[p.o2o??1]+(p.o2p||0)/100+pe*12+xm*12*o1+dr*.01)*ISR);
+  let o2=mlW(u.o2,d2,w2,s2,(p.syn|0)?u.o1.wd:-1);if((p.rng|0))o2*=o1;
+  let x=o1*(p.m1??1023)/1023+o2*(p.m2||0)/1023+(Math.random()*2-1)*(p.nz||0)/1023*.6;if(p._mute)x=0;
+  out+=u.f.run(x*.45+tiny(),fc,r,1,tap)*u.g;}
+ const amp=ae*(1-(p.av||0)/127*(1-v.vl));return out*amp*(N>1?.8/Math.sqrt(N):.55);}
+/* 파형과 SHAPE: 0 사각(듀티 50%→5%), 1 삼각(웨이브폴더), 2 톱니(같은 위상 펄스를 빼서 계단 톱니로) */
+function mlW(o,dt,w,s,sd){if(w===0)return o.run(dt,1,.5-s*.45,sd);
+ if(w===1){const t=o.run(dt,2,.5,sd);const g=1+s*3;let y=t*g;y=Math.asin(Math.sin(y*Math.PI/2))*2/Math.PI;return y;}
+ if(!o.q)o.q=new AnaOsc(o.ph);const sw=o.run(dt,0,.5,sd),q=o.q.run(dt,1,.5,o.wd);return sw-s*.5*(q+1)+s*.5;}
+Object.assign(ENG,{mlg:[mlI,mlR,mlRel,mlRT]});POLY.mlg=4;
+HOOK.mlg={prep(S,p,k,n){const vm=p.vm|0;p.mode=vm===1?3:vm>=2?1:0;/* DUO = 2음, UNISON·MONO·CHORD = 단음 */
+  const t=(x,lo,hi)=>kn((x||0)/102.3,lo,hi);k.mlAa=t(p.aa,.001,8);k.mlAd=t(p.ad??512,.001,10);k.mlAr=t(p.ar??300,.001,10);k.mlEa=t(p.ea,.001,8);k.mlEd=t(p.ed??512,.001,10);k.mlEr=t(p.er??300,.001,10);
+  k.mlLr=t(p.lr??512,.05,30);S.mlph=((S.mlph||0)+k.mlLr*n*ISR)%1;
+  k.mlDt=t(p.dt??500,.01,1);k.mlDf=(p.df||0)/1023*.95;k.mlDh=Math.exp(-2*Math.PI*t(p.dh,10,8000)*ISR);},
+ post(S,p,k,L,R,n){const rt=p.dr|0;if(!S.mlb){S.mlb=new Float32Array(1<<16);S.mlw=0;}const M=(1<<16)-1,b=S.mlb;
+  for(let i=0;i<n;i++){let x=hp1(S,'mldc',L[i]+R[i],8)*.7071;/* 출력 커플링, 모노 */
+   if(rt){let r=S.mlw-k.mlDt*SR;if(r<0)r+=M+1;const i0=r|0,fr=r-i0;const d=b[i0&M]+(b[(i0+1)&M]-b[i0&M])*fr;
+    /* 하이패스: PRE는 딜레이 음에만, POST는 원음과 딜레이 모두 */
+    const h=y=>{const o=k.mlDh*((S.mlhy||0)+y-(S.mlhx||0));S.mlhx=y;S.mlhy=o;return o;};
+    b[S.mlw]=th(x+d*k.mlDf);S.mlw=(S.mlw+1)&M;x=rt===1?x+h(d)*.7:h(x+d*.7);}
+   L[i]=R[i]=x;}}};
+
 /* ---------------- Mono/Poly (mpl) ----------------
    기준: Sound On Sound "Korg Mono/Poly" 회고 리뷰(soundonsound.com/reviews/korg-monopoly), Wikipedia "Korg Mono/Poly",
          Music Technology 1988 기사(muzines.co.uk/articles/playing-the-game/1137), gearspace 사용자 설명
@@ -3556,6 +3686,40 @@ function dxP(alg,fb,ops,g){const p=Object.assign({dalg:alg-1,dfb:fb,dosc:1,dlr:3
   ['vco-1',[['s','xm','xm'],['w','rg1','rng'],['w','w1','wave']]],['vco-2',[['w','syn','sync'],['w','rg2','rng'],['s','f2','fine'],['w','w2','wave']]],['mix',[['s','mix','src'],['s','hpf','hpf']]],
   ['vcf',[['s','cut','freq'],['s','res','res'],['w','slp','slp'],['s','env','env'],['s','flfo','lfo'],['s','kyb','key']]],['vca',[['s','lvl','lvl']]],
   ['env-1',[['s','a1','a'],['s','d1','d'],['s','s1','s'],['s','r1','r']]],['env-2',[['s','a2','a'],['s','d2','d'],['s','s2','s'],['s','r2','r']]]];})();
+
+/* ---- Korg minilogue (회로 재현) ---- 엔진은 eng/mlg.js. 노브는 실기처럼 0–1023 */
+(()=>{const OF=['off','on'],OC=["16'","8'","4'","2'"],WV=['square','triangle','saw'],Q=(l,d)=>[l,0,1023,d??0,'int'];
+ const o={o1o:['vco1 octave',0,3,1,'sel',OC],o1w:['vco1 wave',0,2,2,'sel',WV],o1p:['vco1 pitch',-1200,1200,0,'int'],o1s:Q('vco1 shape'),
+  o2o:['vco2 octave',0,3,1,'sel',OC],o2w:['vco2 wave',0,2,2,'sel',WV],o2p:['vco2 pitch',-1200,1200,0,'int'],o2s:Q('vco2 shape'),
+  xm:Q('cross mod depth'),peg:['pitch eg int',-4800,4800,0,'int'],syn:['sync',0,1,0,'sel',OF],rng:['ring',0,1,0,'sel',OF],
+  m1:Q('vco1 level',1023),m2:Q('vco2 level',0),nz:Q('noise'),cut:Q('cutoff',600),res:Q('resonance'),eg:['eg int',-100,100,0,'int'],ft:['filter type',0,1,0,'sel',['2-pole','4-pole']],
+  kt:['key track',0,2,2,'sel',['0%','50%','100%']],vf:['velocity',0,2,0,'sel',['0%','50%','100%']],
+  aa:Q('amp attack'),ad:Q('amp decay',512),as:Q('amp sustain',1023),ar:Q('amp release',300),ea:Q('eg attack'),ed:Q('eg decay',512),es:Q('eg sustain',512),er:Q('eg release',300),
+  lw:['lfo wave',0,2,1,'sel',WV],lem:['lfo eg mod',0,2,0,'sel',['off','rate','int']],lr:Q('lfo rate',512),li:Q('lfo int'),lt:['lfo target',0,2,0,'sel',['cutoff','shape','pitch']],lks:['lfo key sync',0,1,0,'sel',OF],
+  vm:['voice mode',0,4,0,'sel',['poly','duo','unison','mono','chord']],vmd:Q('voice mode depth'),
+  dh:Q('delay hi pass'),dt:Q('delay time',500),df:Q('delay feedback',400),dr:['delay routing',0,2,0,'sel',['bypass','pre filter','post filter']],
+  av:['amp velocity',0,127,0,'int'],gl:['portamento',0,1.5,0,'pow'],tune:['tune',-12,12,0]};
+ dedSP('mlg',o);EK.mlg=Object.keys(o).filter(x=>x!=='tune');
+ const I={o1w:2,o2w:2,o2p:9,m1:1023,m2:700,cut:520,res:250,eg:40,ft:0,ea:0,ed:550,es:300,er:350,aa:0,ad:600,as:900,ar:400,vol:.8};
+ const m=dedModel('minilogue','mlg',I,
+  [['vco 1',['o1o','o1w','o1p','o1s']],['vco 2',['o2o','o2w','o2p','o2s']],['vco 2 mod',['xm','peg','syn','rng']],['mixer',['m1','m2','nz','ft']],['filter',['cut','res','eg','kt']],
+   ['amp eg',['aa','ad','as','ar']],['eg',['ea','ed','es','er']],['lfo',['lw','lr','li','lt']],['lfo 2',['lem','lks','vf','av']],['voice',['vm','vmd','gl','vol']],['delay',['dh','dt','df','dr']]],
+  [['poly sweep',{ft:1,cut:300,res:300,eg:70,ea:500,ed:750,es:300,er:600,aa:350,as:1023,ar:600,o2p:7}],
+   ['duo lead',{vm:1,vmd:500,ft:1,cut:600,res:350,eg:30,ed:500,es:500,lt:2,lr:600,li:40}],
+   ['unison bass',{vm:2,vmd:300,o1o:0,o2o:0,ft:1,cut:300,res:400,eg:50,ed:450,es:100,ad:500,as:700,ar:200}],
+   ['mono sub',{vm:3,vmd:800,o1o:1,ft:1,cut:450,res:300,eg:40,ed:500,es:200}],
+   ['chord stab m7',{vm:4,vmd:400,ft:0,cut:450,res:350,eg:60,ed:520,es:0,ad:560,as:0,ar:450,dr:2,dt:420,df:420,dh:200}],
+   ['sync sweep',{syn:1,m1:0,m2:1023,o2o:2,peg:2400,ed:600,es:0,cut:800,ft:1}],
+   ['cross mod bell',{xm:500,o1w:1,o2w:1,o2o:2,o2p:0,m1:0,m2:1023,cut:900,eg:0,ad:650,as:0,ar:650}],
+   ['ring metal',{rng:1,o2o:2,o2p:300,m1:0,m2:1023,cut:850,ad:620,as:0,ar:600}],
+   ['pwm pad',{o1w:0,o2w:0,o1s:500,o2s:300,lt:1,lr:350,li:500,cut:600,eg:20,aa:500,as:1023,ar:650,dr:1,dt:600,df:500,dh:300}],
+   ['fold tri',{o1w:1,o1s:700,o2w:1,o2s:400,o2p:5,lt:1,lr:300,li:300,cut:900,eg:0}],
+   ['delay pluck',{ft:1,cut:350,res:500,eg:60,ed:480,es:0,ad:520,as:0,ar:500,dr:2,dt:600,df:600,dh:150,vf:2,av:60}]],
+  '삼각·톱니 SHAPE 모양, 사각 폭 범위, CROSS MOD 방식과 깊이, 필터 모델(자기 발진 없음), 노브 0–1023의 시간·주파수 환산, LFO·VELOCITY 깊이는 근사. DELAY·ARP·SIDE CHAIN 보이스 모드와 POLY INVERT는 없음');
+ if(m){m.fx=null;m.code='MLG–4';m.name='minilogue';}
+ PANEL.minilogue.sec=[['vco 1',[['w','o1o','oct'],['w','o1w','wave'],['k','o1p','pitch'],['k','o1s','shape']]],['vco 2',[['w','o2o','oct'],['w','o2w','wave'],['k','o2p','pitch'],['k','o2s','shape']]],
+  ['vco 2 mod',[['k','xm','cross'],['k','peg','eg'],['w','syn','sync'],['w','rng','ring']]],['mixer',[['k','m1','1'],['k','m2','2'],['k','nz','nz']]],['filter',[['k','cut','cut'],['k','res','res'],['k','eg','eg'],['w','ft','pole']]],
+  ['amp eg',[['k','aa','a'],['k','ad','d'],['k','as','s'],['k','ar','r']]],['eg',[['k','ea','a'],['k','ed','d'],['k','es','s'],['k','er','r']]],['lfo',[['k','lr','rate'],['k','li','int']]],['delay',[['k','dt','time'],['k','df','fb']]]];})();
 
 /* ---- Mono/Poly (회로 재현) ---- 엔진은 eng/mpl.js. 노브는 0–10 */
 (()=>{const OF=['off','on'],OC=["16'","8'","4'","2'"],WV=['tri','saw','pulse','pwm'],o={};
