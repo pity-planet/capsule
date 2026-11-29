@@ -1105,6 +1105,42 @@ class FxP extends AudioWorkletProcessor{constructor(o){super();const m=(o.proces
  process(ins,outs){const i=ins[0],o=outs[0];const L=o[0],R=o[1]||o[0];const n=L.length;const iL=(i&&i[0])||ZERO,iR=(i&&i[1])||iL;this.d.run(iL,iR,L,R,n);return true;}}
 registerProcessor('fxp',FxP);
 
+/* ===================== 아날로그 전용 엔진 공용 부품 (jp8, ps6, mpl, ody, aj2, cs8, mlg) =====================
+   이름은 모두 ana로 시작한다(다른 엔진 파일과 겹치지 않게).
+   - AnaOsc: 톱니·펄스·삼각·사인 발진기. 불연속점(톱니 되돌림, 펄스 가장자리, 하드 싱크 리셋)마다 2점 polyBLEP을 정확한 위치에 넣는다.
+     싱크 리셋까지 대역 제한하려고 출력은 한 표본 늦다. 삼각의 꺾이는 점은 보정하지 않는다(배음이 1/n²로 줄어 앨리어싱이 작음)
+   - AnaLad: 4단 1극 직렬 + 4단 출력에서 되먹임(트랜지스터·OTA 래더 공통 구조, wk.js NLad와 같은 식과 주파수 보정표). 2단 출력(-12dB) 탭 가능
+   - AnaSVF: 2극 상태 변수 필터(TPT). 대역통과 적분기에 포화를 넣어 공진이 커지면 진폭이 제한된다
+   - AnaBBD: BBD 지연선 근사(앞뒤 저역 통과 + 선형 보간 지연) */
+const anaNv=(w,ph,pw)=>w===0?2*ph-1:w===1?(ph<pw?1:-1):w===2?1-4*Math.abs(ph-.5):Math.sin(2*Math.PI*ph);
+class AnaOsc{constructor(ph){this.ph=ph??Math.random();this.pn=0;this.pc=0;this.wd=-1;this.w=0;}
+ /* dt: 위상 증가량, w: 0 톱니 1 펄스 2 삼각 3 사인, pw: 펄스 폭(0–1), sd: 이 표본 안에서 주 발진기가 되돌아간 뒤 지난 시간(표본 단위, 없으면 -1) */
+ run(dt,w,pw,sd){let a=this.ph,cp=0,cc=0;this.wd=-1;
+  const ev=(h,d)=>{cp+=h*.5*d*d;cc+=h*.5*(2*d-d*d-1);};
+  /* a에서 b까지 위상이 지날 때 생기는 불연속. base는 b 시점부터 현재 표본까지 남은 시간 */
+  const run=(a,b,base)=>{if(w===1&&a<pw&&b>=pw)ev(-2,(b-pw)/dt+base);
+   if(b>=1){const d=(b-1)/dt+base;if(w===0)ev(-2,d);else if(w===1)ev(2,d);this.wd=d;b-=1;if(w===1&&b>=pw)ev(-2,(b-pw)/dt+base);}return b;};
+  let b;if(sd>=0&&sd<1){const pe=run(a,a+dt*(1-sd),sd);const h=anaNv(w,0,pw)-anaNv(w,pe,pw);if(h!==0)ev(h,sd);b=run(0,dt*sd,0);this.wd=sd;}
+  else b=run(a,a+dt,0);
+  this.ph=b;const o=this.pn+this.pc+cp;this.pn=anaNv(w,b,pw);this.pc=cc;return o;}}
+/* 래더: x 입력, fc 컷오프(Hz), r 공진(1 근처에서 자기 발진), drive 입력 이득, tap 2 또는 4(출력 단) */
+class AnaLad{constructor(){this.s=new Float64Array(4);this.x1=0;}
+ run(x,fc,r,drive,tap){const g=1-Math.exp(-Math.PI*ladTune(cl(fc,5,SR*.45))/SR);const s=this.s;let o=0;const x0=this.x1;this.x1=x;const t=tap===2?1:3;
+  for(let k=0;k<2;k++){const xi=k?x:(x0+x)*.5;const u=th(drive*xi-4*r*s[3]);const t0=th(s[0]),t1=th(s[1]),t2=th(s[2]);s[0]+=g*(u-t0);s[1]+=g*(t0-th(s[1]));s[2]+=g*(t1-th(s[2]));s[3]+=g*(t2-th(s[3]));o+=s[t];}
+  return o*.5;}}
+/* 2극 SVF: q는 0..1(1 근처에서 자기 발진). 반환 없음, lp·bp·hp 필드에 결과 */
+class AnaSVF{constructor(){this.z1=0;this.z2=0;this.lp=0;this.bp=0;this.hp=0;}
+ run(x,fc,q,sat){const g=Math.tan(Math.PI*cl(fc,5,SR*.45)*ISR);const k=2-2.04*cl(q,0,1);const h=1/(1+g*(g+k));
+  const hp=(x-(k+g)*this.z1-this.z2)*h;let bp=g*hp+this.z1;if(sat)bp=th(bp*sat)/sat;const lp=g*bp+this.z2;this.z1=g*hp+bp;this.z2=g*bp+lp;
+  if(sat){this.z1=th(this.z1*sat)/sat;}this.lp=lp;this.bp=bp;this.hp=hp;return lp;}}
+/* BBD 지연선: 지연(ms)을 바꾸면 피치가 흔들린다. lpf는 BBD 앞뒤 저역 통과(클럭 잡음 제거 필터) 주파수 */
+class AnaBBD{constructor(lpf,maxMs){this.N=1<<Math.ceil(Math.log2((maxMs||30)*.001*SR+4));this.b=new Float32Array(this.N);this.w=0;this.a=new BQ2().lp(lpf||9000,.7071,SR);this.c=new BQ2().lp(lpf||9000,.7071,SR);}
+ run(x,ms){const M=this.N-1;this.b[this.w]=this.a.run(x);let r=this.w-ms*.001*SR;if(r<0)r+=this.N;const i=r|0,f=r-i;const y=this.b[i&M]+(this.b[(i+1)&M]-this.b[i&M])*f;this.w=(this.w+1)&M;return this.c.run(y);}}
+/* 키 팔로가 있는 엔벨로프 시간: 기준음(c4 = 60)보다 높으면 짧아진다. amt 1이면 옥타브당 시간이 반(근사) */
+const anaKf=(t,n,amt)=>t*Math.pow(2,-amt*(n-60)/12);
+/* 발진기 드리프트: 매우 느린 무작위 이동(센트 단위 값) */
+function anaDrift(o,c){if(Math.random()<3e-5)o.dt=(Math.random()*2-1)*c;o.d=(o.d||0)+((o.dt||0)-(o.d||0))*2e-5;return o.d;}
+
 /* ===================== 드럼 머신 (회로 재현): drm =====================
    기계: 0 TR-808, 1 TR-909, 2 CR-78, 3 Simmons SDS-V. 패드 16개(36번 노트부터)를 기계마다 실제 악기에 대응시킨다.
    기준 자료
@@ -1190,6 +1226,52 @@ function drmR(v,p,k,S){const t=v.t++,ts=t*ISR,mc=v.mc,pad=v.pad,tn=v.tn,dc=v.dc;
 Object.assign(ENG,{drm:[drmI,drmR,drmRel,null]});POLY.drm=24;
 /* 드라이브와 출력 톤(기기 전체) */
 HOOK.drm={post(S,p,k,L,R,n){const dr=p.drv||0;if(dr<=0)return;for(let i=0;i<n;i++){L[i]=th(L[i]*(1+dr*5))/(1+dr*.8);R[i]=th(R[i]*(1+dr*5))/(1+dr*.8);}}};
+
+/* ---------------- Jupiter-8 (jp8) ----------------
+   기준: Roland JUPITER-8 기술 사양(support.roland.com/hc/en-us/articles/201945109), Roland JUPITER-8 플러그아웃 사양(roland.com rc_jupiter-8),
+         Wikipedia "Roland Jupiter-8"(IR3109 VCF, IR3R01 엔벨로프 칩, BA662 VCA, 비공진 HPF)
+   - 보이스 8개, 보이스마다 VCO 2개
+   - VCO-1: 삼각, 톱니, 펄스, 사각. 레인지 16' 8' 4' 2'. CROSS MOD: VCO-2 출력이 VCO-1 주파수(지수 CV)를 변조
+   - VCO-2: 사인, 톱니, 펄스, 노이즈. 레인지 16'–2', 미세 조정 ±50센트, LOW FREQ 스위치, SYNC(VCO-2가 VCO-1에 맞춰 리셋)
+   - VCO MODULATOR: LFO, ENV-1 양을 VCO-1 / 둘 다 / VCO-2에. PWM: ENV-1 / 수동 / LFO, 펄스 파형에만
+   - SOURCE MIX: VCO-1과 VCO-2 사이 한 슬라이더. HPF: 비공진 1극
+   - VCF: IR3109 4극 OTA, SLOPE -24dB(4단 출력) / -12dB(2단 출력), RES, ENV MOD(ENV-1 / ENV-2), LFO MOD, KEY FOLLOW
+   - ENV-1, ENV-2: 어택 1ms–5s, 디케이 1ms–10s, 서스테인 0–100%, 릴리스 1ms–10s(Roland 사양). 하드웨어 RC 엔벨로프라 어택이 빠르다. KEY FOLLOW 스위치
+   - LFO 하나(기기 공통): 0.05–40Hz, 딜레이 0–4s, 파형 삼각, 톱니, 사각, 랜덤. 딜레이는 보이스마다 노트를 누른 때부터 센다
+   - 할당: POLY, SOLO, UNISON(8보이스 16발진기를 한 음에)
+   - 근사: VCO MOD 최대 깊이(LFO ±1옥타브, ENV-1 +5옥타브), CROSS MOD 최대 ±3옥타브, LOW FREQ 모드의 주파수(9옥타브 아래),
+     HPF 범위(8Hz–4kHz), VCF 범위(10Hz–20kHz)와 ENV MOD 최대(10옥타브), -12dB 모드의 공진 되먹임(4단에서 그대로 받는다고 둠),
+     엔벨로프 키 팔로 양(한 옥타브 위에서 시간 0.7배), 유니즌 디튠(±6센트), LFO 딜레이 모양(앞 절반 대기, 뒤 절반 서서히) */
+const JPR=[-12,0,12,24];
+function jpI(v,p,S){v.S=S;v.e1=new AEnv();v.e2=new AEnv();v.e1.on();v.e2.on();v.t=0;v.kn=-1;
+ const N=(p.asg|0)===2?8:1;v.u=[];for(let i=0;i<N;i++)v.u.push({o1:new AnaOsc(),o2:new AnaOsc(),f:new AnaLad(),hx:0,hy:0,y2:0,dc:N>1?(i/(N-1)*2-1)*6:0,dr:{}});}
+function jpRT(v){v.e1.on();v.e2.on();v.t=0;}
+function jpRel(v){v.e1.off();v.e2.off();}
+function jpR(v,p,k,S){glide(v,p,k);v.t++;const n=v.cn;
+ if(v.kn!==n){v.kn=n;v.k1=(p.kf1|0)?anaKf(1,n,.5):1;v.k2=(p.kf2|0)?anaKf(1,n,.5):1;}
+ const e1=v.e1.tick(k.jpA1*v.k1,k.jpD1*v.k1,(p.s1??10)/10,k.jpR1*v.k1),e2=v.e2.tick(k.jpA2*v.k2,k.jpD2*v.k2,(p.s2??10)/10,k.jpR2*v.k2);
+ if(v.e2.st===0){v.dead=true;return 0;}
+ const T=k.jpDl;const dly=T<=0?1:cl((v.t*ISR-T*.5)/(T*.5),0,1);const lfo=S.jpl*dly;const ee=(p.pol|0)?-e1:e1;
+ const vm=lfo*(p.vml||0)/10+ee*(p.vme||0)/10*5,vd=p.vmd|0,m1=vd<=1?vm:0,m2=vd>=1?vm:0;
+ const ps=p.pws|0,pw=.5-(p.pwa||0)/10*.45*(ps===0?Math.abs(e1):ps===1?1:.5+.5*lfo);
+ const w1=p.w1|0,w2=p.w2|0,W1=[2,0,1,1][w1],W2=[3,0,1,0][w2],pw1=w1===3?.5:pw;const xm=(p.xm||0)/10*3,mix=(p.mix??0)/10,sy=(p.syn|0)===1&&w2!==3,low=(p.lf2|0)===1;
+ const base=n+(p.tune||0)+S.bend;const fe=(p.ens|0)?e2:ee;
+ const lc=(p.cut??5)*1.0966+fe*(p.env||0)+lfo*(p.flfo||0)*.3+(n-60)/12*(p.kyb||0)/10;const r=(p.res||0)/10*1.04,tap=(p.slp|0)===1?4:2;
+ let out=0;const N=v.u.length;
+ for(let i=0;i<N;i++){const u=v.u[i];const dr=anaDrift(u.dr,3)+u.dc;
+  const d1=Math.min(.45,mtof(base+JPR[p.rg1??1]+m1*12+xm*u.y2*12+dr*.01)*ISR);const o1=u.o1.run(d1,W1,pw1,-1);
+  let f2=mtof(base+JPR[p.rg2??1]+(p.f2||0)/100+m2*12-dr*.01);if(low)f2/=512;const d2=Math.min(.45,f2*ISR);
+  const o2=w2===3?(Math.random()*2-1)*.7:u.o2.run(d2,W2,pw,sy?u.o1.wd:-1);u.y2=o2;
+  let x=p._mute?0:o1*(1-mix)+o2*mix;u.hy=k.jpH*(u.hy+x-u.hx);u.hx=x;x=u.hy;
+  out+=u.f.run(x*.5+tiny(),10*Math.pow(2,lc),r,1,tap);}
+ const amp=e2*(p.lvl??8)/10*cl(1+lfo*(p.vlfo||0)/10*.5,0,2);
+ return out*amp*(N>1?1.1/Math.sqrt(N):.8);}
+Object.assign(ENG,{jp8:[jpI,jpR,jpRel,jpRT]});POLY.jp8=8;
+HOOK.jp8={prep(S,p,k,n){p.mode=(p.asg|0)===0?0:1;/* SOLO·UNISON은 단음(재트리거) */
+  k.jpA1=kn(p.a1??0,.001,5);k.jpD1=kn(p.d1??5,.001,10);k.jpR1=kn(p.r1??3,.001,10);k.jpA2=kn(p.a2??0,.001,5);k.jpD2=kn(p.d2??5,.001,10);k.jpR2=kn(p.r2??3,.001,10);
+  k.jpLr=kn(p.lfr??5,.05,40);k.jpDl=(p.lfd||0)/10*4;k.jpH=Math.exp(-2*Math.PI*kn(p.hpf||0,8,4000)*ISR);},
+ lfo(S,p,k){S.jpph=(S.jpph||0)+k.jpLr*ISR;if(S.jpph>=1){S.jpph-=1;S.jpsh=Math.random()*2-1;}const ph=S.jpph,w=p.lfw|0;
+  S.jpl=w===0?1-4*Math.abs(ph-.5):w===1?2*ph-1:w===2?(ph<.5?1:-1):(S.jpsh||0);}};
 </script>
 <script>function __WK(AudioWorkletProcessor,registerProcessor,sampleRate){let currentTime=0;
 /* ===== OR–4 dsp worklet ===== */
@@ -2119,6 +2201,42 @@ class FxP extends AudioWorkletProcessor{constructor(o){super();const m=(o.proces
  process(ins,outs){const i=ins[0],o=outs[0];const L=o[0],R=o[1]||o[0];const n=L.length;const iL=(i&&i[0])||ZERO,iR=(i&&i[1])||iL;this.d.run(iL,iR,L,R,n);return true;}}
 registerProcessor('fxp',FxP);
 
+/* ===================== 아날로그 전용 엔진 공용 부품 (jp8, ps6, mpl, ody, aj2, cs8, mlg) =====================
+   이름은 모두 ana로 시작한다(다른 엔진 파일과 겹치지 않게).
+   - AnaOsc: 톱니·펄스·삼각·사인 발진기. 불연속점(톱니 되돌림, 펄스 가장자리, 하드 싱크 리셋)마다 2점 polyBLEP을 정확한 위치에 넣는다.
+     싱크 리셋까지 대역 제한하려고 출력은 한 표본 늦다. 삼각의 꺾이는 점은 보정하지 않는다(배음이 1/n²로 줄어 앨리어싱이 작음)
+   - AnaLad: 4단 1극 직렬 + 4단 출력에서 되먹임(트랜지스터·OTA 래더 공통 구조, wk.js NLad와 같은 식과 주파수 보정표). 2단 출력(-12dB) 탭 가능
+   - AnaSVF: 2극 상태 변수 필터(TPT). 대역통과 적분기에 포화를 넣어 공진이 커지면 진폭이 제한된다
+   - AnaBBD: BBD 지연선 근사(앞뒤 저역 통과 + 선형 보간 지연) */
+const anaNv=(w,ph,pw)=>w===0?2*ph-1:w===1?(ph<pw?1:-1):w===2?1-4*Math.abs(ph-.5):Math.sin(2*Math.PI*ph);
+class AnaOsc{constructor(ph){this.ph=ph??Math.random();this.pn=0;this.pc=0;this.wd=-1;this.w=0;}
+ /* dt: 위상 증가량, w: 0 톱니 1 펄스 2 삼각 3 사인, pw: 펄스 폭(0–1), sd: 이 표본 안에서 주 발진기가 되돌아간 뒤 지난 시간(표본 단위, 없으면 -1) */
+ run(dt,w,pw,sd){let a=this.ph,cp=0,cc=0;this.wd=-1;
+  const ev=(h,d)=>{cp+=h*.5*d*d;cc+=h*.5*(2*d-d*d-1);};
+  /* a에서 b까지 위상이 지날 때 생기는 불연속. base는 b 시점부터 현재 표본까지 남은 시간 */
+  const run=(a,b,base)=>{if(w===1&&a<pw&&b>=pw)ev(-2,(b-pw)/dt+base);
+   if(b>=1){const d=(b-1)/dt+base;if(w===0)ev(-2,d);else if(w===1)ev(2,d);this.wd=d;b-=1;if(w===1&&b>=pw)ev(-2,(b-pw)/dt+base);}return b;};
+  let b;if(sd>=0&&sd<1){const pe=run(a,a+dt*(1-sd),sd);const h=anaNv(w,0,pw)-anaNv(w,pe,pw);if(h!==0)ev(h,sd);b=run(0,dt*sd,0);this.wd=sd;}
+  else b=run(a,a+dt,0);
+  this.ph=b;const o=this.pn+this.pc+cp;this.pn=anaNv(w,b,pw);this.pc=cc;return o;}}
+/* 래더: x 입력, fc 컷오프(Hz), r 공진(1 근처에서 자기 발진), drive 입력 이득, tap 2 또는 4(출력 단) */
+class AnaLad{constructor(){this.s=new Float64Array(4);this.x1=0;}
+ run(x,fc,r,drive,tap){const g=1-Math.exp(-Math.PI*ladTune(cl(fc,5,SR*.45))/SR);const s=this.s;let o=0;const x0=this.x1;this.x1=x;const t=tap===2?1:3;
+  for(let k=0;k<2;k++){const xi=k?x:(x0+x)*.5;const u=th(drive*xi-4*r*s[3]);const t0=th(s[0]),t1=th(s[1]),t2=th(s[2]);s[0]+=g*(u-t0);s[1]+=g*(t0-th(s[1]));s[2]+=g*(t1-th(s[2]));s[3]+=g*(t2-th(s[3]));o+=s[t];}
+  return o*.5;}}
+/* 2극 SVF: q는 0..1(1 근처에서 자기 발진). 반환 없음, lp·bp·hp 필드에 결과 */
+class AnaSVF{constructor(){this.z1=0;this.z2=0;this.lp=0;this.bp=0;this.hp=0;}
+ run(x,fc,q,sat){const g=Math.tan(Math.PI*cl(fc,5,SR*.45)*ISR);const k=2-2.04*cl(q,0,1);const h=1/(1+g*(g+k));
+  const hp=(x-(k+g)*this.z1-this.z2)*h;let bp=g*hp+this.z1;if(sat)bp=th(bp*sat)/sat;const lp=g*bp+this.z2;this.z1=g*hp+bp;this.z2=g*bp+lp;
+  if(sat){this.z1=th(this.z1*sat)/sat;}this.lp=lp;this.bp=bp;this.hp=hp;return lp;}}
+/* BBD 지연선: 지연(ms)을 바꾸면 피치가 흔들린다. lpf는 BBD 앞뒤 저역 통과(클럭 잡음 제거 필터) 주파수 */
+class AnaBBD{constructor(lpf,maxMs){this.N=1<<Math.ceil(Math.log2((maxMs||30)*.001*SR+4));this.b=new Float32Array(this.N);this.w=0;this.a=new BQ2().lp(lpf||9000,.7071,SR);this.c=new BQ2().lp(lpf||9000,.7071,SR);}
+ run(x,ms){const M=this.N-1;this.b[this.w]=this.a.run(x);let r=this.w-ms*.001*SR;if(r<0)r+=this.N;const i=r|0,f=r-i;const y=this.b[i&M]+(this.b[(i+1)&M]-this.b[i&M])*f;this.w=(this.w+1)&M;return this.c.run(y);}}
+/* 키 팔로가 있는 엔벨로프 시간: 기준음(c4 = 60)보다 높으면 짧아진다. amt 1이면 옥타브당 시간이 반(근사) */
+const anaKf=(t,n,amt)=>t*Math.pow(2,-amt*(n-60)/12);
+/* 발진기 드리프트: 매우 느린 무작위 이동(센트 단위 값) */
+function anaDrift(o,c){if(Math.random()<3e-5)o.dt=(Math.random()*2-1)*c;o.d=(o.d||0)+((o.dt||0)-(o.d||0))*2e-5;return o.d;}
+
 /* ===================== 드럼 머신 (회로 재현): drm =====================
    기계: 0 TR-808, 1 TR-909, 2 CR-78, 3 Simmons SDS-V. 패드 16개(36번 노트부터)를 기계마다 실제 악기에 대응시킨다.
    기준 자료
@@ -2204,6 +2322,52 @@ function drmR(v,p,k,S){const t=v.t++,ts=t*ISR,mc=v.mc,pad=v.pad,tn=v.tn,dc=v.dc;
 Object.assign(ENG,{drm:[drmI,drmR,drmRel,null]});POLY.drm=24;
 /* 드라이브와 출력 톤(기기 전체) */
 HOOK.drm={post(S,p,k,L,R,n){const dr=p.drv||0;if(dr<=0)return;for(let i=0;i<n;i++){L[i]=th(L[i]*(1+dr*5))/(1+dr*.8);R[i]=th(R[i]*(1+dr*5))/(1+dr*.8);}}};
+
+/* ---------------- Jupiter-8 (jp8) ----------------
+   기준: Roland JUPITER-8 기술 사양(support.roland.com/hc/en-us/articles/201945109), Roland JUPITER-8 플러그아웃 사양(roland.com rc_jupiter-8),
+         Wikipedia "Roland Jupiter-8"(IR3109 VCF, IR3R01 엔벨로프 칩, BA662 VCA, 비공진 HPF)
+   - 보이스 8개, 보이스마다 VCO 2개
+   - VCO-1: 삼각, 톱니, 펄스, 사각. 레인지 16' 8' 4' 2'. CROSS MOD: VCO-2 출력이 VCO-1 주파수(지수 CV)를 변조
+   - VCO-2: 사인, 톱니, 펄스, 노이즈. 레인지 16'–2', 미세 조정 ±50센트, LOW FREQ 스위치, SYNC(VCO-2가 VCO-1에 맞춰 리셋)
+   - VCO MODULATOR: LFO, ENV-1 양을 VCO-1 / 둘 다 / VCO-2에. PWM: ENV-1 / 수동 / LFO, 펄스 파형에만
+   - SOURCE MIX: VCO-1과 VCO-2 사이 한 슬라이더. HPF: 비공진 1극
+   - VCF: IR3109 4극 OTA, SLOPE -24dB(4단 출력) / -12dB(2단 출력), RES, ENV MOD(ENV-1 / ENV-2), LFO MOD, KEY FOLLOW
+   - ENV-1, ENV-2: 어택 1ms–5s, 디케이 1ms–10s, 서스테인 0–100%, 릴리스 1ms–10s(Roland 사양). 하드웨어 RC 엔벨로프라 어택이 빠르다. KEY FOLLOW 스위치
+   - LFO 하나(기기 공통): 0.05–40Hz, 딜레이 0–4s, 파형 삼각, 톱니, 사각, 랜덤. 딜레이는 보이스마다 노트를 누른 때부터 센다
+   - 할당: POLY, SOLO, UNISON(8보이스 16발진기를 한 음에)
+   - 근사: VCO MOD 최대 깊이(LFO ±1옥타브, ENV-1 +5옥타브), CROSS MOD 최대 ±3옥타브, LOW FREQ 모드의 주파수(9옥타브 아래),
+     HPF 범위(8Hz–4kHz), VCF 범위(10Hz–20kHz)와 ENV MOD 최대(10옥타브), -12dB 모드의 공진 되먹임(4단에서 그대로 받는다고 둠),
+     엔벨로프 키 팔로 양(한 옥타브 위에서 시간 0.7배), 유니즌 디튠(±6센트), LFO 딜레이 모양(앞 절반 대기, 뒤 절반 서서히) */
+const JPR=[-12,0,12,24];
+function jpI(v,p,S){v.S=S;v.e1=new AEnv();v.e2=new AEnv();v.e1.on();v.e2.on();v.t=0;v.kn=-1;
+ const N=(p.asg|0)===2?8:1;v.u=[];for(let i=0;i<N;i++)v.u.push({o1:new AnaOsc(),o2:new AnaOsc(),f:new AnaLad(),hx:0,hy:0,y2:0,dc:N>1?(i/(N-1)*2-1)*6:0,dr:{}});}
+function jpRT(v){v.e1.on();v.e2.on();v.t=0;}
+function jpRel(v){v.e1.off();v.e2.off();}
+function jpR(v,p,k,S){glide(v,p,k);v.t++;const n=v.cn;
+ if(v.kn!==n){v.kn=n;v.k1=(p.kf1|0)?anaKf(1,n,.5):1;v.k2=(p.kf2|0)?anaKf(1,n,.5):1;}
+ const e1=v.e1.tick(k.jpA1*v.k1,k.jpD1*v.k1,(p.s1??10)/10,k.jpR1*v.k1),e2=v.e2.tick(k.jpA2*v.k2,k.jpD2*v.k2,(p.s2??10)/10,k.jpR2*v.k2);
+ if(v.e2.st===0){v.dead=true;return 0;}
+ const T=k.jpDl;const dly=T<=0?1:cl((v.t*ISR-T*.5)/(T*.5),0,1);const lfo=S.jpl*dly;const ee=(p.pol|0)?-e1:e1;
+ const vm=lfo*(p.vml||0)/10+ee*(p.vme||0)/10*5,vd=p.vmd|0,m1=vd<=1?vm:0,m2=vd>=1?vm:0;
+ const ps=p.pws|0,pw=.5-(p.pwa||0)/10*.45*(ps===0?Math.abs(e1):ps===1?1:.5+.5*lfo);
+ const w1=p.w1|0,w2=p.w2|0,W1=[2,0,1,1][w1],W2=[3,0,1,0][w2],pw1=w1===3?.5:pw;const xm=(p.xm||0)/10*3,mix=(p.mix??0)/10,sy=(p.syn|0)===1&&w2!==3,low=(p.lf2|0)===1;
+ const base=n+(p.tune||0)+S.bend;const fe=(p.ens|0)?e2:ee;
+ const lc=(p.cut??5)*1.0966+fe*(p.env||0)+lfo*(p.flfo||0)*.3+(n-60)/12*(p.kyb||0)/10;const r=(p.res||0)/10*1.04,tap=(p.slp|0)===1?4:2;
+ let out=0;const N=v.u.length;
+ for(let i=0;i<N;i++){const u=v.u[i];const dr=anaDrift(u.dr,3)+u.dc;
+  const d1=Math.min(.45,mtof(base+JPR[p.rg1??1]+m1*12+xm*u.y2*12+dr*.01)*ISR);const o1=u.o1.run(d1,W1,pw1,-1);
+  let f2=mtof(base+JPR[p.rg2??1]+(p.f2||0)/100+m2*12-dr*.01);if(low)f2/=512;const d2=Math.min(.45,f2*ISR);
+  const o2=w2===3?(Math.random()*2-1)*.7:u.o2.run(d2,W2,pw,sy?u.o1.wd:-1);u.y2=o2;
+  let x=p._mute?0:o1*(1-mix)+o2*mix;u.hy=k.jpH*(u.hy+x-u.hx);u.hx=x;x=u.hy;
+  out+=u.f.run(x*.5+tiny(),10*Math.pow(2,lc),r,1,tap);}
+ const amp=e2*(p.lvl??8)/10*cl(1+lfo*(p.vlfo||0)/10*.5,0,2);
+ return out*amp*(N>1?1.1/Math.sqrt(N):.8);}
+Object.assign(ENG,{jp8:[jpI,jpR,jpRel,jpRT]});POLY.jp8=8;
+HOOK.jp8={prep(S,p,k,n){p.mode=(p.asg|0)===0?0:1;/* SOLO·UNISON은 단음(재트리거) */
+  k.jpA1=kn(p.a1??0,.001,5);k.jpD1=kn(p.d1??5,.001,10);k.jpR1=kn(p.r1??3,.001,10);k.jpA2=kn(p.a2??0,.001,5);k.jpD2=kn(p.d2??5,.001,10);k.jpR2=kn(p.r2??3,.001,10);
+  k.jpLr=kn(p.lfr??5,.05,40);k.jpDl=(p.lfd||0)/10*4;k.jpH=Math.exp(-2*Math.PI*kn(p.hpf||0,8,4000)*ISR);},
+ lfo(S,p,k){S.jpph=(S.jpph||0)+k.jpLr*ISR;if(S.jpph>=1){S.jpph-=1;S.jpsh=Math.random()*2-1;}const ph=S.jpph,w=p.lfw|0;
+  S.jpl=w===0?1-4*Math.abs(ph-.5):w===1?2*ph-1:w===2?(ph<.5?1:-1):(S.jpsh||0);}};
 
 ;return t=>{currentTime=t;};}</script>
 <script>const wtFrameM=(()=>{const WTN=256;function rng(s){return()=>{s=(s*16807)%2147483647;return s/2147483647;}}
@@ -2756,6 +2920,41 @@ function dxP(alg,fb,ops,g){const p=Object.assign({dalg:alg-1,dfb:fb,dosc:1,dlr:3
  const d=mm('sdsv','SDS–V','simmons sds-v','drums','drm',{kit:3,vol:.8},pages,{drum:1});d.ded=1;d.approx=AP;DED.sdsv=d;set(d,3);MODEL.sdsv=d;
  /* 예전 범용 드럼 엔진의 칩·로파이 키트는 따로 남긴다 */
  const e=mm('beatchip','BT–8B','chip / lofi drums','drums','drum',{kit:2},[['kit',['kit','tune','dec','tone']],['pad',null],['out',['drv','vol','lr','ls']]],{drum:1});e.scene='drum';MODEL.beatchip=e;})();
+
+/* ---- Jupiter-8 (회로 재현) ---- 엔진은 eng/jp8.js. 슬라이더는 실기처럼 0–10 */
+(()=>{const OF=['off','on'],RG=["16'","8'","4'","2'"];
+ dedSP('jp8',{lfr:K10('lfo rate'),lfd:K10('lfo delay',0),lfw:['lfo wave',0,3,0,'sel',['tri','saw','square','random']],
+  vml:K10('vco mod lfo',0),vme:K10('vco mod env-1',0),vmd:['vco mod dest',0,2,1,'sel',['vco-1','vco-1&2','vco-2']],
+  pwa:K10('pwm',0),pws:['pwm source',0,2,1,'sel',['env-1','man','lfo']],
+  xm:K10('cross mod',0),rg1:['vco-1 range',0,3,1,'sel',RG],w1:['vco-1 wave',0,3,1,'sel',['tri','saw','pulse','square']],
+  syn:['sync',0,1,0,'sel',OF],rg2:['vco-2 range',0,3,1,'sel',RG],f2:['vco-2 fine',-50,50,0],lf2:['vco-2 low freq',0,1,0,'sel',['normal','low freq']],w2:['vco-2 wave',0,3,1,'sel',['sine','saw','pulse','noise']],
+  mix:K10('source mix',5),hpf:K10('hpf',0),cut:K10('vcf freq',5),res:K10('vcf res',0),slp:['vcf slope',0,1,1,'sel',['-12db','-24db']],
+  env:K10('vcf env mod',4),ens:['vcf env',0,1,0,'sel',['env-1','env-2']],flfo:K10('vcf lfo mod',0),kyb:K10('vcf key follow',5),
+  vlfo:K10('vca lfo mod',0),lvl:K10('vca level',8),
+  a1:K10('env-1 attack',0),d1:K10('env-1 decay',5),s1:K10('env-1 sustain',4),r1:K10('env-1 release',4),kf1:['env-1 key follow',0,1,0,'sel',OF],pol:['env-1 polarity',0,1,0,'sel',['normal','invert']],
+  a2:K10('env-2 attack',0),d2:K10('env-2 decay',5),s2:K10('env-2 sustain',8),r2:K10('env-2 release',3),kf2:['env-2 key follow',0,1,0,'sel',OF],
+  asg:['assign',0,2,0,'sel',['poly','solo','unison']],gl:['portamento',0,1.5,0,'pow'],tune:['tune',-12,12,0]});
+ EK.jp8=['lfr','lfd','lfw','vml','vme','vmd','pwa','pws','xm','rg1','w1','syn','rg2','f2','lf2','w2','mix','hpf','cut','res','slp','env','ens','flfo','kyb','vlfo','lvl','a1','d1','s1','r1','kf1','pol','a2','d2','s2','r2','kf2','asg','gl'];
+ const I={w1:1,w2:1,f2:6,mix:5,cut:5,res:1,env:4,slp:1,a1:0,d1:5,s1:4,r1:4,a2:0,d2:5,s2:8,r2:3,lvl:8,lfr:5,vol:.8};
+ const m=dedModel('jupiter','jp8',I,
+  [['lfo',['lfr','lfd','lfw','vlfo']],['vco mod',['vml','vme','vmd','pol']],['pwm',['pwa','pws','xm','hpf']],['vco-1',['rg1','w1','mix','tune']],['vco-2',['syn','rg2','f2','w2']],
+   ['vcf',['cut','res','slp','kyb']],['vcf mod',['env','ens','flfo','lf2']],['env-1',['a1','d1','s1','r1']],['env-2',['a2','d2','s2','r2']],['assign',['asg','gl','kf1','kf2']],['out',['lvl','vol','tune',null]]],
+  [['brass',{cut:3.5,res:1,env:5,a1:1.5,d1:5,s1:5,r1:4,a2:1,d2:5,s2:8,r2:4,f2:8}],
+   ['sync lead',{syn:1,rg2:2,vme:5,vmd:2,mix:10,cut:6,res:2,env:3,d1:5,s1:2,asg:1,gl:.06,lfr:6,lfd:5,vml:.3}],
+   ['strings',{f2:10,lfr:5,vml:.35,lfd:5,vmd:1,cut:6,env:1,hpf:3,a2:5,d2:6,s2:9,r2:6,kf2:1}],
+   ['pwm pad',{w1:2,w2:2,pws:2,pwa:6,lfr:3,f2:5,cut:5.5,res:1,env:2,a1:4,d1:7,s1:5,a2:5,d2:7,s2:9,r2:6}],
+   ['cross mod bell',{xm:6,w1:0,w2:0,rg2:3,mix:0,cut:8,env:0,kyb:8,a2:0,d2:6,s2:0,r2:6,kf2:1}],
+   ['unison bass',{asg:2,w2:2,rg2:0,mix:5,cut:2.5,res:3,env:5,d1:4,s1:0,d2:4.5,s2:6,r2:2}],
+   ['12db pluck',{slp:0,res:6,cut:3,env:6,d1:5.5,s1:0,d2:6.5,s2:0,r2:5,kyb:7}],
+   ['low freq x-mod',{lf2:1,w2:0,rg2:3,xm:2,mix:0,cut:6,res:2,env:2,a2:2,s2:9,r2:5}],
+   ['noise sweep',{w2:3,mix:10,res:8,cut:3,env:4,a1:6,d1:7,s1:0,r1:6,a2:3,s2:10,r2:6}],
+   ['env-1 inverted pad',{pol:1,ens:0,cut:8,env:3,a1:5,d1:6,s1:6,a2:4,s2:9,r2:6,f2:7}]],
+  'VCO MOD·CROSS MOD 최대 깊이, LOW FREQ 주파수, HPF·VCF 범위, -12dB 모드 공진 경로, 엔벨로프 키 팔로 양, 유니즌 디튠은 근사');
+ if(m){m.fx=null;m.code='JP–8';m.name='jupiter-8';}
+ PANEL.jupiter.sec=[['lfo',[['s','lfr','rate'],['s','lfd','dly'],['w','lfw','wave']]],['vco mod',[['s','vml','lfo'],['s','vme','env'],['w','vmd','dst'],['s','pwa','pwm']]],
+  ['vco-1',[['s','xm','xm'],['w','rg1','rng'],['w','w1','wave']]],['vco-2',[['w','syn','sync'],['w','rg2','rng'],['s','f2','fine'],['w','w2','wave']]],['mix',[['s','mix','src'],['s','hpf','hpf']]],
+  ['vcf',[['s','cut','freq'],['s','res','res'],['w','slp','slp'],['s','env','env'],['s','flfo','lfo'],['s','kyb','key']]],['vca',[['s','lvl','lvl']]],
+  ['env-1',[['s','a1','a'],['s','d1','d'],['s','s1','s'],['s','r1','r']]],['env-2',[['s','a2','a'],['s','d2','d'],['s','s2','s'],['s','r2','r']]]];})();
 
 /* ===== OR–4 fx library (web audio graphs + dsp worklet) ===== */
 const FX=[];const FXD={};
