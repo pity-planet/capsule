@@ -1,6 +1,7 @@
 import os
 import asyncio, json
 from playwright.async_api import async_playwright
+BASE=os.environ.get('BASE','http://localhost:8765')
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(executable_path=os.environ.get('CHROME') or None, args=['--autoplay-policy=no-user-gesture-required','--use-fake-ui-for-media-stream','--use-fake-device-for-media-stream'])
@@ -8,7 +9,7 @@ async def main():
         errs=[]
         pg.on('pageerror', lambda e: errs.append('PAGEERR: '+str(e)))
         pg.on('console', lambda m: errs.append(m.text) if m.type=='error' and '404' not in m.text else None)
-        await pg.goto('http://localhost:8765/index.html'); await pg.mouse.click(1060,410); await pg.wait_for_timeout(2300)
+        await pg.goto(BASE+'/index.html'); await pg.mouse.click(1060,410); await pg.wait_for_timeout(2300)
         # record drums onto track 1
         await pg.evaluate("App.rack[0].seqOn=true;selMachine(0);T.track=0;T.armed=true;sendRec();play();")
         await pg.wait_for_timeout(2200)
@@ -40,7 +41,7 @@ async def main():
         # screens
         for mode in ['rack','board','fx']:
             await pg.evaluate(f"setMode('{mode}')"); await pg.wait_for_timeout(400); await pg.screenshot(path=f'/tmp/m_{mode}.png')
-        await pg.evaluate("UI.ft=4;UI.fs=0;App.rack[2].chain.add('ceq');App.rack[2].chain.fx[App.rack[2].chain.fx.length-1].set('p2g',8);UI.fs=App.rack[2].chain.fx.length-1;renderAll();App.rack[2].raw({k:'on',n:48,v:.9,at:0})")
+        await pg.evaluate("setMode('fx');selMachine(2);chainSel(2);App.rack[2].chain.add('ceq');App.rack[2].chain.fx[App.rack[2].chain.fx.length-1].set('p2g',8);chainSel(2,chainOf(2).devs.length-1);renderAll();App.rack[2].raw({k:'on',n:48,v:.9,at:0})")
         await pg.wait_for_timeout(500); await pg.screenshot(path='/tmp/m_fx2.png')
         for tab in ['pads','seq','chord','song']:
             await pg.evaluate(f"setMode('rack');selMachine(0);UI.perf='{tab}';renderPerf()"); await pg.wait_for_timeout(300); await pg.screenshot(path=f'/tmp/p_{tab}.png')

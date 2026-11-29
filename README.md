@@ -1,4 +1,6 @@
-# or–4 tape workstation
+# capsule
+
+만든 사람 @yhk. (이전 이름 or–4 tape workstation)
 
 아이패드 미니용 테이프 기반 웹 DAW. 8트랙 테이프, 악기 랙, 이펙트 체인, 팩토리 게임, 텍스트·사진 변환을 하나의 HTML 파일로 묶어 실행한다.
 
