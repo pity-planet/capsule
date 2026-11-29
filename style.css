@@ -124,7 +124,7 @@ html,body{margin:0;height:100%;background:#b9b7b1;overflow:hidden;font-family:va
  #top{grid-template-columns:1fr;grid-template-rows:34vh auto;}
  #ctrl{grid-template-rows:12vh 5vh 6vh 4.6vh;}
  #trans{grid-template-columns:1.5fr 1.5fr 1.5fr 1fr 1fr 1fr 1fr 1fr 1fr 1fr 1fr 1fr;grid-template-rows:1fr;}
- #trans .sp,#trans .grille{display:none;}
+ #trans .sp,#trans .grille,#trans #mon{display:none;}
 }
 
 /* lcd knobs */
@@ -201,3 +201,6 @@ html,body{margin:0;height:100%;background:#b9b7b1;overflow:hidden;font-family:va
 .cps{background:var(--dk);color:#eee;} .cps b{font-weight:400;font-size:var(--f14);} .cps small{font-size:var(--f9);color:#8a8a88;}
 .cps.empty{background:transparent;box-shadow:inset 0 0 0 1px #c8c6bf;color:var(--g5);} .cps.sel{box-shadow:inset 0 0 0 2px var(--orange);} .cps.on{background:var(--orange);} .cps.on small{color:#ffe2d5;}
 .cpb{background:var(--key);box-shadow:0 2px 0 var(--keyb),inset 0 1px 0 #fff;font-size:var(--f11);} .cpb.go{background:var(--dk);color:#fff;box-shadow:0 2px 0 #000;} .cpb.on{background:var(--orange);color:#fff;}
+/* 출력 모니터 */
+#mon{position:relative;border-radius:6px;background:#000;overflow:hidden;cursor:pointer;box-shadow:inset 0 0 0 1px #000;}
+#mon canvas{position:absolute;inset:0;width:100%;height:100%;display:block;}
