@@ -40,7 +40,8 @@ html,body{margin:0;height:100%;background:#b9b7b1;overflow:hidden;font-family:va
 .slot .lv i{display:block;height:100%;width:0;background:var(--orange);}
 /* knobs */
 .enc{position:relative;width:100%;height:100%;display:flex;align-items:center;justify-content:center;}
-.knob{position:relative;height:84%;aspect-ratio:1;border-radius:50%;cursor:ns-resize;touch-action:none;}
+.enc{container-type:size;}
+.knob{position:relative;height:auto;width:min(84cqh,96cqw);aspect-ratio:1;border-radius:50%;cursor:ns-resize;touch-action:none;}
 .knob svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible;}
 .knob .body{position:absolute;inset:13%;border-radius:50%;background:var(--key);box-shadow:0 2px 0 var(--keyb),0 3px 6px rgba(0,0,0,.14),inset 0 1px 0 #fff;}
 .knob .cap{position:absolute;inset:30%;border-radius:50%;}
@@ -50,7 +51,8 @@ html,body{margin:0;height:100%;background:#b9b7b1;overflow:hidden;font-family:va
 #trans .sp{background:none;box-shadow:none;}
 #trans .tc{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:0;}
 #trans .tl{font-size:var(--f9);color:var(--g7);letter-spacing:.02em;line-height:1;}
-.k.round{border-radius:50%;aspect-ratio:1;height:calc(100% - var(--f9) - 6px);width:auto;max-width:100%;background:radial-gradient(circle at 50% 38%,#fbfaf7 0,#efeee9 62%,#e2e0da 100%);box-shadow:0 2px 0 var(--keyb),0 4px 8px rgba(0,0,0,.12),inset 0 1px 0 #fff;}
+#trans .tc{container-type:size;}
+.k.round{border-radius:50%;aspect-ratio:1;width:min(calc(100cqh - var(--f9) - 6px),100cqw);height:auto;flex:0 0 auto;background:radial-gradient(circle at 50% 38%,#fbfaf7 0,#efeee9 62%,#e2e0da 100%);box-shadow:0 2px 0 var(--keyb),0 4px 8px rgba(0,0,0,.12),inset 0 1px 0 #fff;}
 .k.round:active,.k.round.dn{box-shadow:0 .5px 0 var(--keyb),inset 0 2px 4px rgba(0,0,0,.08);}
 .k.round svg{width:38%;}
 #t_rec{color:var(--red);} #t_play{color:var(--green);}
@@ -60,7 +62,8 @@ html,body{margin:0;height:100%;background:#b9b7b1;overflow:hidden;font-family:va
 .grille{border-radius:6px;background-color:var(--body);background-image:radial-gradient(circle,#8f8d86 1.6px,transparent 2px);background-size:9px 9px;box-shadow:inset 0 1px 2px rgba(0,0,0,.12);}
 /* perf */
 #perf{position:relative;display:grid;grid-template-rows:auto 1fr;gap:var(--gap);min-height:0;}
-#pbar{display:flex;gap:calc(var(--gap)*.8);height:clamp(30px,4.8vh,42px);overflow-x:auto;scrollbar-width:none;}
+#ptop{display:flex;gap:calc(var(--gap)*.8);min-width:0;}
+#pbar{flex:1;min-width:0;display:flex;gap:calc(var(--gap)*.8);height:clamp(30px,4.8vh,42px);overflow-x:auto;scrollbar-width:none;}
 #pbar::-webkit-scrollbar{display:none;}
 .pb{flex:0 0 auto;padding:0 12px;min-width:42px;display:flex;align-items:center;justify-content:center;font-size:var(--f11);white-space:nowrap;cursor:pointer;background:var(--key);border-radius:var(--r);box-shadow:0 1.5px 0 var(--keyb),inset 0 1px 0 #fff;}
 .pb.on{background:var(--dk);color:#f0f0ee;box-shadow:0 1.5px 0 #000;} .pb.o{color:var(--orange);} .pb.on.o{color:#ffb08f;} .pb.sep{margin-left:calc(var(--gap)*1.4);} .pb.tab{min-width:62px;font-size:var(--f14);}
@@ -125,7 +128,7 @@ html,body{margin:0;height:100%;background:#b9b7b1;overflow:hidden;font-family:va
 }
 
 /* lcd knobs */
-.enc.nav .knob{height:auto;width:72%;margin-top:-14%;}
+.enc.nav .knob{height:auto;width:min(72cqw,70cqh);margin-top:-14%;}
 .enc.nav+.enc.nav{border-top:1px solid rgba(0,0,0,.08);}
 .enc .kl{position:absolute;bottom:4%;left:0;right:0;text-align:center;font-size:var(--f9);color:var(--g5);letter-spacing:.02em;}
 /* launch grid */
@@ -162,3 +165,11 @@ html,body{margin:0;height:100%;background:#b9b7b1;overflow:hidden;font-family:va
 
 #tracks .k .tm{position:absolute;left:0;right:0;bottom:3px;text-align:center;font-size:9px;color:#8d8b86;letter-spacing:.02em;pointer-events:none;}#tracks .k.on .tm{color:#bdbbb5;}
 .pb.sub{min-width:0;padding:0 9px;background:transparent;box-shadow:inset 0 0 0 1px #cfcdc7;}.pb.sub.on{background:#2b2a27;color:#f3f2ee;box-shadow:none;}.pb.grp{font-weight:500;}
+
+/* 입력 면 접기 */
+#pfold{flex:0 0 auto;gap:5px;padding:0 12px 0 9px;color:var(--g7);height:clamp(30px,4.8vh,42px);}
+#pfold svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;}
+#pfold.on{background:var(--key);color:var(--ink);box-shadow:0 1.5px 0 var(--keyb),inset 0 1px 0 #fff;}
+#dev.fold,#dev.fold.fac{grid-template-rows:minmax(0,1fr) 11.2vh auto;}
+#dev.fold #surf{display:none;}
+#dev.fold #perf{grid-template-rows:auto;}

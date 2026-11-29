@@ -19,7 +19,8 @@ function T_(g,s,x,y,px,col,al,wt){px=Math.max(px,(UI.dpr||1)*11.5);g.font=(wt?FO
 function rr(g,x,y,w,h,r,fill){g.beginPath();g.moveTo(x+r,y);g.arcTo(x+w,y,x+w,y+h,r);g.arcTo(x+w,y+h,x,y+h,r);g.arcTo(x,y+h,x,y,r);g.arcTo(x,y,x+w,y,r);g.closePath();fill?g.fill():g.stroke();}
 const SR_=s=>{let x=s;return()=>{x=(x*16807)%2147483647;return x/2147483647;};};
 /* ---------- layout ---------- */
-function lay(W,H){const sb=H*.105;return{sb,sx:W*.025,sy:sb+H*.012,sw:W*.95,sh:H*.585,ty:H*.715,th:H*.08,py:H*.81,ph:H*.19};}
+/* 화면 틀: 글자 줄 높이는 u(가로세로 비율이 바뀌어도 커지지 않게) 기준, 남는 높이는 그림 영역이 가져간다 */
+function lay(W,H){const u=Math.min(H,W*.6);const sb=u*.105,th=u*.08,ph=u*.19,py=H-ph,ty=py-u*.015-th,sy=sb+u*.012;return{u,sb,sx:W*.025,sy,sw:W*.95,sh:ty-u*.013-sy,ty,th,py,ph};}
 function frame(){requestAnimationFrame(frame);if(!App.started)return;const c=$('cv'),g=c.getContext('2d');const W=c.width,H=c.height;g.setTransform(1,0,0,1,0,0);g.fillStyle='#000';g.fillRect(0,0,W,H);
  const now=performance.now();if(UI.boot&&now-UI.boot<1800){drawBoot(g,W,H,(now-UI.boot)/1800);return;}if(UI.boot){UI.boot=0;renderPerf();}
  const Ly=lay(W,H);UI.hits=[];UI.dt=Math.min(.05,(now-(UI.lt||now))/1000);UI.lt=now;

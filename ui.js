@@ -2,6 +2,8 @@
 const UI={mode:'rack',page:{tape:0,rack:0,board:0,fx:0,factory:0},navA:[0,0,0,0,0,0],perf:'keys',bsel:0,ft:0,fs:0,step:-1,sv:0,spg:0,chq:0,cinv:0,cbass:0,strum:0,sscroll:0,boot:0,flash:{},toastT:0,toastS:'',progI:0,prog:null,
  kfold:0,kglide:1,klatch:0,pmode:'play',lat:new Set(),lastSoft:'',touchXY:null};
 const $=id=>document.getElementById(id);
+/* 기기 안에 남겨 두는 화면 설정(접기, 마지막 탭 등) */
+const PREF={get(k,d){try{const v=localStorage.getItem('capsule.'+k);return v==null?d:JSON.parse(v);}catch(e){return d;}},set(k,v){try{localStorage.setItem('capsule.'+k,JSON.stringify(v));}catch(e){}}};
 function h(tag,cls,html){const e=document.createElement(tag);if(cls)e.className=cls;if(html!=null)e.innerHTML=html;return e;}
 const ICON={tape:'<svg viewBox="0 0 24 24"><circle cx="7" cy="12" r="4"/><circle cx="17" cy="12" r="4"/><path d="M7 16h10"/></svg>',rack:'<svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="4"/><rect x="4" y="10" width="16" height="4"/><rect x="4" y="15" width="16" height="4"/></svg>',
  board:'<svg viewBox="0 0 24 24"><path d="M6 4v16M12 4v16M18 4v16"/><rect x="4" y="13" width="4" height="3"/><rect x="10" y="7" width="4" height="3"/><rect x="16" y="11" width="4" height="3"/></svg>',fx:'<svg viewBox="0 0 24 24"><path d="M3 14l4-6 4 9 4-11 3 8h3"/></svg>',factory:'<svg viewBox="0 0 24 24"><path d="M3 20V10l5 3V10l5 3V10l5 3V5h3v15z"/><path d="M7 17h2M12 17h2M17 17h2"/></svg>',
@@ -28,6 +30,7 @@ function buildUI(){const sf=$('soft');for(let i=0;i<5;i++){const k=key('soft','<
   ['lift','lift',()=>tapeOp('lift'),()=>{tapeOp('copy');toast('copied');}],['drop','drop',()=>tapeOp('drop')],['erase','erase',()=>tapeOp('erase')],['undo','undo',()=>tapeOp('undo'),()=>tapeOp('redo')],['rev','rev',()=>tapeOp('rev')],null,['metro','metro',()=>{T.metro=!T.metro;}],'grille'];
  T_.forEach(q=>{if(q===null){t.appendChild(h('div','sp'));return;}if(q==='grille'){t.appendChild(h('div','grille'));return;}const cell=h('div','tc');const k=q[3]?key('round',ICON[q[0]],'',q[2],null,q[3]):key('round',ICON[q[0]],'',q[2]);k.id='t_'+q[0];cell.appendChild(k);cell.appendChild(h('span','tl',q[1]));t.appendChild(cell);});
  $('pbar').addEventListener('pointerdown',e=>{const b=e.target.closest('[data-a]');if(!b)return;e.preventDefault();ensure();const a=b.dataset.a;if(!PICK[a.split(':')[0]]){perfAction(a,b);return;}let fired=0;const tm=setTimeout(()=>{fired=1;openPick(a.split(':')[0],b);},420);const fin=ev=>{clearTimeout(tm);window.removeEventListener('pointerup',fin,true);window.removeEventListener('pointercancel',fin,true);if(!fired&&ev.type==='pointerup')perfAction(a,b);};window.addEventListener('pointerup',fin,true);window.addEventListener('pointercancel',fin,true);});
+ {const f=$('pfold');f.addEventListener('pointerdown',e=>{e.preventDefault();ensure();setFold(!UI.fold);});UI.fold=PREF.get('fold',false);$('dev').classList.toggle('fold',UI.fold);}
  bindSurface();bindLcd();
  window.addEventListener('resize',()=>{sizeCanvas();renderPerf();document.querySelectorAll('.slot b').forEach(b=>b.textContent='');UI.lastSoft='';});document.addEventListener('gesturestart',e=>e.preventDefault());
  document.addEventListener('touchmove',e=>{if(!e.target.closest('.ovl,.ovr,#mbox'))e.preventDefault();},{passive:false});
