@@ -1,8 +1,9 @@
+import os
 import asyncio, json
 from playwright.async_api import async_playwright
 async def main():
     async with async_playwright() as p:
-        b = await p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--autoplay-policy=no-user-gesture-required','--use-fake-ui-for-media-stream','--use-fake-device-for-media-stream'])
+        b = await p.chromium.launch(executable_path=os.environ.get('CHROME') or None, args=['--autoplay-policy=no-user-gesture-required','--use-fake-ui-for-media-stream','--use-fake-device-for-media-stream'])
         pg = await b.new_page(viewport={'width':1133,'height':744}, device_scale_factor=2, has_touch=True)
         errs=[]
         pg.on('pageerror', lambda e: errs.append('PAGEERR: '+str(e)))
