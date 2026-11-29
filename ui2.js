@@ -147,12 +147,30 @@ SCN.lcdsynth=c=>{const{g,x,y,w,h,m}=c;g.fillStyle='#16210f';rr(g,x,y,w*.68,h*.48
  T_(g,m.model.code+'  '+(m.model.e==='rom'?'P'+String((m.p.prog|0)+1).padStart(2,'0'):'I-11'),x+w*.03,y+h*.16,h*.08,gr,'left',1);T_(g,pn,x+w*.03,y+h*.32,h*.1,gr);
  const xy=c.xy;const jx=x+w*.84,jy=y+h*.5,R=h*.3;g.strokeStyle='#333';g.lineWidth=2;Ci(g,jx,jy,R);g.fillStyle='#ececec';Ci(g,jx+(xy[0]*2-1)*R*.8,jy-(xy[1]*2-1)*R*.8,h*.05,1);T_(g,'joystick',jx,y+h*.95,h*.04,'#777','center');
  const b=UI._sb||(UI._sb=new Float32Array(1024));m.an.getFloatTimeDomainData(b);g.strokeStyle=LC[1];g.lineWidth=1.5;g.beginPath();for(let i=0;i<200;i++){const px=x+i/199*w*.68,py=y+h*.78-(b[i*2]||0)*h*.3;i?g.lineTo(px,py):g.moveTo(px,py);}g.stroke();};
-SCN.dx=c=>{const{g,x,y,w,h,m}=c;g.fillStyle='#2b2520';rr(g,x,y,w,h,6,1);g.fillStyle='#1f2a12';rr(g,x+w*.04,y+h*.08,w*.5,h*.34,4,1);const gr='#c8ff7a';const items=curItems();const q=items[UI.dxSel||0];
- T_(g,'ALG '+String((m.p.alg|0)+1).padStart(2,'0')+'  OP 123456',x+w*.06,y+h*.2,h*.075,gr,'left',1);T_(g,q?q.l+' = '+(q.f?q.f(q.v()):fmtV(q.s,q.v())):'',x+w*.06,y+h*.34,h*.07,gr);
- const cols=['#7d2b2b','#2b5f7d','#2b7d4e','#7d6f2b'];for(let i=0;i<4;i++){const bx=x+w*.04+i*w*.125,by=y+h*.55;g.fillStyle=i===(UI.dxSel||0)?'#ececec':cols[i];rr(g,bx,by,w*.11,h*.16,3,1);T_(g,items[i]?items[i].l:'—',bx+w*.055,by+h*.24,h*.04,'#bbb','center');UI.hits.push({x:bx,y:by,w:w*.11,h:h*.16,dxsel:i});}
- for(let i=0;i<6;i++){const bx=x+w*.04+i*w*.083,by=y+h*.84;const on=UI.page.rack===i+1;g.fillStyle=on?'#ff6c30':'#5a4a3a';rr(g,bx,by,w*.07,h*.1,2,1);T_(g,'op'+(i+1),bx+w*.035,by+h*.075,h*.04,'#ddd','center');UI.hits.push({x:bx,y:by,w:w*.07,h:h*.1,dxop:i+1});}
- const sx=x+w*.68,sw2=w*.08;g.fillStyle='#111';g.fillRect(sx+sw2*.4,y+h*.1,sw2*.2,h*.8);const n=q&&q.s?norm(q.s,q.v()):.5;g.fillStyle='#ececec';rr(g,sx,y+h*.1+(1-n)*h*.72,sw2,h*.08,2,1);T_(g,'data entry',sx+sw2/2,y+h*.97,h*.04,'#888','center');UI.hits.push({x:sx-10,y:y+h*.05,w:sw2+20,h:h*.9,dxslider:1});
- const al=FMA[m.p.alg|0];const ax=x+w*.82,aw=w*.16;for(let i=0;i<6;i++){const ox=ax+(i%3)*aw/3,oy=y+h*.2+Math.floor(i/3)*h*.3;g.strokeStyle=al.isC[i]?'#ff6c30':'#888';rr(g,ox,oy,aw/4,h*.14,2);T_(g,String(i+1),ox+aw/8,oy+h*.1,h*.05,'#ccc','center');}};
+/* DX7 화면: 왼쪽 LCD(알고리즘·지금 파라미터), 가운데 알고리즘 그림(고른 오퍼레이터 강조, 캐리어는 주황 테두리, 피드백 고리), 아래 op 선택기, 오른쪽 데이터 엔트리 */
+function dxLayout(a){const A=DXA[a&31],pos=[],used=new Set();let col=0;
+ const place=(op,c,d)=>{if(used.has(op))return 0;used.add(op);pos[op]={c,d};let w=0;A.m[op].forEach(md=>{w+=place(md,c+w,d+1);});return Math.max(1,w);};
+ A.c.forEach(op=>{col+=place(op,col,0);});return{A,pos,cols:Math.max(1,col),rows:1+Math.max(...pos.map(p=>p?p.d:0))};}
+SCN.dx=c=>{const{g,x,y,w,h,m,t}=c;g.fillStyle='#2b2520';rr(g,x,y,w,h,6,1);const items=curItems();const q=items[UI.dxSel||0];const op=(UI.dxOp|0);
+ if(m.e!=='dx7'){T_(g,'dx',x+w*.5,y+h*.5,h*.1,'#888','center');return;}
+ /* LCD 2줄 16자 */g.fillStyle='#1f2a12';rr(g,x+w*.03,y+h*.07,w*.42,h*.3,4,1);const gr='#c8ff7a';
+ const nm=(m.preset>=0&&m.model.pre[m.preset]?m.model.pre[m.preset][0]:'init voice').toUpperCase().slice(0,16);
+ T_(g,'ALG'+String((m.p.dalg|0)+1).padStart(2,'0')+' FB'+(m.p.dfb|0)+'  OP'+(op+1),x+w*.05,y+h*.17,h*.07,gr,'left',1);T_(g,nm,x+w*.05,y+h*.27,h*.06,gr,'left',1);
+ T_(g,q?q.l+' = '+(q.f?q.f(q.v()):fmtV(q.s,q.v())):'',x+w*.05,y+h*.35,h*.055,gr);
+ const cols=['#7d2b2b','#2b5f7d','#2b7d4e','#7d6f2b'];for(let i=0;i<4;i++){const bx=x+w*.03+i*w*.107,by=y+h*.43;g.fillStyle=i===(UI.dxSel||0)?'#ececec':cols[i];rr(g,bx,by,w*.095,h*.12,3,1);T_(g,items[i]?items[i].l.replace(/^op\d /,''):'—',bx+w*.047,by+h*.17,h*.038,'#bbb','center');UI.hits.push({x:bx,y:by,w:w*.095,h:h*.12,dxsel:i});}
+ /* op 선택기: 누르면 노브 페이지가 그 오퍼레이터를 따라간다 */
+ for(let i=0;i<6;i++){const bx=x+w*.03+i*w*.071,by=y+h*.7;const on=op===i;const lv=(m.p['d'+(i+1)+'ol']|0)/99;g.fillStyle=on?'#ff6c30':(m.p['d'+(i+1)+'on']??1)>0?'#5a4a3a':'#2a221c';rr(g,bx,by,w*.06,h*.16,2,1);
+  g.fillStyle='rgba(200,255,122,.7)';g.fillRect(bx+3,by+h*.16-4,(w*.06-6)*lv,2);T_(g,'op'+(i+1),bx+w*.03,by+h*.1,h*.045,'#ddd','center');UI.hits.push({x:bx,y:by,w:w*.06,h:h*.16,dxop:i+1});}
+ T_(g,'operator select',x+w*.03,y+h*.93,h*.04,'#8a7a6a');
+ /* 알고리즘 그림 */const LY=dxLayout(m.p.dalg|0),A=LY.A;const ax=x+w*.48,aw=w*.34,ay=y+h*.08,ah=h*.84;const bw=Math.min(aw/LY.cols*.62,h*.14),bh=Math.min(ah/LY.rows*.55,h*.13);
+ const P=i=>{const p=LY.pos[i]||{c:0,d:0};return[ax+(p.c+.5)*aw/LY.cols,ay+ah-(p.d+.5)*ah/LY.rows];};
+ g.strokeStyle='#8a7a6a';g.lineWidth=1.5;for(let i=0;i<6;i++)A.m[i].forEach(md=>{const[a,b]=P(i),[cx,cy]=P(md);L(g,cx,cy+bh/2,a,b-bh/2);});
+ const lvl=c.lvl||0;A.c.forEach(i=>{const[a,b]=P(i);L(g,a,b+bh/2,a,ay+ah+h*.02);});g.fillStyle='#8a7a6a';g.fillRect(ax+aw*.05,ay+ah+h*.02,aw*.9,1.5);
+ {const[fo,fi]=A.fb;const[a,b]=P(fo),[cx,cy]=P(fi);g.strokeStyle=(m.p.dfb|0)>0?'#c8ff7a':'#5a4a3a';g.beginPath();g.moveTo(a+bw/2,b);g.lineTo(a+bw/2+6,b);g.lineTo(a+bw/2+6,cy-bh/2-6);g.lineTo(cx,cy-bh/2-6);g.lineTo(cx,cy-bh/2);g.stroke();}
+ for(let i=0;i<6;i++){const[a,b]=P(i);const on=op===i,car=A.isC[i];const pul=c.evs.reduce((s,e)=>Math.max(s,Math.exp(-e.age*3)*e.v),0)*((m.p['d'+(i+1)+'ol']|0)/99);
+  g.fillStyle=on?'#ff6c30':`rgba(200,255,122,${.08+pul*.5})`;rr(g,a-bw/2,b-bh/2,bw,bh,2,1);g.strokeStyle=car?'#ff6c30':'#bbb';g.lineWidth=car?2:1;rr(g,a-bw/2,b-bh/2,bw,bh,2);T_(g,String(i+1),a,b+bh*.18,bh*.5,on?'#111':'#eee','center');UI.hits.push({x:a-bw/2,y:b-bh/2,w:bw,h:bh,dxop:i+1});}
+ T_(g,'algorithm '+((m.p.dalg|0)+1),ax+aw/2,y+h*.06,h*.045,'#8a7a6a','center');
+ const sx=x+w*.87,sw2=w*.07;g.fillStyle='#111';g.fillRect(sx+sw2*.4,y+h*.1,sw2*.2,h*.78);const n=q&&q.s?norm(q.s,q.v()):.5;g.fillStyle='#ececec';rr(g,sx,y+h*.1+(1-n)*h*.7,sw2,h*.08,2,1);T_(g,'data entry',sx+sw2/2,y+h*.97,h*.04,'#888','center');UI.hits.push({x:sx-10,y:y+h*.05,w:sw2+20,h:h*.9,dxslider:1});};
 SCN.matrix=c=>{const{g,x,y,w,h,m,t}=c;g.fillStyle='#161616';rr(g,x,y,w,h,6,1);const p=m.preset<0?0:m.preset;const seg=(s,sx,sy,sz)=>T_(g,s,sx,sy,sz,'#ff2a1a','left',1);g.fillStyle='#2a0806';rr(g,x+w*.06,y+h*.14,w*.42,h*.36,4,1);
  seg(String(p).padStart(3,'0'),x+w*.1,y+h*.42,h*.28);const items=curItems();T_(g,'MATRIX–1000 · '+(m.model.pre[p]?m.model.pre[p][0]:'init'),x+w*.54,y+h*.22,h*.05,'#bbb');items.forEach((q,i)=>{if(!q)return;T_(g,q.l,x+w*.54,y+h*(.34+i*.12),h*.045,'#777');T_(g,q.f?q.f(q.v()):fmtV(q.s,q.v()),x+w*.92,y+h*(.34+i*.12),h*.045,'#ff6a4a','right');});
  for(let k=0;k<6;k++){const on=c.evs.some(e=>e.age<.3)&&k<m.nv;g.fillStyle=on?'#ff2a1a':'#3a1210';Ci(g,x+w*(.1+k*.06),y+h*.7,h*.02,1);}T_(g,'voice',x+w*.1,y+h*.82,h*.04,'#777');};
@@ -274,7 +292,7 @@ function bindLcd(){const cv=$('cv');let drag=null;const pt=e=>{const r=cv.getBou
    else if(hit&&hit.ped!=null){const f=pbFx();if(!f)return;const s=hit.ped;UI.page.fx=s;if(hit.kn!=null){const k='abc'[hit.kn]+s;drag={k:'pk',f,key:k,y0:py,v0:f.P[k]};return;}
     drag={k:'ped',f,s,x0:px,y0:py};drag.lp=setTimeout(()=>{if(drag&&drag.k==='ped'){drag.done=1;pbPick(f,s);}},480);}return;}
   if(UI.mode==='rack'&&m){if(hit&&hit.pad!=null){App.selPad=hit.pad;m.raw({k:'on',n:36+hit.pad,v:.9,at:0});setTimeout(()=>m.raw({k:'off',n:36+hit.pad,at:0}),150);return;}
-   if(hit&&hit.dxsel!=null){UI.dxSel=hit.dxsel;return;}if(hit&&hit.dxop!=null){UI.page.rack=hit.dxop;return;}if(hit&&hit.dxslider){drag={k:'dx',y0:py,h:hit};return;}
+   if(hit&&hit.dxsel!=null){UI.dxSel=hit.dxsel;return;}if(hit&&hit.dxop!=null){UI.dxOp=hit.dxop-1;const m=App.rack[App.sel];if(m){const pg=m.model.pages,cur=pg[Math.min(UI.page.rack,pg.length-1)];if(!cur||!cur[1]||!cur[1].some(k=>k&&k.includes('#'))){const k=pg.findIndex(p=>p[1]&&p[1].some(q=>q&&q.includes('#')));if(k>=0)UI.page.rack=k;}}renderPerf&&renderPerf();return;}if(hit&&hit.dxslider){drag={k:'dx',y0:py,h:hit};return;}
    if(hit&&hit.ctl){const[tp,k]=hit.ctl;const s=m.spec(k);if(!s)return;if(tp==='w'){const v=m.p[k]>=s.mx?s.mn:Math.round(m.p[k])+1;m.setP(k,v);m.preset=-1;return;}drag={k:'ctl',key:k,s,y0:py,n0:norm(s,m.p[k]),hh:hit.h};return;}
    if(py>=Ly.sy&&py<=Ly.sy+Ly.sh&&m.model.xy){drag={k:'xy',Ly};xyMove(m,px,py,Ly);}}});
  cv.addEventListener('pointermove',e=>{if(!drag)return;const[px,py]=pt(e);const m=App.rack[App.sel];

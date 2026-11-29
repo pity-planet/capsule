@@ -386,8 +386,8 @@ PANEL.tb303.sec=[['',[['w','wave','waveform'],['k','tune','tuning'],['k','cut','
    ['self-osc whistle',{m1:0,m2:0,m3:0,emp:10,kc:3,cut:3,ca:0,lds:10,gsw:1,gl:3}],
    ['noise wind',{m1:0,m2:0,mn:10,nzc:1,cut:3,emp:7,mm:10,fmod:1,mwd:4,o3k:0,o3r:0,lda:5,ldd:8,lds:10,dsw:1}]],
   '넓은/좁은 사각 폭, 삼각+톱니 모양, OSC2·3 FREQUENCY 범위는 근사');
- PANEL.mini.sec=[['controllers',[['k','tune','tune'],['k','gl','glide'],['k','mm','mod mix']]],['oscillator bank',[['w','o1r','range 1'],['w','o1w','wave 1'],['w','o2r','range 2'],['k','o2f','freq 2'],['w','o2w','wave 2'],['w','o3r','range 3'],['k','o3f','freq 3'],['w','o3w','wave 3']]],
-  ['mixer',[['k','m1','osc 1'],['k','m2','osc 2'],['k','m3','osc 3'],['k','mn','noise'],['k','fbk','ext in']]],['modifiers',[['k','cut','cutoff'],['k','emp','emphasis'],['k','ca','contour'],['k','fa','attack'],['k','fd','decay'],['k','fs','sustain'],['k','lda','attack'],['k','ldd','decay'],['k','lds','sustain']]],['output',[['k','vol','volume']]]];})();
+ PANEL.mini.sec=[['ctrl',[['k','tune','tune'],['k','gl','glide'],['k','mm','mix']]],['oscillators',[['w','o1r','r1'],['w','o1w','w1'],['w','o2r','r2'],['k','o2f','f2'],['w','o2w','w2'],['w','o3r','r3'],['k','o3f','f3'],['w','o3w','w3']]],
+  ['mixer',[['k','m1','1'],['k','m2','2'],['k','m3','3'],['k','mn','nz'],['k','fbk','ext']]],['filter',[['k','cut','cut'],['k','emp','emph'],['k','ca','amt'],['k','fa','a'],['k','fd','d'],['k','fs','s']]],['loudness',[['k','lda','a'],['k','ldd','d'],['k','lds','s']]],['out',[['k','vol','vol']]]];})();
 /* ---- Juno-106 ---- */
 (()=>{const OF=['off','on'];
  dedSP('jn6',{jlr:K10('lfo rate'),jld:K10('lfo delay',0),dlfo:K10('dco lfo',0),pw:K10('pwm',0),pwm:['pwm mode',0,1,0,'sel',['lfo','man']],rng:['range',0,2,1,'sel',["16'","8'","4'"]],
@@ -443,3 +443,28 @@ PANEL.tb303.sec=[['',[['w','wave','waveform'],['k','tune','tuning'],['k','cut','
  PANEL.ms20.sec=[['vco 1',[['w','v1w','wave'],['k','v1pw','pw'],['w','v1s','scale']]],['vco 2',[['w','v2w','wave'],['w','v2s','scale'],['k','v2p','pitch']]],['mixer',[['k','m1','vco 1'],['k','m2','vco 2']]],
   ['hpf',[['k','hcut','cutoff'],['k','hpk','peak'],['k','mgh','mg'],['k','egh','eg2']]],['lpf',[['k','lcut','cutoff'],['k','lpk','peak'],['k','mgl','mg'],['k','egl','eg2']]],
   ['eg 1',[['k','e1d','delay'],['k','e1a','a'],['k','e1r','r']]],['eg 2',[['k','e2h','hold'],['k','e2a','a'],['k','e2d','d'],['k','e2s','s'],['k','e2r','r']]],['mg',[['k','mgw','wave'],['k','mgf','freq']]]];})();
+/* ---- DX7 ---- 프리셋은 DX7 파라미터 공간에서 새로 짠 음색(공장 음색 데이터를 옮긴 것이 아님) */
+function dxP(alg,fb,ops,g){const p=Object.assign({dalg:alg-1,dfb:fb,dosc:1,dlr:35,dld:0,dpmd:0,damd:0,dlks:1,dlw:0,dpms:3,dtr:0,pr1:99,pr2:99,pr3:99,pr4:99,pl1:50,pl2:50,pl3:50,pl4:50},g||{});
+ ops.forEach((o,k)=>{const d='d'+(k+1);o=o||{};const r=o.r||[99,99,99,99],l=o.l||[99,99,99,0];for(let j=0;j<4;j++){p[d+'r'+(j+1)]=r[j];p[d+'l'+(j+1)]=l[j];}
+  Object.assign(p,{[d+'ol']:o.ol??0,[d+'fm']:o.fm||0,[d+'fc']:o.fc??1,[d+'ff']:o.ff||0,[d+'dt']:(o.dt||0)+7,[d+'bp']:o.bp??39,[d+'ld']:o.ld||0,[d+'rd']:o.rd||0,[d+'lc']:o.lc??0,[d+'rc']:o.rc??0,[d+'krs']:o.krs||0,[d+'kvs']:o.kvs||0,[d+'ams']:o.ams||0,[d+'on']:1});});return p;}
+(()=>{const ep=dxP(5,6,[{ol:98,r:[96,25,25,67],l:[99,75,0,0],kvs:2,krs:3},{ol:58,fc:14,r:[95,50,35,78],l:[99,75,0,0],kvs:7,krs:3,rd:40,rc:0},{ol:99,dt:1,r:[95,20,20,50],l:[99,95,0,0],kvs:2,krs:3},
+   {ol:89,r:[95,29,20,50],l:[99,95,0,0],kvs:6,krs:3},{ol:99,dt:-1,r:[95,20,20,50],l:[99,95,0,0],kvs:0,krs:3},{ol:79,r:[95,29,20,50],l:[99,95,0,0],kvs:6,krs:3}]);
+ const m=dedModel('dx7','dx7',Object.assign({vol:.8},ep),
+  [['voice',['dalg','dfb','dosc','dtr']],['op # osc',['d#fm','d#fc','d#ff','d#dt']],['op # out',['d#ol','d#kvs','d#ams','d#on']],['op # rate',['d#r1','d#r2','d#r3','d#r4']],['op # level',['d#l1','d#l2','d#l3','d#l4']],
+   ['op # scale',['d#bp','d#ld','d#rd','d#krs']],['op # curve',['d#lc','d#rc','d#kvs','d#ol']],['pitch eg rate',['pr1','pr2','pr3','pr4']],['pitch eg level',['pl1','pl2','pl3','pl4']],
+   ['lfo',['dlw','dlr','dld','dlks']],['lfo mod',['dpmd','damd','dpms','dac']],['perf',['vol','tune','gl','mode']]],
+  [['tine e.piano',ep],
+   ['fm bass',dxP(16,7,[{ol:99,fc:0,r:[99,40,30,70],l:[99,85,70,0],kvs:2},{ol:85,fc:0,r:[99,70,40,70],l:[99,60,0,0],kvs:4},{ol:78,fc:1,r:[99,55,30,70],l:[99,50,0,0],kvs:3},{ol:70,fc:1,r:[99,40,30,70],l:[99,70,0,0]},{ol:72,fc:1,r:[99,60,30,70],l:[99,60,0,0]},{ol:62,fc:3,r:[99,70,30,70],l:[99,40,0,0]}])],
+   ['brass',dxP(22,7,[{ol:99,r:[72,76,99,71],l:[99,88,96,0],kvs:2},{ol:80,r:[62,51,29,71],l:[82,95,96,0],kvs:2},{ol:98,r:[77,76,82,71],l:[99,98,98,0],kvs:1},{ol:98,dt:1,r:[77,36,41,71],l:[99,98,98,0],kvs:1},{ol:98,dt:-1,r:[77,36,41,71],l:[99,98,98,0],kvs:1},{ol:86,r:[49,99,28,68],l:[98,98,91,0],kvs:2}],
+    {pr1:84,pr2:95,pr3:95,pr4:60,pl1:49,pl2:50,pl3:50,pl4:50})],
+   ['tubular bell',dxP(5,0,[{ol:95,r:[95,33,71,25],l:[99,0,32,0],kvs:2},{ol:75,fc:3,ff:50,r:[98,12,71,28],l:[99,0,32,0],kvs:3},{ol:95,dt:2,r:[95,33,71,25],l:[99,0,32,0],kvs:2},{ol:78,fc:3,ff:50,dt:2,r:[98,12,71,28],l:[99,0,32,0],kvs:3},{ol:80,fc:1,fm:1,ff:0,r:[95,40,71,25],l:[99,0,32,0]},{ol:62,fc:7,r:[95,50,71,25],l:[99,0,32,0]}])],
+   ['drawbar organ',dxP(32,0,[0.5,1,2,3,4,8].map((f,k)=>({ol:[92,94,90,82,78,74][k],fc:f===.5?0:f,r:[99,80,99,82],l:[99,99,99,0]})))],
+   ['marimba',dxP(7,0,[{ol:99,r:[99,55,30,55],l:[99,0,0,0],kvs:3,krs:4},{ol:80,fc:4,r:[99,80,40,60],l:[99,0,0,0],kvs:6,krs:4},{ol:90,r:[99,50,30,55],l:[99,0,0,0],kvs:3,krs:4},{ol:70,fc:3,r:[99,80,40,60],l:[99,0,0,0],kvs:5},{ol:60,fc:10,r:[99,85,40,60],l:[99,0,0,0],kvs:5},{ol:0}])],
+   ['strings',dxP(2,0,[{ol:99,r:[45,24,20,41],l:[99,85,70,0],kvs:1},{ol:72,r:[75,71,17,49],l:[82,92,62,0],kvs:2},{ol:99,dt:3,r:[45,24,20,41],l:[99,85,70,0],kvs:1},{ol:70,dt:-2,r:[75,71,17,49],l:[82,92,62,0]},{ol:66,fc:2,r:[75,71,17,49],l:[82,92,62,0]},{ol:60,fc:1,r:[75,71,17,49],l:[82,92,62,0]}],{dlr:30,dld:40,dpmd:6,dpms:4})],
+   ['clav',dxP(3,6,[{ol:99,r:[99,50,40,80],l:[99,70,0,0],kvs:3},{ol:85,fc:3,r:[99,60,40,80],l:[99,60,0,0],kvs:5},{ol:75,fc:5,r:[99,70,40,80],l:[99,50,0,0],kvs:4},{ol:99,dt:2,r:[99,50,40,80],l:[99,70,0,0],kvs:3},{ol:80,fc:1,r:[99,60,40,80],l:[99,60,0,0],kvs:4},{ol:70,fc:7,r:[99,70,40,80],l:[99,50,0,0]}])],
+   ['pitch eg zap',dxP(1,7,[{ol:99,r:[99,60,40,60],l:[99,0,0,0]},{ol:90,r:[99,60,40,60],l:[99,0,0,0]},{ol:0},{ol:0},{ol:0},{ol:0}],{pr1:70,pr2:99,pr3:99,pr4:99,pl1:20,pl2:50,pl3:50,pl4:99})]],
+  'DAC 양자화와 모듈레이션 휠 범위는 근사');
+ m.scene='dx';})();
+
+/* 이름과 표시: 회로 재현 모델은 실제 기기 이름으로 */
+[['tb303','TB–3','tb-303'],['mini','MIN–D','minimoog model d'],['juno','JUN–6','juno-106'],['sh101','SH–1','sh-101'],['ms20','MS–20','ms-20'],['dx7','DX–7','dx7']].forEach(([id,c,n])=>{const m=DED[id];if(m){m.code=c;m.name=n;}});

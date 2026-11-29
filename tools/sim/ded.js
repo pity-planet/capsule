@@ -10,7 +10,7 @@ global.AudioWorkletProcessor=class{constructor(){this.port={postMessage(){},onme
 const P={};global.registerProcessor=(n,c)=>P[n]=c;
 require(path.join(__dirname,'../../wk.js'));
 const D={console,Math};vm.createContext(D);
-vm.runInContext(fs.readFileSync(path.join(__dirname,'../../defs.js'),'utf8')+';this.M=M;this.engDefaults=engDefaults;this.spec=spec;',D);
+vm.runInContext(fs.readFileSync(path.join(__dirname,'../../defs.js'),'utf8')+';this.M=M;this.engDefaults=engDefaults;this.spec=spec;this.dxP=typeof dxP!=="undefined"?dxP:null;',D);
 const SR=sampleRate;const OUT=path.join(__dirname,'out');
 
 function render(e,p,evs,dur){const S=new P.synth();S.msg({t:'eng',e,p:Object.assign({bpm:120},p)});
