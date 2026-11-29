@@ -183,10 +183,17 @@ html,body{margin:0;height:100%;background:#b9b7b1;overflow:hidden;font-family:va
 .ab{position:absolute;border-radius:var(--r);background:var(--key);box-shadow:0 2px 0 var(--keyb),inset 0 1px 0 #fff;display:flex;flex-direction:column;justify-content:space-between;padding:10px 12px;overflow:hidden;cursor:pointer;}
 .ab b{font-weight:400;font-size:var(--f14);} .ab span{font-size:var(--f9);color:var(--g5);line-height:1.3;}
 .ab.on{background:var(--dk);color:#f2f2f0;box-shadow:0 2px 0 #000;} .ab.on span{color:#9a9894;}
+/* 모델 로커 키 */
+#mkey{position:relative;display:grid;grid-template-columns:1fr 1fr;background:var(--key);border-radius:var(--r);box-shadow:0 1.5px 0 var(--keyb),inset 0 1px 0 #fff;overflow:hidden;}
+#mkey .mh{display:flex;align-items:flex-start;justify-content:center;padding-top:3px;cursor:pointer;color:var(--ink);}
+#mkey .mh+.mh{border-left:1px solid #dcdad4;}
+#mkey .mh.dn{background:#e4e2dc;}
+#mkey svg{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;}
+#mkey .lab{position:absolute;left:0;right:0;bottom:3px;text-align:center;font-size:var(--f9);color:var(--g5);pointer-events:none;}
 </style></head><body>
 <div id="dev">
  <div id="top">
-  <div id="lcdcol"><div id="modes"></div><div id="bezel"><div id="lcd"><canvas id="cv"></canvas><div id="ov"></div><div id="toast"></div></div></div><div id="navk"></div><div class="cn"></div><div id="soft"></div><div id="sdice"></div></div>
+  <div id="lcdcol"><div id="modes"></div><div id="bezel"><div id="lcd"><canvas id="cv"></canvas><div id="ov"></div><div id="toast"></div></div></div><div id="navk"></div><div id="mkey"></div><div id="soft"></div><div id="sdice"></div></div>
   <div id="ctrl"><div id="encs" class="row"></div><div id="tracks" class="row"></div><div id="slots" class="row"></div><div id="util" class="row"></div></div>
  </div>
  <div id="trans"></div>
@@ -3925,6 +3932,10 @@ function buildUI(){const sf=$('soft');for(let i=0;i<5;i++){const k=key('soft','<
  const en=$('encs');for(let i=0;i<6;i++){const nav=i>=4;const e=h('div','enc'+(nav?' nav':''));let ticks='';for(let t=0;t<=30;t++){const a=(-135+t*9)*Math.PI/180;const r1=48,r2=t%5===0?43:45.5;ticks+=`<line x1="${50+r1*Math.sin(a)}" y1="${50-r1*Math.cos(a)}" x2="${50+r2*Math.sin(a)}" y2="${50-r2*Math.cos(a)}" stroke="#9e9c96" stroke-width="${t%5===0?1.2:.7}"/>`;}
   const kb=h('div','knob',`<svg viewBox="0 0 100 100">${ticks}<path class="arc" fill="none" stroke="${ECOL[i]||'#000'}" stroke-width="2.4" stroke-linecap="round"/></svg><div class="body"></div><div class="cap" style="background:${nav?'#3b3a37':ECOL[i]};${i===2?'box-shadow:inset 0 0 0 1px #cfcdc7':''}"></div><div class="ind"${nav?' style="background:#f3f2ee"':''}></div>`);e.appendChild(kb);if(nav)e.appendChild(h('span','kl',i===4?'page':'select'));kb.dataset.i=i;(nav?$('navk'):en).appendChild(e);bindKnob(kb,i);}
  const md=$('modes');[['tape','tape'],['rack','rack'],['board','board'],['fx','fx']].forEach(([m,l])=>{const k=key('',ICON[m],l,()=>setMode(m));k.dataset.mode=m;md.appendChild(k);});md.appendChild(key('',ICON.menu,'file',()=>fileMenu()));
+ /* 모델 로커 키: 왼쪽 반은 같은 분류의 앞 모델, 오른쪽 반은 다음 모델, 길게 누르면 모델 목록 */
+ {const mk=$('mkey');mk.innerHTML='<div class="mh" data-d="-1"><svg viewBox="0 0 24 24"><path d="M14 6l-6 6 6 6"/></svg></div><div class="mh" data-d="1"><svg viewBox="0 0 24 24"><path d="M10 6l6 6-6 6"/></svg></div><span class="lab">model</span>';
+  mk.querySelectorAll('.mh').forEach(hf=>{let lp=null;hf.addEventListener('pointerdown',e=>{e.preventDefault();ensure();hf.classList.add('dn');lp=setTimeout(()=>{lp=-1;modelBrowser(App.sel);},480);});
+   const end=()=>{hf.classList.remove('dn');if(lp!==-1&&lp!==null){clearTimeout(lp);modelStep(+hf.dataset.d);}lp=null;};hf.addEventListener('pointerup',end);hf.addEventListener('pointercancel',()=>{hf.classList.remove('dn');clearTimeout(lp);lp=null;});});}
  const tr=$('tracks');for(let i=0;i<8;i++){const k=key('','<span class="led"></span><span class="num">'+(i+1)+'</span>','',()=>{T.track=i;sendRec();if(UI.mode==='board'){UI.bsel=8+i;}},null,()=>{T.tr[i].mute=T.tr[i].mute?0:1;updateSolo();});k.dataset.tr=i;tr.appendChild(k);}
  const sl=$('slots');for(let i=0;i<8;i++){const s=key('slot','<span class="led"></span><b></b><small></small><span class="lv"><i></i></span>','',()=>{selMachine(i);if(UI.mode==='board')UI.bsel=i;if(UI.mode==='fx'){UI.ft=i*2;UI.fs=0;}UI.page.rack=0;renderPerf();},null,()=>{selMachine(i);modelBrowser(i);});s.dataset.slot=i;sl.appendChild(s);}
  const ut=$('util');[['dice',ICON.dice,'dice',()=>dice(false),()=>dice(true)],['fine','<span>fine</span>','',()=>{App.fine=!App.fine;}],['help','<span>?</span>','',()=>help()],['panic','<span>panic</span>','',()=>{facAllOff();App.rack.forEach(m=>m&&m.panic());ROLL.clear();}]].forEach(([id,ic,lab,f,lf])=>{const k=lf?key('',ic,lab,f,null,lf):key('',ic,lab,f);k.id='u_'+id;(id==='dice'?$('sdice'):ut).appendChild(k);});
@@ -4005,8 +4016,11 @@ function softAct(i){const d=softDefs()[i];if(!d)return;const a=d[1];if(UI.mode==
 function closeOv(){const o=$('ov');o.classList.remove('on');o.innerHTML='';}
 function listOv(cats,ci,onPick){const o=$('ov');o.classList.add('on');let cur=ci||0;const draw=()=>{o.innerHTML=`<span class="ovx" data-x="1">close</span><div class="ovc"><div class="ovl">${cats.map((c,i)=>`<div data-c="${i}" class="${i===cur?'on':''}">${c.n}</div>`).join('')}</div><div class="ovr">${cats[cur].items.map((q,i)=>`<div data-i="${i}" class="${q.on?'on':''}">${q.n}${q.sub?`<small>${q.sub}</small>`:''}</div>`).join('')}</div></div>`;};draw();
  o.onclick=e=>{if(e.target.closest('[data-x]')){closeOv();return;}const c=e.target.closest('[data-c]');if(c){cur=+c.dataset.c;draw();return;}const q=e.target.closest('[data-i]');if(q)onPick(cats[cur].items[+q.dataset.i],cur);};}
+/* 모델 바꾸기: 사용자가 넣은 이펙트와 미디 이펙트, 시퀀스는 그대로 두고 소리만 바꾼다(모델 기본 이펙트만 갈아 끼움) */
+function swapModel(slot,id){const m=App.rack[slot];if(!m)return;m.panic();m.setModel(id,false);m.preset=-1;m.sc=null;UI.page.rack=0;if(UI.mode!=='rack')setMode('rack');renderPerf();}
+function modelStep(d){const m=App.rack[App.sel];if(!m)return;const L=M.filter(x=>x.cat===m.model.cat);const i=L.findIndex(x=>x.id===m.id);const q=L[((i+d)%L.length+L.length)%L.length];swapModel(App.sel,q.id);UI.kt={i:5,t:performance.now(),model:1};}
 function modelBrowser(slot){const m=App.rack[slot];const cats=CATS.map(c=>({n:c,items:M.filter(x=>x.cat===c).map(x=>({n:x.region?x.code+'  '+x.name.split(' · ')[1]:x.code+'  '+x.name,id:x.id,on:m&&m.id===x.id,sub:x.ded?'회로 재현'+(x.approx?' · 근사: '+x.approx:''):''}))}));const ci=Math.max(0,CATS.indexOf(m?m.model.cat:CATS[0]));
- listOv(cats,ci,q=>{const old=App.rack[slot];old.panic();old.chain.load([]);old.setModel(q.id,true);old.preset=-1;old.sc=null;closeOv();UI.page.rack=0;UI.mode='rack';renderPerf();});}
+ listOv(cats,ci,q=>{closeOv();swapModel(slot,q.id);});}
 function presetBrowser(m){if(m.model.e==='rom'){const L=m.model.rom==='gm'?GMN:M1N;const cats=[];if(m.model.rom==='gm'){['piano','chrom perc','organ','guitar','bass','strings','ensemble','brass','reed','pipe','synth lead','synth pad','synth fx','ethnic','percussive','sfx','drums'].forEach((f,i)=>cats.push({n:f,items:L.slice(i*8,i*8+8).map((n,j)=>({n:(i*8+j+1)+' '+n,v:i*8+j,on:(m.p.prog|0)===i*8+j}))}));}else cats.push({n:'programs',items:L.map((n,j)=>({n,v:j,on:(m.p.prog|0)===j}))});
   listOv(cats,Math.min(cats.length-1,Math.floor((m.p.prog|0)/8)),q=>{m.setP('prog',q.v);closeOv();});return;}
  listOv([{n:'presets',items:[{n:'init',v:-1,on:m.preset<0},...m.model.pre.map((p,i)=>({n:p[0],v:i,on:m.preset===i}))]}],0,q=>{if(q.v<0)m.setModel(m.id,false);else m.applyPreset(q.v);m.preset=q.v;closeOv();});}
@@ -4037,7 +4051,7 @@ function help(){modal(`<h2>capsule <span style="color:#8d8b86;font-size:var(--f1
 <h3>((4)) 입력 면</h3><p>탭은 keys, pad, audio, fun 네 개입니다. keys 안에 piano, grid, chord, pad 안에 pads, seq, song, audio는 마이크·라인 입력(샘플링, 모니터, 테이프 녹음, 보코더, 앰프), fun 안에 factory, text, photo가 있습니다. 탭은 마지막에 고른 것을 기억합니다. 오른쪽 hide를 누르면 입력 면을 접고 위 화면을 넓게 씁니다. 모서리에 삼각형이 있는 버튼은 길게 눌러 목록에서 고릅니다.</p>
 <h3>((5)) reset</h3><p>reset을 누르면 지금 페이지의 노브 네 개가 처음 값으로 돌아가고, 길게 누르면 지금 악기, 이펙터, 채널 전체가 돌아갑니다. 4초 안에 다시 누르면 취소됩니다. 노브를 두 번 빠르게 눌러도 그 값만 돌아갑니다. file 메뉴의 new project는 두 번 눌러 새로 시작합니다.</p>
 <h3>((7)) 마이크·센서</h3><p>claude.ai 안에서 열면 브라우저가 마이크와 기울기 센서를 막습니다. line in, vocoder, 마이크 샘플링, element lfo는 단독 창에서 동작합니다. 샘플은 load로 오디오나 sfz 파일을 불러오면 어디서나 쓸 수 있습니다.</p>
-<h3>((8)) 노브와 단축키</h3><p>액정 왼쪽 키는 액정 화면(tape, rack, board, fx, factory, file)을 고르고, 액정 아래 키는 지금 화면의 동작입니다. 액정 오른쪽 검은 노브 두 개는 액정을 넘깁니다. page는 탭, select는 트랙, 슬롯, 채널, 이펙터, 공장 설비를 고릅니다. 색 있는 노브 4개는 액정 맨 아래 같은 색 값 네 개를 돌리고, 돌리는 동안 액정에 그 값의 모양(엔벨롭, 필터 곡선, 파형 등)이 크게 뜹니다.</p><p>a~k 건반, z/x 옥타브, space 재생/정지, r 녹음 대기, 1~8 슬롯.</p>
+<h3>((8)) 노브와 단축키</h3><p>액정 왼쪽 키는 액정 화면(tape, rack, board, fx, factory, file)을 고르고, 액정 아래 키는 지금 화면의 동작입니다. 액정 오른쪽 검은 노브 두 개는 액정을 넘깁니다. page는 탭, select는 트랙, 슬롯, 채널, 이펙터, 공장 설비를 고릅니다. 색 있는 노브 4개는 액정 맨 아래 같은 색 값 네 개를 돌리고, 돌리는 동안 액정에 그 값의 모양(엔벨롭, 필터 곡선, 파형 등)이 크게 뜹니다.</p><p>왼쪽 아래 model 로커 키는 지금 슬롯의 악기를 같은 분류 안에서 앞뒤로 바꾸고, 길게 누르면 모델 목록이 뜹니다. 넣어 둔 이펙트와 시퀀스는 그대로 남습니다.</p><p>a~k 건반, z/x 옥타브, space 재생/정지, r 녹음 대기, 1~8 슬롯, [ ] 모델 앞뒤, 좌우 화살표 페이지.</p>
 <p style="color:#8d8b86;margin-top:16px">capsule · 만든 사람 @yhk</p><p style="color:#8d8b86">모든 악기와 이펙터는 이 페이지 안의 web audio dsp로 새로 만든 모델입니다. 원본 기기의 펌웨어나 롬 샘플은 들어 있지 않습니다.</p>`);}
 /* ---------- files ---------- */
 function pickFile(accept,multi,cb){const i=document.createElement('input');i.type='file';i.accept=accept;i.multiple=!!multi;i.onchange=()=>{if(i.files.length)cb([...i.files]);};i.click();}
@@ -4053,7 +4067,7 @@ function dice(all){const m=App.rack[App.sel];switch(UI.mode){case 'factory':if(a
 function toast(s){UI.toastS=s;UI.toastT=performance.now();$('toast').textContent=s;}
 /* keyboard shortcuts */
 const KMAP={a:0,w:1,s:2,e:3,d:4,f:5,t:6,g:7,y:8,h:9,u:10,j:11,k:12,o:13,l:14};
-function kbd(e){if(e.target.tagName==='TEXTAREA')return;const k=e.key.toLowerCase();const m=App.rack[App.sel];if(e.type==='keydown'){if(e.repeat)return;if(k===' '){e.preventDefault();if(T.playing||T.free)stop();else play();return;}if(k==='r'){T.armed=!T.armed;sendRec();return;}if(k==='arrowleft'||k==='arrowright'){e.preventDefault();tabStep(k==='arrowleft'?-1:1);return;}if(k==='z'){App.oct=Math.max(1,App.oct-1);renderPerf();return;}if(k==='x'){App.oct=Math.min(8,App.oct+1);renderPerf();return;}
+function kbd(e){if(e.target.tagName==='TEXTAREA')return;const k=e.key.toLowerCase();const m=App.rack[App.sel];if(e.type==='keydown'){if(e.repeat)return;if(k===' '){e.preventDefault();if(T.playing||T.free)stop();else play();return;}if(k==='r'){T.armed=!T.armed;sendRec();return;}if(k==='['||k===']'){modelStep(k==='['?-1:1);return;}if(k==='arrowleft'||k==='arrowright'){e.preventDefault();tabStep(k==='arrowleft'?-1:1);return;}if(k==='z'){App.oct=Math.max(1,App.oct-1);renderPerf();return;}if(k==='x'){App.oct=Math.min(8,App.oct+1);renderPerf();return;}
  if(KMAP[k]!=null&&m){ensure();m.live(App.oct*12+KMAP[k],.8,true);}if(k>='1'&&k<='8'){selMachine(+k-1);renderPerf();}}else if(KMAP[k]!=null&&m)m.live(App.oct*12+KMAP[k],0,false);}
 UI.flashNote=(m,n,d)=>{if(m.slot!==App.sel)return;setTimeout(()=>{UI.flash[n]=performance.now();},d);};
 UI.noteEv=(m,n,v,d)=>{const at=performance.now()+d;(m.evq||(m.evq=[])).push({n,v,at,id:Math.random()});if(m.evq.length>64)m.evq.splice(0,m.evq.length-64);};
@@ -4446,6 +4460,8 @@ const KFX={adsr:/^(a|d|s|r|fa|fd|fs|fr|aa|ad|as|ar|atk|dec|sus|rel)$/,filt:/^(cu
 function drawKnobFx(g,W,H,Ly){const k=UI.kt;if(!k)return;if(k.i<4&&UI.mode==='rack'&&App.rack[App.sel]&&(App.rack[App.sel].model.region||App.rack[App.sel].model.panel||(App.rack[App.sel].model.scene==='wtx'||App.rack[App.sel].model.scene==='piano')))return;const age=(performance.now()-k.t)/1000;if(age>1.5)return;const now=performance.now()/1000;
  const bw=Ly.sw*.36,bh=Ly.sh*.9,bx=Ly.sx+Ly.sw-bw,by=Ly.sy+Ly.sh*.05;const a=age<1.1?Math.min(1,age*8+.3):Math.max(0,1-(age-1.1)/.4);g.save();g.globalAlpha=a;
  g.fillStyle='rgba(0,0,0,.86)';rr(g,bx,by,bw,bh,6,1);const pad=bw*.07,gx=bx+pad,gy=by+bh*.08,gw=bw-pad*2,gh=bh*.5;
+ if(k.model&&App.rack[App.sel]){const m=App.rack[App.sel];const L=M.filter(x=>x.cat===m.model.cat);const ci=L.findIndex(x=>x.id===m.id);T_(g,'model  ·  '+m.model.cat,gx,gy+gh*.25,bh*.09,'#9a9a9a');T_fit(g,m.model.region?m.model.name.split(' · ')[0]:m.model.code,gx,gy+gh*.75,bh*.15,gw,'#fff','left',1);T_fit(g,m.model.region?m.model.name.split(' · ')[1]:m.model.name,gx,gy+gh*1.05,bh*.08,gw,'#9a9a9a','left');
+  const n=L.length,w2=gw/Math.max(n,1);for(let j=0;j<n;j++){g.fillStyle=j===ci?'#fff':'#333';g.fillRect(gx+j*w2,gy+gh+bh*.12,Math.max(1,w2*.7),bh*.05);}T_(g,(ci+1)+' / '+n,gx,gy+gh+bh*.3,bh*.08,'#777');g.restore();return;}
  if(k.i>=4){/* page / select feedback */const ps=getPages();const cur=UI.page[UI.mode]||0;const lab=k.i===4?'page':'select';T_(g,lab,gx,gy+gh*.25,bh*.09,'#9a9a9a');
   const tx=k.i===4?(ps[cur]?ps[cur].n:'—'):(UI.mode==='rack'?'slot '+(App.sel+1)+'  '+App.rack[App.sel].model.code:UI.mode==='tape'?'track '+(T.track+1):UI.mode==='board'?'ch '+(UI.bsel+1):UI.mode==='factory'?(FAC.g[FAC.sel]?FT[FAC.g[FAC.sel].t].n:'—'):(curFx().f?curFx().f.d.n:'—'));
   T_(g,tx,gx,gy+gh*.75,bh*.15,'#fff','left',1);const n=k.i===4?ps.length:UI.mode==='rack'||UI.mode==='tape'?8:UI.mode==='board'?17:0;const ci=k.i===4?cur:UI.mode==='rack'?App.sel:UI.mode==='tape'?T.track:UI.bsel;
