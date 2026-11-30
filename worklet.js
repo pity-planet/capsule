@@ -934,16 +934,17 @@ registerProcessor('fxp',FxP);
    - AnaSVF: 2극 상태 변수 필터(TPT). 대역통과 적분기에 포화를 넣어 공진이 커지면 진폭이 제한된다
    - AnaBBD: BBD 지연선 근사(앞뒤 저역 통과 + 선형 보간 지연) */
 const anaNv=(w,ph,pw)=>w===0?2*ph-1:w===1?(ph<pw?1:-1):w===2?1-4*Math.abs(ph-.5):Math.sin(2*Math.PI*ph);
-class AnaOsc{constructor(ph){this.ph=ph??Math.random();this.pn=0;this.pc=0;this.wd=-1;this.w=0;}
+class AnaOsc{constructor(ph){this.ph=ph??Math.random();this.pn=0;this.pc=0;this.wd=-1;this.w=0;this._cp=0;this._cc=0;}
  /* dt: 위상 증가량, w: 0 톱니 1 펄스 2 삼각 3 사인, pw: 펄스 폭(0–1), sd: 이 표본 안에서 주 발진기가 되돌아간 뒤 지난 시간(표본 단위, 없으면 -1) */
- run(dt,w,pw,sd){let a=this.ph,cp=0,cc=0;this.wd=-1;
-  const ev=(h,d)=>{cp+=h*.5*d*d;cc+=h*.5*(2*d-d*d-1);};
-  /* a에서 b까지 위상이 지날 때 생기는 불연속. base는 b 시점부터 현재 표본까지 남은 시간 */
-  const run=(a,b,base)=>{if(w===1&&a<pw&&b>=pw)ev(-2,(b-pw)/dt+base);
-   if(b>=1){const d=(b-1)/dt+base;if(w===0)ev(-2,d);else if(w===1)ev(2,d);this.wd=d;b-=1;if(w===1&&b>=pw)ev(-2,(b-pw)/dt+base);}return b;};
-  let b;if(sd>=0&&sd<1){const pe=run(a,a+dt*(1-sd),sd);const h=anaNv(w,0,pw)-anaNv(w,pe,pw);if(h!==0)ev(h,sd);b=run(0,dt*sd,0);this.wd=sd;}
-  else b=run(a,a+dt,0);
-  this.ph=b;const o=this.pn+this.pc+cp;this.pn=anaNv(w,b,pw);this.pc=cc;return o;}}
+ /* 표본마다 함수를 새로 만들지 않도록 누적값을 필드에 둔다(예전 클로저 구현과 같은 계산) */
+ _ev(h,d){this._cp+=h*.5*d*d;this._cc+=h*.5*(2*d-d*d-1);}
+ /* a에서 b까지 위상이 지날 때 생기는 불연속. base는 b 시점부터 현재 표본까지 남은 시간 */
+ _seg(a,b,base,dt,w,pw){if(w===1&&a<pw&&b>=pw)this._ev(-2,(b-pw)/dt+base);
+  if(b>=1){const d=(b-1)/dt+base;if(w===0)this._ev(-2,d);else if(w===1)this._ev(2,d);this.wd=d;b-=1;if(w===1&&b>=pw)this._ev(-2,(b-pw)/dt+base);}return b;}
+ run(dt,w,pw,sd){const a=this.ph;this._cp=0;this._cc=0;this.wd=-1;let b;
+  if(sd>=0&&sd<1){const pe=this._seg(a,a+dt*(1-sd),sd,dt,w,pw);const h=anaNv(w,0,pw)-anaNv(w,pe,pw);if(h!==0)this._ev(h,sd);b=this._seg(0,dt*sd,0,dt,w,pw);this.wd=sd;}
+  else b=this._seg(a,a+dt,0,dt,w,pw);
+  this.ph=b;const o=this.pn+this.pc+this._cp;this.pn=anaNv(w,b,pw);this.pc=this._cc;return o;}}
 /* 래더: x 입력, fc 컷오프(Hz), r 공진(1 근처에서 자기 발진), drive 입력 이득, tap 2 또는 4(출력 단) */
 class AnaLad{constructor(){this.s=new Float64Array(4);this.x1=0;}
  run(x,fc,r,drive,tap){const g=1-Math.exp(-Math.PI*ladTune(cl(fc,5,SR*.45))/SR);const s=this.s;let o=0;const x0=this.x1;this.x1=x;const t=tap===2?1:3;
