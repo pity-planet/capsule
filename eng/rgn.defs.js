@@ -17,7 +17,7 @@
   [['music box',{q1:0,q7:.1,q8:.3,q4:.15}],['old singer',{q1:.6,q7:.2,q8:.8,q2:.45}],['broken tape',{q2:.8,q6:.7,q3:.6,q4:.6}]]],
  ['gj_buk','Buk-gu','pluck',['complex osc',[['q1','strike',.8],['q2','fold',.35],['q3','index',.35],['q4','sustain',0]]],['prism',[['q5','prism',.4],['q6','ratio',.3],['q7','decay',.4],['q8','symmetry',.5]]],['release',.4,'hall',.45,'spread','spotlights'],{},
   [['bongo',{q7:.2,q2:.2,q3:.5}],['folded bell',{q2:.8,q6:.6,q7:.6,q8:.7}],['held gate',{q4:.6,q7:.5,q2:.5}]]],
- ['gj_gwangsan','Gwangsan-gu','fx',['pass-by',[['q1','speed',.5],['q2','distance',.15],['q3','air',.35],['q4','jet',.3]]],['prism',[['q5','prism',.3],['q6','horn',.5],['q7','cycle',.3],['q8','two-tone',.35]]],['release',.6,'platform',.45,'spread','signal lights'],{},
+ ['gj_gwangsan','Gwangsan-gu','fx',['pass-by',[['q1','speed',.7],['q2','distance',.1],['q3','air',.35],['q4','jet',.5]]],['prism',[['q5','prism',.3],['q6','horn',.5],['q7','cycle',.3],['q8','two-tone',.35]]],['release',.6,'platform',.45,'spread','signal lights'],{},
   [['ktx riser',{q1:.8,q7:.3,q2:.1}],['jet over',{q4:.8,q6:.2,q2:.5,q1:.6}],['two-tone horn',{q8:.8,q1:.35}]]],
  ['mokpo','Mokpo','lead',['reeds',[['q1','buoy bell',.15],['q2','musette',.45],['q3','brightness',.5],['q4','bellows shake',.15]]],['bellows',[['q5','attack',.2],['q6','pressure',.55],['q7','air',.1],['q8','bass reed',.2]]],['release',.3,'harbor air',.4,'spread','lighthouse'],{},
   [['dry reed',{q1:0,q2:0,q4:0,q8:0}],['musette waltz',{q2:.85,q4:.35}],['buoy bell',{q1:.8,q2:.3,q5:.5}],['bandoneon',{q2:.15,q8:.7,q3:.35}]]],

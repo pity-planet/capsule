@@ -204,14 +204,14 @@ RGN.gj_buk={pz:1,room:[.7,2,.4,.28],g:1.36,poly:8,
    공기(q3) 바람 잡음과 흡수 정도 */
 RGN.gj_gwangsan={pz:1,room:[.6,1.8,.4,.3],g:1.6,poly:6,
  I(v,p){const f=rgF(v,p);v.f=f;v.p1=0;v.p2=0;v.spd=p.q1*70;v.hh=3+p.q2*p.q2*60;const bt=[1,2,4,8][Math.min(3,Math.floor(p.q7*4))];v.P=2*bt*60/(p.bpm||120);
-  v.lp=new SVF();v.wn=new SVF();v.jb=new Float32Array(2048);v.jw=0;v.jl=new SVF();rgEnvI(v,.01);v.xx=0;v.cnt=0;v.jds=0;
+  v.lp=new SVF();v.wn=new SVF();v.jb=new Float32Array(2048);v.jw=0;v.jl=new SVF();rgEnvI(v,.01);v.xx=0;v.cnt=0;v.jds=0;v.hb=new SVF();v.hg=gtan(750);
   const br=2.2-p.q6*1.7;v.ha=[1,2,3,4,5,6].map(h=>v.f*h<SR*.4?Math.pow(h,-br):0);rgPan(v,p,f);},
  T(v,p,S){const e=rgEnv(v,p);const t=v.t*ISR;
   if(--v.cnt<=0){v.cnt=16;let x=0,w=1;if(v.spd>.5){const X=v.spd*v.P*.5;x=v.spd*(((t%v.P)+v.P)%v.P-v.P*.5);w=Math.sin(Math.PI*(x+X)/(2*X))**2;}
    const r=Math.sqrt(x*x+v.hh*v.hh);const vr=v.spd*x/r;v.dop=343/(343+vr);v.lev=v.hh/r*w;v.pan=x/r;v.fc=Math.min(SR*.45,300+15000*Math.pow(v.hh/r,1+p.q3*1.5));v.jd=Math.min(2000,Math.max(1,3*v.hh/r*SR/343*.5));}
   const fb=v.f*S.rgBn*v.dop*ISR;v.p1+=fb;if(v.p1>=1)v.p1-=1;const ha=v.ha;let s=0;for(let h=0;h<6;h++)if(ha[h])s+=sn(v.p1*(h+1))*ha[h];
   if(p.q8>.02){v.p2+=fb*1.26;if(v.p2>=1)v.p2-=1;let s2=0;for(let h=0;h<4;h++)if(ha[h])s2+=sn(v.p2*(h+1))*ha[h];s+=s2*p.q8*.8;}
-  let y=th(s*.8);if(p.q4>.01){v.jl.run(rgN(),gtan(6000),.7);y+=v.jl.lp*p.q4*.8;}
+  /* 기적 나팔의 벨 공진(750Hz 둘레)이 배음 묶음에 봉우리를 만든다 */v.hb.run(s,v.hg,.6);let y=th((s*.3+v.hb.bp*1.1)*.9);if(p.q4>.01){v.jl.run(rgN(),gtan(6000),.7);y+=v.jl.lp*p.q4*.8;}
   /* 지면 반사: 곧게 오는 소리와 땅에 튀어 오는 소리의 경로 차가 거리에 따라 변해 빗살 필터가 훑는다(지나가는 소리의 쉬익) */
   v.jds+=(v.jd-v.jds)*.002;v.jb[v.jw]=y;let rp=v.jw-v.jds;if(rp<0)rp+=2048;const i0=rp|0,fr=rp-i0;y+=(v.jb[i0&2047]*(1-fr)+v.jb[(i0+1)&2047]*fr)*.75;v.jw=(v.jw+1)&2047;
   v.lp.run(y,gtan(v.fc),.75);y=v.lp.lp*v.lev;if(p.q3>.01){v.wn.run(rgN(),gtan(700),.6);y+=v.wn.bp*p.q3*.15;}
@@ -570,8 +570,9 @@ RGN.wando={room:[.8,2.5,.45,.3],g:1.3,poly:8,bus:1,
 /* ===== 진도 (pad): 운림산방 먹 번짐. 소치 허련의 화실 앞 연못 =====
    음원: DSF(Moorer 1976, 이산 합 공식) Σ a^k·sin((k+1)θ)를 닫힌 꼴로 계산해 배음 수를 나이퀴스트 아래로 정확히 자른 부드러운 톱니.
    먹(q4)이 a(0.3–0.9), 위아래로 아주 조금 어긋난 둘. 번짐: 좌우 귀마다 다른 길이(소수 ms)의 올패스 네 개를 잇고
-   계수 g를 0에서 확산(q3)까지 번짐 시간(q2) 동안 키운다. 올패스는 크기를 바꾸지 않고 시간만 흩으므로 음은 그대로인데
-   소리의 윤곽이 물에 떨어진 먹처럼 풀려 번진다. 같은 시간 동안 저역 통과가 열리고(물 q5) 좌우 폭이 넓어진다(퍼짐 q1).
+   계수 g를 첫 0.12초 안에 확산(q3)까지 올린다(계수가 움직이는 동안은 음이 조금 밀리므로 차오르는 동안에 끝낸다).
+   올패스는 크기를 바꾸지 않고 시간만 흩으므로 음은 그대로인데 소리의 윤곽이 물에 떨어진 먹처럼 풀린다.
+   번짐 시간(q2) 동안 저역 통과가 열리고(물 q5) 좌우 폭이 넓어진다(퍼짐 q1): 먹이 물에 퍼지듯 색과 폭이 천천히 번진다.
    소용돌이(q6) 올패스 길이를 천천히 흔듦, 한지(q7) 붓이 종이를 스치는 아주 작은 잡음, 방울(q8) 첫 순간 먹 방울이 떨어지는 작은 소리 */
 const RG_APD=[[211,331,467,619],[241,359,503,683]];
 RGN.jindo={room:[.8,2.8,.4,.3],g:0.82,poly:6,
@@ -582,7 +583,7 @@ RGN.jindo={room:[.8,2.8,.4,.3],g:0.82,poly:6,
    const den=1-2*a*c1+a*a;src+=((s1-aN*sN)*(1-a*c1)-(c1-aN*cN)*(-a*s1))/den;}src*=(1-a)*.5;
   if(t<.25&&p.q8>.01)src+=Math.sin(RG2PI*v.f*3*t*(1+t*4))*Math.exp(-t/.03)*p.q8*.5;
   if(p.q7>.01){v.pn.run(rgN(),gtan(2500),.8);src+=v.pn.bp*p.q7*.08;}
-  const g=p.q3*.75*bl;v.sw+=ISR*.11;const md=p.q6*18*Math.sin(v.sw*RG2PI);const out=[0,0];
+  const g=p.q3*.75*(1-Math.exp(-t/.12));v.sw+=ISR*.11;const md=p.q6*18*Math.sin(v.sw*RG2PI);const out=[0,0];
   for(let c=0;c<2;c++){let x=src;for(let j=0;j<4;j++){const A=v.ap[c][j];let rp=A.w-A.d-(j&1?md:-md);if(rp<0)rp+=1024;const i0=rp|0,fr=rp-i0;const z=A.b[i0&1023]*(1-fr)+A.b[(i0+1)&1023]*fr;const w=x-g*z;A.b[A.w]=w;A.w=(A.w+1)&1023;x=g*w+z;}
    v.lp[c].run(x,gtan(Math.min(SR*.42,250*Math.pow(2,(1.5+p.q5*5.5)*bl+.5))),.75);out[c]=v.lp[c].lp;}
   const m=(out[0]+out[1])*.5,s=(out[0]-out[1])*.5*(.3+p.q1*2.2)*bl;v.t++;v.sd=s*e*.8;return m*e*.8;},
@@ -592,18 +593,19 @@ RGN.jindo={room:[.8,2.8,.4,.3],g:0.82,poly:6,
    보이스 하나에 사인 251개, 네 음 화음이면 1004개. 사인마다 배음 h(1..덩이 수 q5)를 정하고 그 둘레에 흩어 둔다(떼 q1: ±0–40센트, 짝을 지어 대칭).
    첫 사인은 기본음 정확한 자리의 '닻'(음정을 잡아 줌). 떠돎(q4) 사인마다 다른 느린 주기로 음이 흔들림, 따뜻함(q2) 배음 기울기,
    옥타브(q6) 일부를 두세 배 위 덩이로, 결정(q7) 일부를 비조화 높은 자리에(소금 결정의 반짝임), 소금(q3) 무작위 사인이 잠깐 반짝,
-   숨(q8) 사인마다 느린 크기 숨쉬기. 주파수는 64표본마다 다시 계산하고 그 사이는 복소 회전(재귀 사인 발진기, 크기는 계산할 때마다 바로잡음)으로 돈다 */
+   숨(q8) 사인마다 느린 크기 숨쉬기. 주파수는 128표본마다 다시 계산하고 그 사이는 복소 회전(재귀 사인 발진기, 크기는 계산할 때마다 바로잡음)으로 돈다 */
 RGN.sinan={room:[.7,2.3,.3,.3],g:0.6,poly:4,
- I(v,p){const f=rgF(v,p);v.f=f;const NP=251;v.NP=NP;const A=n=>new Float64Array(n);v.br=A(NP);v.ph=A(NP);v.re=A(NP);v.im=A(NP);v.cs=A(NP);v.sn=A(NP);v.a=A(NP);v.da=A(NP);v.a0=A(NP);v.lr=A(NP);v.lq=A(NP);v.tw=A(NP);
+ I(v,p){const f=rgF(v,p);v.f=f;const NP=251;v.NP=NP;const A=n=>new Float64Array(n);v.br=A(NP);v.ph=A(NP);v.re=A(NP);v.im=A(NP);v.cs=A(NP);v.sk=A(NP);v.a=A(NP);v.da=A(NP);v.a0=A(NP);v.lr=A(NP);v.lq=A(NP);v.tw=A(NP);
   const nh=1+Math.round(p.q5*7);let s2=0;
   for(let i=0;i<NP;i++){let h=1,d=0;if(i%2){const u=Math.random();h=1+Math.floor(Math.pow(u,1.8)*nh);if(Math.random()<p.q6*.4)h*=Math.random()<.6?2:4;d=p.q1*40*Math.sqrt(Math.random());v.dd=d;v.dh=h;}else if(i){h=v.dh;d=-v.dd;}
    let r=h*Math.pow(2,d/1200);if(i&&Math.random()<p.q7*.3)r=(6+Math.random()*10)*Math.pow(1+Math.random(),.05);
    v.br[i]=r;const ph0=Math.random()*RG2PI;v.re[i]=Math.cos(ph0);v.im[i]=Math.sin(ph0);v.lr[i]=.05+Math.random()*.35;v.lq[i]=Math.random();const a=(i?1:20)*Math.pow(r,-(.4+p.q2*1.4))*(r*f<SR*.44?1:0);v.a0[i]=a;s2+=a*a;}
   const nm=.5/Math.sqrt(s2);for(let i=0;i<NP;i++)v.a0[i]*=nm;v.cnt=0;rgEnvI(v,.04+(1-p.q1)*.05);rgPan(v,p,f);},
- T(v,p,S){if(--v.cnt<=0){v.cnt=64;const t=v.t*ISR,fb=v.f*S.rgBn*ISR,NP=v.NP;if(p.q3>.01&&Math.random()<p.q3*.6)v.tw[1+Math.floor(Math.random()*(NP-1))]=1;
-   for(let i=0;i<NP;i++){const o=Math.sin(RG2PI*(v.lr[i]*t+v.lq[i]));const w=RG2PI*fb*v.br[i]*(i?1+p.q4*.006*o:1);v.cs[i]=Math.cos(w);v.sn[i]=Math.sin(w);const re=v.re[i],im=v.im[i],m=1.5-.5*(re*re+im*im);v.re[i]=re*m;v.im[i]=im*m;let a=v.a0[i]*(1-p.q8*.7*(.5+.5*Math.cos(RG2PI*(v.lr[i]*.7*t+v.lq[i]))));if(v.tw[i]>.002){a*=1+v.tw[i]*3;v.tw[i]*=.9;}v.da[i]=(a-v.a[i])/64;}}
-  const e=rgEnv(v,p);let y=0;const NP=v.NP,re=v.re,im=v.im,cs=v.cs,sn=v.sn,a=v.a,da=v.da;
-  for(let i=0;i<NP;i++){const r=re[i],m=im[i],c=cs[i],s=sn[i];re[i]=r*c-m*s;const q=r*s+m*c;im[i]=q;y+=q*a[i];a[i]+=da[i];}
+ T(v,p,S){if(--v.cnt<=0){v.cnt=128;const t=v.t*ISR,fb=v.f*S.rgBn*ISR,NP=v.NP;if(p.q3>.01&&Math.random()<p.q3*.8)v.tw[1+Math.floor(Math.random()*(NP-1))]=1;
+   /* 128표본마다: 떠돎·숨쉬기는 표 사인(sn), 회전 계수도 표 사인으로(크기 오차는 아래에서 바로잡음) */
+   for(let i=0;i<NP;i++){const ph=v.lr[i]*t+v.lq[i];const q=fb*v.br[i]*(i?1+p.q4*.006*sn(ph):1);v.cs[i]=sn(q+.25);v.sk[i]=sn(q);const re=v.re[i],im=v.im[i],m=1.5-.5*(re*re+im*im);v.re[i]=re*m;v.im[i]=im*m;let a=v.a0[i]*(1-p.q8*.7*(.5+.5*sn(ph*.7+.25)));if(v.tw[i]>.002){a*=1+v.tw[i]*3;v.tw[i]*=.85;}v.da[i]=(a-v.a[i])/128;}}
+  const e=rgEnv(v,p);let y=0;const NP=v.NP,re=v.re,im=v.im,cs=v.cs,sk=v.sk,a=v.a,da=v.da;
+  for(let i=0;i<NP;i++){const r=re[i],m=im[i],c=cs[i],s=sk[i];re[i]=r*c-m*s;const q=r*s+m*c;im[i]=q;y+=q*a[i];a[i]+=da[i];}
   v.t++;return y*e;},
  L(v,p){}};
 
