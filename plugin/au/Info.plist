@@ -28,7 +28,7 @@
 	<array>
 		<dict>
 			<key>description</key>
-			<string>capsule: tb-303, minimoog model d, juno-106, sh-101, ms-20, dx7 circuit models</string>
+			<string>capsule: or-4 web synth models (99), 6 native circuit models + JavaScriptCore</string>
 			<key>factoryFunction</key>
 			<string>CapsuleFactory</string>
 			<key>manufacturer</key>
