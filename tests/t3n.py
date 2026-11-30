@@ -42,7 +42,8 @@ async def main():
         errs=[]
         pg.on('pageerror', lambda e: errs.append('PAGEERR: '+str(e)))
         pg.on('console', lambda m: errs.append(m.text) if m.type=='error' and '404' not in m.text else None)
-        await pg.goto(BASE+'/index.html'); await pg.mouse.click(1060,410); await pg.wait_for_timeout(2500)
+        await pg.route('**/*',lambda r:r.abort() if ('fonts.googleapis' in r.request.url or 'fonts.gstatic' in r.request.url) else r.continue_())  # 외부 글꼴 서버가 막혀도 검사가 멈추지 않게(글꼴 요청만 막음)
+        await pg.goto(BASE+'/index.html'); await pg.mouse.click(1060,410); await pg.wait_for_function('()=>typeof App!=="undefined"&&App.started',timeout=60000); await pg.wait_for_timeout(500)
         r = await pg.evaluate(JS)
         print('models', len(r['models']), 'fx', len(r['fx']))
         print('BAD', json.dumps(r['bad'], indent=0))
