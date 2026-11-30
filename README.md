@@ -7,7 +7,7 @@ made by @yhk · 아이패드 미니 가로 화면에 맞춰 설계
 
 ## 바로 해 보기
 
-**▶ https://yellroe-rgb.github.io/or4/** (저장소 소유자가 GitHub Pages를 켜면 열립니다)
+**▶ https://pity-planet.github.io/capsule/**
 
 - 설치는 필요 없습니다. 사파리나 크롬에서 열고 화면을 한 번 누르면 소리가 켜집니다.
 - 아이패드 미니 가로 화면이 기준이고, 노트북이나 데스크톱에서도 됩니다.
