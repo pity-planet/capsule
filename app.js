@@ -1,7 +1,11 @@
 /* ===== OR–4 app core: audio graph, machines, transport, sequencers ===== */
 const SCALES=[['major',[0,2,4,5,7,9,11]],['minor',[0,2,3,5,7,8,10]],['dorian',[0,2,3,5,7,9,10]],['mixolydian',[0,2,4,5,7,9,10]],['phrygian',[0,1,3,5,7,8,10]],['lydian',[0,2,4,6,7,9,11]],['harm minor',[0,2,3,5,7,8,11]],['penta maj',[0,2,4,7,9]],['penta min',[0,3,5,7,10]],['blues',[0,3,5,6,7,10]],['chromatic',[0,1,2,3,4,5,6,7,8,9,10,11]]];
 const App={bpm:120,swing:0,key:0,scale:1,oct:4,sel:0,rack:[],started:false,tapeSec:360,mic:null,micP:null,selPad:0,fine:false,midiIn:null};
-const T={playing:false,free:false,clock:'tape',aPos:0,aTime:0,stopPos:0,sUp:0,spd:1,loop:{on:false,i:0,o:0},armed:false,rmode:0,track:0,metro:false,mvol:.5,style:0,snap:1,recSrc:0,lat:0,peaks:[],us:{u:0,r:0},clip:0,zoom:8,ended:false,tspd:1,ig:1};
+const T={playing:false,free:false,clock:'tape',aPos:0,aTime:0,stopPos:0,sUp:0,spd:1,loop:{on:false,i:0,o:0},arm:[0,0,0,0,0,0,0,0],src:[0,1,2,3,4,5,6,7],rmode:0,track:0,metro:false,mvol:.5,style:0,snap:1,lat:0,peaks:[],us:{u:0,r:0},clip:0,zoom:8,ended:false,tspd:1,ig:1};
+/* 녹음 대기는 트랙마다(T.arm). armed는 하나라도 대기 중인지. 녹음 소스도 트랙마다(T.src): 0-7 머신 슬롯, 8 랙 믹스, 9 라인 입력, 10 바운스 */
+Object.defineProperty(T,'armed',{get(){return T.arm.some(Boolean);},set(v){if(v)T.arm[T.track]=1;else T.arm.fill(0);}});
+Object.defineProperty(T,'recSrc',{get(){const s=T.src[T.track];return s<8?0:s-7;}});
+const RSRC=['mach 1','mach 2','mach 3','mach 4','mach 5','mach 6','mach 7','mach 8','rack mix','line in','bounce'];
 const SONG={on:false,cells:[...Array(8)].map(()=>Array(64).fill(-1)),len:16,brush:0,view:0};
 function sl(){return X.sampleRate*60/App.bpm/4;}
 function slS(){return 60/App.bpm/4;}
@@ -90,28 +94,44 @@ async function audioInit(){X=new (window.AudioContext||window.webkitAudioContext
  if(X.audioWorklet&&window.AudioWorkletNode&&!/[?&#]sp\b/.test(location.href)){if(location.protocol.startsWith('http')){try{await tryM('worklet.js');ok=true;}catch(e){}/* worklet.js = build.py가 wk.js와 eng/*.js를 합친 파일 */}if(!ok){try{await tryM(URL.createObjectURL(new Blob([src],{type:'application/javascript'})));ok=true;}catch(e){}}if(!ok){try{await tryM('data:application/javascript;charset=utf-8,'+encodeURIComponent(src));ok=true;}catch(e){}}}
  if(ok)AWN=window.AudioWorkletNode;else{AWN=awShim(X);App.shim=true;console.warn('audio worklet blocked, main-thread engine');}
  App.rackBus=G();App.tapeSum=G();App.mIn=G();App.rackBus.connect(App.mIn);
- App.tapeStyle=G();App.tapeSum.connect(App.tapeStyle);App.tsA=SH('tape',.0);App.tsL=BQ('lowpass',20000);App.tsC=CMP({threshold:0,ratio:1,attack:.01,release:.2,knee:6});chain(App.tapeStyle,App.tsA,App.tsL,App.tsC,App.mIn);
+ App.tapeStyle=G();App.tsA=SH('tape',.0);App.tsL=BQ('lowpass',20000);App.tsC=CMP({threshold:0,ratio:1,attack:.01,release:.2,knee:6});chain(App.tapeStyle,App.tsA,App.tsL,App.tsC,App.mIn);
  App.sendA=new Chain('send a');App.sendB=new Chain('send b');App.sendA.out.connect(App.rackBus);App.sendB.out.connect(App.rackBus);App.sendA.load([{id:'stdel',P:{mix:1,fb:.4}}]);App.sendB.load([{id:'cverb',P:{mix:1,room:2,decay:2.8}}]);
  App.master=new Chain('master');App.mIn.connect(App.master.in);App.mVol=G(.9);App.safe=CMP({threshold:-1,ratio:20,attack:.001,release:.08,knee:0});App.mAn=AN(2048);App.mAnL=AN(1024);App.mAnR=AN(1024);
  App.pLo=BQ('lowshelf',95,.707,1.6);App.pHi=BQ('highshelf',9500,.707,2.2);App.pMid=BQ('peaking',320,.9,-1.2);App.glue=CMP({threshold:-18,ratio:2.2,attack:.03,release:.28,knee:10});App.gMk=G(1.32);chain(App.master.out,App.pLo,App.pMid,App.pHi,App.glue,App.gMk,App.mVol,App.safe,App.mAn,X.destination);const s=SPL();App.safe.connect(s);s.connect(App.mAnL,0);s.connect(App.mAnR,1);
- App.tape=new AWN(X,'tape',{numberOfInputs:1,numberOfOutputs:8,outputChannelCount:[1,1,1,1,1,1,1,1],channelCount:1,channelCountMode:'explicit',channelInterpretation:'speakers',processorOptions:{len:Math.floor(X.sampleRate*App.tapeSec),tn:8}});
- App.recIn=G(1);App.recIn.connect(App.tape);App.recAn=AN(512);App.recIn.connect(App.recAn);
- App.tg=[];App.tp=[];App.tm=[];App.ta=[];T.tr=[];for(let i=0;i<8;i++){const g=G(.8),p=PAN(),m=G(1),a=AN(256);App.tape.connect(g,i);chain(g,p,m,App.tapeSum);m.connect(a);App.tg.push(g);App.tp.push(p);App.tm.push(m);App.ta.push(a);T.tr.push({vol:.8,pan:0,mute:0,solo:0});}
+ /* 테이프: 트랙 8개 모두 스테레오. 입력도 트랙마다 따로(recIns[t]) 받아 여러 트랙을 동시에 녹음한다 */
+ App.tape=new AWN(X,'tape',{numberOfInputs:8,numberOfOutputs:8,outputChannelCount:[2,2,2,2,2,2,2,2],channelCount:2,channelCountMode:'explicit',channelInterpretation:'speakers',processorOptions:{len:Math.floor(X.sampleRate*App.tapeSec),tn:8}});
+ App.recIns=[];for(let i=0;i<8;i++){const g=G(1);if(App.tape._ins)g.connect(App.tape._ins[i]);else g.connect(App.tape,0,i);App.recIns.push(g);}App.recAn=AN(512);App.recCon=[];
+ /* 바운스는 테이프 출력이 다시 테이프 입력으로 들어가는 고리라 한 블록(128표본) 지연이 있어야 한다. 그만큼 앞당겨 쓴다 */
+ App.bDly=X.createDelay(.1);App.bDly.delayTime.value=128/X.sampleRate;App.mIn.connect(App.bDly);
+ /* 재생 레벨은 녹음한 그대로(트랙 볼륨 1, 스테레오 팬은 밸런스라 가운데에서 감쇠 없음) */
+ App.tg=[];App.tp=[];App.tm=[];App.ta=[];T.tr=[];for(let i=0;i<8;i++){const g=G(1),p=PAN(),m=G(1),a=AN(256);App.tape.connect(g,i);chain(g,p,m,App.tapeSum);m.connect(a);App.tg.push(g);App.tp.push(p);App.tm.push(m);App.ta.push(a);T.tr.push({vol:1,pan:0,mute:0,solo:0});}
+ setStyle(0);
  const np=Math.ceil(App.tapeSec*X.sampleRate/4096);T.peaks=[...Array(8)].map(()=>new Float32Array(np*8));T.len=Math.floor(X.sampleRate*App.tapeSec);
  App.tape.port.onmessage=e=>tapeMsg(e.data);
  App.click=G(App.mvol);App.click.connect(X.destination);
  App.cap=WK('cap');App.capSink=G(0);App.cap.connect(App.capSink);App.capSink.connect(X.destination);App.cap.port.onmessage=e=>{if(e.data.t==='cap')App.onCap&&App.onCap(e.data.d);if(e.data.t==='lvl')App.capLvl=e.data.v;};
  const init=['dbox','gwangju','mokpo','damyang','juno','gokseong','sinan','dx7'];init.forEach((id,i)=>App.rack[i]=new Machine(i,id));
  App.rack[0].pats[0]=demoBeat();App.rack[1].pats[0]=demoBass();
- setRecSrc(0);setInterval(sched,25);setInterval(modTick,33);
+ routeRec();setInterval(sched,25);setInterval(modTick,33);
  X.addEventListener&&X.addEventListener('statechange',()=>{});
  initMidi();App.started=true;}
 function demoBeat(){const p=newPat(16);[0,4,8,12].forEach(i=>p.st[i].n.push(36));[4,12].forEach(i=>p.st[i].n.push(38));[2,6,10,14].forEach(i=>p.st[i].n.push(41));p.st[15].n.push(40);return p;}
 function demoBass(){const p=newPat(16);[[0,36],[3,36],[6,43],[8,39],[11,41],[14,43]].forEach(([i,n])=>p.st[i].n.push(n));return p;}
-function setRecSrc(v){T.recSrc=v;try{App.rackBus.disconnect(App.recIn);}catch(e){}App.rack.forEach(m=>{try{m&&m.out.disconnect(App.recIn);}catch(e){}});try{App.micG&&App.micG.disconnect(App.recIn);}catch(e){}
- try{App.mVol.disconnect(App.recIn);}catch(e){}
- if(v===0){const m=App.rack[App.sel];if(m)m.out.connect(App.recIn);}else if(v===1)App.rackBus.connect(App.recIn);else if(v===3){App.mVol.connect(App.recIn);if(T.rmode)T.rmode=0;}else{App.getMic().then(m=>{if(m&&T.recSrc===2){App.micG.connect(App.recIn);T.micOk=1;}else{T.micOk=-1;UI.toast&&toast('마이크가 막혀 있음 · import로 녹음 파일을 가져오세요');}});}sendRec();}
-function selMachine(i){App.sel=i;if(T.recSrc===0)setRecSrc(0);}
+/* 녹음 배선: 대기 중인 트랙(과 지금 고른 트랙, 입력 미터용)만 소스를 연결한다. 바뀐 연결만 끊고 잇는다(녹음 중인 다른 트랙이 끊기지 않게) */
+function routeRec(){if(!App.tape)return;const want=[];
+ for(let t=0;t<8;t++){if(!T.arm[t]&&t!==T.track)continue;const s=T.src[t],d=App.recIns[t];
+  if(s<8){const m=App.rack[s];if(m)want.push([m.out,d]);}else if(s===8)want.push([App.rackBus,d]);else if(s===10)want.push([App.bDly,d]);
+  else if(App.micG)want.push([App.micG,d]);else if(App.getMic&&T.micOk!==-1&&!App._micAsk){App._micAsk=1;App.getMic().then(m=>{App._micAsk=0;if(m){T.micOk=1;routeRec();}else{T.micOk=-1;UI.toast&&toast('마이크가 막혀 있음 · import로 녹음 파일을 가져오세요');}});}}
+ want.push([App.recIns[T.track],App.recAn]);
+ const has=App.recCon||[];const eq=(x,y)=>x[0]===y[0]&&x[1]===y[1];
+ has.forEach(c=>{if(!want.some(w=>eq(w,c)))try{c[0].disconnect(c[1]);}catch(e){}});want.forEach(w=>{if(!has.some(c=>eq(w,c)))w[0].connect(w[1]);});App.recCon=want;
+ const off=T.src.map(s=>s===9?Math.round(T.lat*X.sampleRate/1000):s===10?128:0);App.tape.port.postMessage({t:'rec',arm:T.arm.map(Boolean),mode:T.rmode,off});}
+function setTrackSrc(t,s){T.src[t]=s|0;if(s===9)T.micOk=T.micOk===-1?0:T.micOk;routeRec();}
+/* 예전 방식(0 머신, 1 랙 믹스, 2 라인 입력, 3 바운스)을 지금 트랙에 */
+function setRecSrc(v){setTrackSrc(T.track,v===0?(App.link?T.track:App.sel):v===1?8:v===2?9:10);}
+function recKey(){T.arm[T.track]=T.arm[T.track]?0:1;routeRec();}
+function armAll(){const all=T.arm.every(Boolean);T.arm.fill(all?0:1);routeRec();}
+function selMachine(i){App.sel=i;routeRec();}
 /* ---------- tape control ---------- */
 function tapeMsg(m){switch(m.t){
  case 'pos':if(T.playing&&m.time<(T.startAt||0)+0.005)break;if(T.playing){T.aPos=m.pos;T.aTime=m.time;T.spd=m.spd;if(!m.play&&!T.brakeWait){T.playing=false;T.stopPos=m.pos;if(!T.free)stopAll(true);}else if(!m.play&&T.brakeWait){T.playing=false;T.brakeWait=false;T.stopPos=m.pos;stopAll(true);}}else{T.stopPos=m.pos;}break;
@@ -120,7 +140,7 @@ function tapeMsg(m){switch(m.t){
 function posAt(t){if(T.clock==='free'){return T.aPos+(t-T.aTime)*X.sampleRate;}if(!T.playing)return T.stopPos;let p=T.aPos+(t-T.aTime)*X.sampleRate*T.spd;const L=T.loop;if(L.on&&L.o>L.i&&T.aPos<L.o&&p>=L.o){p=L.i+((p-L.o)%(L.o-L.i));}return p;}
 function tapePos(){return T.playing?posAt(X.currentTime):T.stopPos;}
 function isRunning(){return T.playing||T.free;}
-function sendRec(){if(!App.tape)return;const off=T.recSrc===2?Math.round(T.lat*X.sampleRate/1000):0;App.tape.port.postMessage({t:'rec',on:T.armed,tr:T.track,mode:T.rmode,off});}
+function sendRec(){routeRec();}
 function sendLoop(){App.tape.port.postMessage({t:'loop',on:T.loop.on,i:T.loop.i,o:T.loop.o});}
 function startClock(at,clock,pos){T.clock=clock;T.aPos=pos;T.aTime=at;T.sUp=at-1e-4;App.rack.forEach(m=>{if(!m)return;m.epos=0;if(m.model.trk&&(m.seqOn||SONG.on))m.node.port.postMessage({t:'ev',k:'tplay',at});m.chain.fx.forEach(f=>f.sync());});[App.master,App.sendA,App.sendB].forEach(c=>c.fx.forEach(f=>f.sync()));}
 function play(){if(!App.started)return;if(T.playing)return;T.ended=false;const at=X.currentTime+0.06;T.playing=true;T.startAt=at;T.spd=T.tspd;App.tape.port.postMessage({t:'play',at,pos:Math.round(T.stopPos)});startClock(at,'tape',T.stopPos);T.free=false;}
@@ -135,7 +155,7 @@ function tapeOp(op){const L=T.loop,i=L.o>L.i?L.i:Math.floor(tapePos()/barLen())*
  switch(op){case 'lift':App.tape.port.postMessage({t:'lift',tr:t,i,o,cut:true});break;case 'copy':App.tape.port.postMessage({t:'lift',tr:t,i,o,cut:false});break;case 'drop':App.tape.port.postMessage({t:'drop',tr:t,pos:Math.round(snapPos(tapePos()))});break;
   case 'erase':App.tape.port.postMessage({t:'erase',tr:t,i,o});break;case 'rev':App.tape.port.postMessage({t:'rev',tr:t,i,o});break;case 'undo':App.tape.port.postMessage({t:'undo'});break;case 'redo':App.tape.port.postMessage({t:'redo'});break;}}
 function setSpeed(v){T.tspd=v;const wow=T.style===1?1:T.style===2?.4:0;App.tape&&App.tape.port.postMessage({t:'spd',v,wow});}
-function setStyle(v){T.style=v;const S=[[0,20000,0,1],[.35,11000,-14,2.5],[.2,8500,-20,4],[.15,14000,-8,1.5]][v]||[0,20000,0,1];App.tsA.curve=curve('tape',S[0]);App.tsL.frequency.value=S[1];App.tsC.threshold.value=S[2];App.tsC.ratio.value=S[3];setSpeed(T.tspd);}
+function setStyle(v){T.style=v;/* studio는 테이프 색 입히기를 아예 거치지 않는다(예전에는 여기서도 tanh가 걸려 있었음) */try{App.tapeSum.disconnect();}catch(e){}App.tapeSum.connect(v?App.tapeStyle:App.mIn);const S=[[0,20000,0,1],[.35,11000,-14,2.5],[.2,8500,-20,4],[.15,14000,-8,1.5]][v]||[0,20000,0,1];App.tsA.curve=curve('tape',S[0]);App.tsL.frequency.value=S[1];App.tsC.threshold.value=S[2];App.tsC.ratio.value=S[3];setSpeed(T.tspd);}
 /* ---------- scheduler ---------- */
 function sched(){if(!App.started||!isRunning())return;const now=X.currentTime,end=now+0.12;const L=sl();let t=Math.max(T.sUp,now-0.02);
  const spd=T.clock==='tape'?T.spd:1;if(T.clock==='tape'&&(spd<=0.05||T.brakeWait)){T.sUp=end;return;}const rate=X.sampleRate*spd;let p=posAt(t);let guard=0;
@@ -203,7 +223,7 @@ function snapScale(n){const sc=SCALES[App.scale][1];const r=((n-App.key)%12+12)%
 function scaleNote(deg,base){const sc=SCALES[App.scale][1];const L=sc.length;const o=Math.floor(deg/L);return base+App.key+sc[((deg%L)+L)%L]+12*o;}
 /* ---------- autosampler ---------- */
 App.autoSample=function(inst,cap){const host=App.rack.find(m=>m&&m.chain.fx.includes(inst));if(!host){UI.toast('auto sampler는 랙 머신 체인에 넣어야 함');return;}const P=inst.P;const notes=[];for(let n=P.lo;n<=P.hi;n+=P.step)notes.push(n);let k=0;const regs=[];UI.toast('auto sampling '+notes.length+' notes');
- const next=()=>{if(k>=notes.length){let slot=App.rack.findIndex((m,i)=>i!==host.slot&&m&&m.id==='s1000');if(slot<0)slot=(host.slot+1)%8;const m=App.rack[slot];m.dispose();App.rack[slot]=new Machine(slot,'s1000');regs.sort((a,b)=>a.root-b.root);regs.forEach((r,i)=>{r.lo=i?Math.floor((regs[i-1].root+r.root)/2)+1:0;r.hi=i<regs.length-1?Math.floor((r.root+regs[i+1].root)/2):127;});App.rack[slot].setRegions(regs);inst.P.run=0;UI.toast('slot '+(slot+1)+'에 sfz 멀티샘플 생성');UI.render&&UI.render();return;}
+ const next=()=>{if(k>=notes.length){let slot=App.rack.findIndex((m,i)=>i!==host.slot&&m&&m.id==='s1000');if(slot<0)slot=(host.slot+1)%8;const m=App.rack[slot];m.dispose();App.rack[slot]=new Machine(slot,'s1000');routeRec();regs.sort((a,b)=>a.root-b.root);regs.forEach((r,i)=>{r.lo=i?Math.floor((regs[i-1].root+r.root)/2)+1:0;r.hi=i<regs.length-1?Math.floor((r.root+regs[i+1].root)/2):127;});App.rack[slot].setRegions(regs);inst.P.run=0;UI.toast('slot '+(slot+1)+'에 sfz 멀티샘플 생성');UI.render&&UI.render();return;}
   const n=notes[k++];cap.port.onmessage=e=>{if(e.data.t!=='cap')return;let d=e.data.d;let s=0;while(s<d.length&&Math.abs(d[s])<1e-3)s++;d=d.slice(s);let mx=0;for(const x of d)mx=Math.max(mx,Math.abs(x));if(mx>0)for(let i=0;i<d.length;i++)d[i]/=mx*1.1;regs.push({d,sr:X.sampleRate,root:n,lo:n,hi:n,ls:-1,le:-1,g:1});setTimeout(next,60);};
   cap.port.postMessage({t:'cap',on:true,max:P.len+1.5});host.raw({k:'on',n,v:.85,at:0});setTimeout(()=>host.raw({k:'off',n,at:0}),P.len*1000);setTimeout(()=>cap.port.postMessage({t:'cap',on:false}),(P.len+1.2)*1000);};next();};
 /* ---------- files ---------- */
@@ -221,16 +241,18 @@ function parseMod(ab){const u=new Uint8Array(ab);const str=(o,n)=>String.fromCha
 /* ---------- save / load / export ---------- */
 function idb(){return new Promise((res,rej)=>{try{const r=indexedDB.open('or4',1);r.onupgradeneeded=()=>r.result.createObjectStore('p');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);}catch(e){rej(e);}});}
 function getTracks(){return new Promise(res=>{const id=Math.random();App.onTracks=m=>{if(m.id===id)res(m.tr);};App.tape.port.postMessage({t:'get',id});});}
-async function saveProject(slot){const tr=await getTracks();const o={v:1,bpm:App.bpm,swing:App.swing,key:App.key,scale:App.scale,T:{loop:T.loop,track:T.track,rmode:T.rmode,tr:T.tr,style:T.style,snap:T.snap,lat:T.lat},rack:App.rack.map(m=>m?m.save():null),sa:App.sendA.save(),sb:App.sendB.save(),ms:App.master.save(),mvol:App.mVol.gain.value,song:{on:SONG.on,cells:SONG.cells,len:SONG.len},tape:tr,fac:facSave(),date:Date.now()};
+async function saveProject(slot){const tr=await getTracks();const o={v:1,bpm:App.bpm,swing:App.swing,key:App.key,scale:App.scale,T:{loop:T.loop,track:T.track,rmode:T.rmode,src:T.src,tr:T.tr,style:T.style,snap:T.snap,lat:T.lat},rack:App.rack.map(m=>m?m.save():null),sa:App.sendA.save(),sb:App.sendB.save(),ms:App.master.save(),mvol:App.mVol.gain.value,song:{on:SONG.on,cells:SONG.cells,len:SONG.len},tape:tr,fac:facSave(),date:Date.now()};
  const db=await idb();return new Promise((res,rej)=>{const tx=db.transaction('p','readwrite');tx.objectStore('p').put(o,'slot'+slot);tx.oncomplete=()=>res(true);tx.onerror=()=>rej(tx.error);});}
 async function listSlots(){try{const db=await idb();return await Promise.all([1,2,3,4].map(s=>new Promise(res=>{const r=db.transaction('p').objectStore('p').get('slot'+s);r.onsuccess=()=>res(r.result?{s,date:r.result.date,bpm:r.result.bpm}:{s});r.onerror=()=>res({s});})));}catch(e){return[1,2,3,4].map(s=>({s}));}}
 async function loadProject(slot){const db=await idb();const o=await new Promise(res=>{const r=db.transaction('p').objectStore('p').get('slot'+slot);r.onsuccess=()=>res(r.result);r.onerror=()=>res(null);});if(!o)return false;stop();
- App.bpm=o.bpm;App.swing=o.swing;App.key=o.key;App.scale=o.scale;Object.assign(T,{loop:o.T.loop,track:o.T.track,rmode:o.T.rmode,snap:o.T.snap,lat:o.T.lat||0});o.T.tr.forEach((t,i)=>{T.tr[i]=t;sp(App.tg[i].gain,t.vol);sp(App.tp[i].pan,t.pan);});setStyle(o.T.style||0);updateSolo();
+ App.bpm=o.bpm;App.swing=o.swing;App.key=o.key;App.scale=o.scale;Object.assign(T,{loop:o.T.loop,track:o.T.track,rmode:o.T.rmode,snap:o.T.snap,lat:o.T.lat||0});T.arm.fill(0);if(o.T.src)T.src=o.T.src.slice();o.T.tr.forEach((t,i)=>{T.tr[i]=t;sp(App.tg[i].gain,t.vol);sp(App.tp[i].pan,t.pan);});setStyle(o.T.style||0);updateSolo();
  o.rack.forEach((q,i)=>{if(!q)return;if(App.rack[i])App.rack[i].dispose();App.rack[i]=new Machine(i,q.id);App.rack[i].load(q);});App.sendA.load(o.sa);App.sendB.load(o.sb);App.master.load(o.ms);App.mVol.gain.value=o.mvol??.9;Object.assign(SONG,o.song||{});
  if(o.fac)facLoad(o.fac);App.tape.port.postMessage({t:'set',tr:o.tape});sendLoop();sendRec();bpmChanged();return true;}
 function bpmChanged(){App.rack.forEach(m=>{if(!m)return;m.syncLfo();if(m.model.e!=='rom')m.node.port.postMessage({t:'p',k:'bpm',v:App.bpm});m.chain.fx.forEach(f=>f.bpm());m.midi.forEach(f=>{if(f.obj.apply)f.obj.apply(m);});});[App.master,App.sendA,App.sendB].forEach(c=>c.fx.forEach(f=>f.bpm()));}
 async function exportWav(){const tr=await getTracks();const sr=X.sampleRate;let last=0;tr.forEach(list=>list.forEach(([i])=>last=Math.max(last,(i+1)*4096)));if(!last)return null;const L=new Float32Array(last),R=new Float32Array(last);const any=T.tr.some(t=>t.solo);
- tr.forEach((list,t)=>{const st=T.tr[t];if(st.mute||(any&&!st.solo))return;const a=Math.cos((st.pan+1)*Math.PI/4)*st.vol,b=Math.sin((st.pan+1)*Math.PI/4)*st.vol;list.forEach(([i,d])=>{const o=i*4096;for(let k=0;k<d.length;k++){L[o+k]+=d[k]*a;R[o+k]+=d[k]*b;}});});
+ /* 스테레오 페이지(L R 번갈아). 팬은 StereoPannerNode의 스테레오 입력 식과 같게(가운데에서 그대로) */
+ tr.forEach((list,t)=>{const st=T.tr[t];if(st.mute||(any&&!st.solo))return;const pn=st.pan,x=(pn<=0?pn+1:pn)*Math.PI/2,gl=Math.cos(x),gr=Math.sin(x),v=st.vol;
+  list.forEach(([i,d])=>{const o=i*4096,st2=d.length>=8192;for(let k=0;k<4096;k++){const l=st2?d[2*k]:d[k],r=st2?d[2*k+1]:d[k];if(pn<=0){L[o+k]+=(l+r*gl)*v;R[o+k]+=r*gr*v;}else{L[o+k]+=l*gl*v;R[o+k]+=(r+l*gr)*v;}}});});
  let pk=0;for(let i=0;i<last;i++)pk=Math.max(pk,Math.abs(L[i]),Math.abs(R[i]));const g=pk>0.98?0.98/pk:1;const buf=new ArrayBuffer(44+last*4),v=new DataView(buf);const ws=(o,s)=>{for(let i=0;i<s.length;i++)v.setUint8(o+i,s.charCodeAt(i));};
  ws(0,'RIFF');v.setUint32(4,36+last*4,true);ws(8,'WAVE');ws(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,2,true);v.setUint32(24,sr,true);v.setUint32(28,sr*4,true);v.setUint16(32,4,true);v.setUint16(34,16,true);ws(36,'data');v.setUint32(40,last*4,true);
  let o=44;for(let i=0;i<last;i++){v.setInt16(o,Math.max(-1,Math.min(1,L[i]*g))*32767,true);v.setInt16(o+2,Math.max(-1,Math.min(1,R[i]*g))*32767,true);o+=4;}return new Blob([buf],{type:'audio/wav'});}

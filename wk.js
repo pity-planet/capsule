@@ -81,18 +81,21 @@ function oscW(w,ph,dt,pw,p,f,wp){switch(w){
  }return 0;}
 
 /* ===================== TAPE ===================== */
-const PG=4096,PGS=12,PGM=4095;
+const PG=4096,PGS=12,PGM=4095,PG2=PG*2;
+/* 8트랙 테이프. 트랙마다 스테레오(페이지 = 4096프레임, L R 번갈아 저장, 소리 없는 페이지는 null)
+   입력도 트랙마다 하나씩(8개, 각 2채널). 녹음 대기(arm)는 트랙별이라 여러 트랙을 한 번에 따로 녹음할 수 있다
+   off[t]: 그 트랙 입력이 늦게 도착하는 표본 수(마이크 지연 보정, 바운스 되먹임의 한 블록 지연) */
 class TapeP extends AudioWorkletProcessor{
  constructor(o){super();const op=o.processorOptions||{};this.len=op.len|0;this.np=Math.ceil(this.len/PG);this.TN=op.tn||8;this.tr=[...Array(this.TN)].map(()=>new Array(this.np).fill(null));
-  this.play=false;this.pos=0;this.fp=0;this.pend=null;this.rec=false;this.rt=0;this.rm=0;this.off=0;this.lo=false;this.li=0;this.lout=0;this.op=null;this.undo=[];this.redo=[];
-  this.dirty=new Set();this.cnt=0;this.clip=null;this.spd=1;this.tspd=1;this.wow=0;this.wph=0;this.fph=0;this.brk=0;
+  this.play=false;this.pos=0;this.fp=0;this.pend=null;this.ra=new Array(this.TN).fill(false);this.ro=new Array(this.TN).fill(0);this.rm=0;this.lo=false;this.li=0;this.lout=0;this.op=null;this.undo=[];this.redo=[];
+  this.dirty=new Set();this.ldp=new Array(this.TN).fill(-1);this.cnt=0;this.clip=null;this.spd=1;this.tspd=1;this.wow=0;this.wph=0;this.fph=0;this.brk=0;
   this.port.onmessage=e=>this.msg(e.data);}
  st(){this.port.postMessage({t:'us',u:this.undo.length,r:this.redo.length});}
  msg(m){switch(m.t){
   case 'play':this.pend={at:m.at,pos:m.pos|0};this.brk=0;this.spd=this.tspd;break;
   case 'stop':this.endOp();if(m.brake&&this.play){this.brk=1;}else{this.play=false;this.pend=null;}this.report(currentTime);break;
   case 'loc':this.endOp();this.pos=cl(m.pos|0,0,this.len-1);this.fp=this.pos;this.report(currentTime);break;
-  case 'rec':if(!m.on||m.tr!==this.rt)this.endOp();this.rec=m.on;this.rt=m.tr;this.rm=m.mode;this.off=m.off|0;break;
+  case 'rec':{const a=m.arm||[];let ch=m.mode!==this.rm;for(let t=0;t<this.TN;t++){const v=!!a[t];if(v!==this.ra[t])ch=true;this.ra[t]=v;this.ro[t]=(m.off&&m.off[t])|0;}if(ch)this.endOp();this.rm=m.mode|0;break;}
   case 'loop':this.lo=m.on;this.li=m.i|0;this.lout=m.o|0;break;
   case 'spd':this.tspd=m.v;this.wow=m.wow||0;break;
   case 'undo':this.endOp();this.doU(this.undo,this.redo);break;
@@ -102,36 +105,42 @@ class TapeP extends AudioWorkletProcessor{
   case 'erase':this.erase(m.tr,m.i|0,m.o|0);break;
   case 'rev':this.reverse(m.tr,m.i|0,m.o|0);break;
   case 'get':this.port.postMessage({t:'tracks',id:m.id,tr:this.tr.map(a=>{const r=[];a.forEach((p,i)=>{if(p)r.push([i,p.slice()]);});return r;})});break;
-  case 'set':this.tr=[...Array(this.TN)].map(()=>new Array(this.np).fill(null));(m.tr||[]).forEach((list,t)=>list.forEach(([i,d])=>{if(i<this.np)this.tr[t][i]=d;}));this.undo=[];this.redo=[];this.sendAll();this.st();break;
+  case 'set':this.endOp();this.tr=[...Array(this.TN)].map(()=>new Array(this.np).fill(null));(m.tr||[]).forEach((list,t)=>{if(t<this.TN)list.forEach(([i,d])=>{if(i<this.np)this.tr[t][i]=TapeP.st2(d);});});this.undo=[];this.redo=[];this.sendAll();this.st();break;
  }}
+ /* 예전 프로젝트의 모노 페이지(4096)는 양쪽 채널에 같은 값으로 */
+ static st2(d){if(d.length>=PG2)return d instanceof Float32Array?d:Float32Array.from(d);const o=new Float32Array(PG2);for(let k=0;k<PG&&k<d.length;k++){o[2*k]=d[k];o[2*k+1]=d[k];}return o;}
  sendAll(){const pk=this.tr.map(a=>{const o=new Float32Array(this.np*8);a.forEach((p,i)=>{if(p)this.peak(p,o,i*8);});return o;});this.port.postMessage({t:'pkall',pk});}
- peak(p,o,off){for(let k=0;k<8;k++){let m=0;for(let j=k*512,e=j+512;j<e;j++){const v=p[j]<0?-p[j]:p[j];if(v>m)m=v;}o[off+k]=m;}}
- flush(){if(!this.dirty.size)return;const items=[];this.dirty.forEach(key=>{const t=Math.floor(key/1e6),pg=key%1e6;const p=this.tr[t][pg];const o=new Float32Array(8);if(p)this.peak(p,o,0);items.push([t,pg,o]);});this.dirty.clear();this.port.postMessage({t:'pk',items});}
- beg(t){if(!this.op||this.op.t!==t){this.endOp();this.op={t,pages:new Map()};}}
- snap(t,pg){if(!this.op.pages.has(pg)){const p=this.tr[t][pg];this.op.pages.set(pg,p?p.slice():null);}}
+ peak(p,o,off){for(let k=0;k<8;k++){let m=0;for(let j=k*1024,e=j+1024;j<e;j++){const v=p[j]<0?-p[j]:p[j];if(v>m)m=v;}o[off+k]=m;}}
+ flush(){if(!this.dirty.size)return;const items=[];this.dirty.forEach(key=>{const t=Math.floor(key/1e6),pg=key%1e6;const p=this.tr[t][pg];const o=new Float32Array(8);if(p)this.peak(p,o,0);items.push([t,pg,o]);});this.dirty.clear();this.ldp.fill(-1);this.port.postMessage({t:'pk',items});}
+ /* 되돌리기 단위: 여러 트랙의 페이지를 한 번에 담는다(트랙 여러 개를 동시에 녹음해도 한 번에 되돌림) */
+ beg(){if(!this.op)this.op={pages:new Map()};}
+ snap(t,pg){const key=t*1e6+pg;if(!this.op.pages.has(key)){const p=this.tr[t][pg];this.op.pages.set(key,p?p.slice():null);}}
  endOp(){if(this.op&&this.op.pages.size){this.undo.push(this.op);if(this.undo.length>24)this.undo.shift();this.redo=[];this.st();}this.op=null;}
- doU(from,to){const op=from.pop();if(!op)return;const a=this.tr[op.t];const inv={t:op.t,pages:new Map()};op.pages.forEach((d,pg)=>{inv.pages.set(pg,a[pg]||null);a[pg]=d;this.dirty.add(op.t*1e6+pg);});to.push(inv);this.st();}
- w(t,wp,val,mode){if(wp<0||wp>=this.len)return;const pg=wp>>>PGS;if(!this.op)this.beg(t);this.snap(t,pg);let pa=this.tr[t][pg];if(!pa){if(val===0)return;pa=this.tr[t][pg]=new Float32Array(PG);}
-  if(mode)pa[wp&PGM]+=val;else pa[wp&PGM]=val;if(pg!==this.ldp){this.dirty.add(t*1e6+pg);this.ldp=pg;}}
- rd(t,p){const pa=this.tr[t][p>>>PGS];return pa?pa[p&PGM]:0;}
- region(t,i,o,fn){this.endOp();this.beg(t);for(let p=i;p<o;p++){const pg=p>>>PGS;this.snap(t,pg);fn(p,pg);}for(let pg=i>>>PGS;pg<=(o-1)>>>PGS;pg++)this.dirty.add(t*1e6+pg);this.endOp();}
- lift(t,i,o,cut){if(o<=i)return;const c=new Float32Array(o-i);for(let p=i;p<o;p++)c[p-i]=this.rd(t,p);this.clip=c;if(cut)this.region(t,i,o,(p,pg)=>{const pa=this.tr[t][pg];if(pa)pa[p&PGM]=0;});this.port.postMessage({t:'clip',n:c.length});}
- drop(t,pos){const c=this.clip;if(!c)return;const o=Math.min(this.len,pos+c.length);this.region(t,pos,o,(p,pg)=>{let pa=this.tr[t][pg];if(!pa)pa=this.tr[t][pg]=new Float32Array(PG);pa[p&PGM]=c[p-pos];});}
- erase(t,i,o){if(o<=i)return;this.region(t,i,o,(p,pg)=>{const pa=this.tr[t][pg];if(pa)pa[p&PGM]=0;});}
- reverse(t,i,o){if(o<=i)return;const c=new Float32Array(o-i);for(let p=i;p<o;p++)c[p-i]=this.rd(t,p);this.region(t,i,o,(p,pg)=>{let pa=this.tr[t][pg];const v=c[o-1-p];if(!pa){if(v===0)return;pa=this.tr[t][pg]=new Float32Array(PG);}pa[p&PGM]=v;});}
+ doU(from,to){const op=from.pop();if(!op)return;const inv={pages:new Map()};op.pages.forEach((d,key)=>{const t=Math.floor(key/1e6),pg=key%1e6;inv.pages.set(key,this.tr[t][pg]||null);this.tr[t][pg]=d;this.dirty.add(key);});to.push(inv);this.st();}
+ w(t,wp,l,r,mode){if(wp<0||wp>=this.len)return;const pg=wp>>>PGS;this.beg();this.snap(t,pg);let pa=this.tr[t][pg];if(!pa){if(l===0&&r===0)return;pa=this.tr[t][pg]=new Float32Array(PG2);}const j=(wp&PGM)<<1;
+  if(mode){pa[j]+=l;pa[j+1]+=r;}else{pa[j]=l;pa[j+1]=r;}if(pg!==this.ldp[t]){this.dirty.add(t*1e6+pg);this.ldp[t]=pg;}}
+ rd(t,p,c){const pa=this.tr[t][p>>>PGS];return pa?pa[((p&PGM)<<1)+c]:0;}
+ region(t,i,o,fn){this.endOp();this.beg();for(let p=i;p<o;p++){const pg=p>>>PGS;this.snap(t,pg);fn(p,pg);}for(let pg=i>>>PGS;pg<=(o-1)>>>PGS;pg++)this.dirty.add(t*1e6+pg);this.endOp();}
+ lift(t,i,o,cut){if(o<=i)return;const c=new Float32Array(2*(o-i));for(let p=i;p<o;p++){c[2*(p-i)]=this.rd(t,p,0);c[2*(p-i)+1]=this.rd(t,p,1);}this.clip=c;if(cut)this.region(t,i,o,(p,pg)=>{const pa=this.tr[t][pg];if(pa){const j=(p&PGM)<<1;pa[j]=0;pa[j+1]=0;}});this.port.postMessage({t:'clip',n:c.length>>1});}
+ drop(t,pos){const c=this.clip;if(!c)return;const o=Math.min(this.len,pos+(c.length>>1));this.region(t,pos,o,(p,pg)=>{let pa=this.tr[t][pg];if(!pa)pa=this.tr[t][pg]=new Float32Array(PG2);const j=(p&PGM)<<1,k=2*(p-pos);pa[j]=c[k];pa[j+1]=c[k+1];});}
+ erase(t,i,o){if(o<=i)return;this.region(t,i,o,(p,pg)=>{const pa=this.tr[t][pg];if(pa){const j=(p&PGM)<<1;pa[j]=0;pa[j+1]=0;}});}
+ reverse(t,i,o){if(o<=i)return;const c=new Float32Array(2*(o-i));for(let p=i;p<o;p++){c[2*(p-i)]=this.rd(t,p,0);c[2*(p-i)+1]=this.rd(t,p,1);}this.region(t,i,o,(p,pg)=>{let pa=this.tr[t][pg];const k=2*(o-1-p);const l=c[k],r=c[k+1];if(!pa){if(l===0&&r===0)return;pa=this.tr[t][pg]=new Float32Array(PG2);}const j=(p&PGM)<<1;pa[j]=l;pa[j+1]=r;});}
  report(time){this.port.postMessage({t:'pos',pos:this.fp,time,play:this.play,spd:this.spd});}
- process(ins,outs){const n=outs[0][0].length;const inA=ins[0]&&ins[0][0];const TN=this.TN;const o=[];for(let t=0;t<TN;t++)o.push(outs[t][0]);const t0=currentTime;
+ process(ins,outs){const n=outs[0][0].length;const TN=this.TN;const t0=currentTime;
   let start=-1;if(this.pend){const idx=Math.round((this.pend.at-t0)*SR);if(idx<n)start=Math.max(0,idx);}
   for(let i=0;i<n;i++){
    if(i===start){this.play=true;this.fp=this.pend.pos;this.pend=null;}
-   if(!this.play){for(let t=0;t<TN;t++)o[t][i]=0;continue;}
-   if(this.brk){this.spd*=0.99985;if(Math.abs(this.spd)<0.02){this.play=false;this.brk=0;this.spd=this.tspd;for(let t=0;t<TN;t++)o[t][i]=0;continue;}}
+   if(!this.play){for(let t=0;t<TN;t++){const O=outs[t];O[0][i]=0;if(O[1])O[1][i]=0;}continue;}
+   if(this.brk){this.spd*=0.99985;if(Math.abs(this.spd)<0.02){this.play=false;this.brk=0;this.spd=this.tspd;for(let t=0;t<TN;t++){const O=outs[t];O[0][i]=0;if(O[1])O[1][i]=0;}continue;}}
    else this.spd+=(this.tspd-this.spd)*0.0006;
    let sp=this.spd;if(this.wow>0){this.wph+=0.55*ISR;this.fph+=6.3*ISR;sp*=1+this.wow*(0.004*Math.sin(this.wph*6.2832)+0.0012*Math.sin(this.fph*6.2832));}
    const fp=this.fp;const unity=Math.abs(sp-1)<1e-3&&!this.brk;
-   if(unity){const p=Math.round(fp),pg=p>>>PGS,of=p&PGM;
-    for(let t=0;t<TN;t++){const pa=this.tr[t][pg];let v=pa?pa[of]:0;if(this.rec&&t===this.rt){const x=inA?inA[i]:0;if(this.rm===0)v=0;this.w(t,p-this.off,x,this.rm);}o[t][i]=v;}
-   }else{const p0=Math.floor(fp),fr=fp-p0;for(let t=0;t<TN;t++){const a=this.rd(t,p0),b=this.rd(t,Math.min(this.len-1,p0+1));o[t][i]=a+(b-a)*fr;}}
+   if(unity){const p=Math.round(fp),pg=p>>>PGS,j=(p&PGM)<<1;
+    for(let t=0;t<TN;t++){const pa=this.tr[t][pg];let l=pa?pa[j]:0,r=pa?pa[j+1]:0;
+     if(this.ra[t]){const a=ins[t];const xl=a&&a[0]?a[0][i]:0,xr=a&&a[1]?a[1][i]:xl;if(this.rm===0){l=0;r=0;}this.w(t,p-this.ro[t],xl,xr,this.rm);}
+     const O=outs[t];O[0][i]=l;if(O[1])O[1][i]=r;}
+   }else{const p0=Math.floor(fp),fr=fp-p0,p1=Math.min(this.len-1,p0+1);
+    for(let t=0;t<TN;t++){const a0=this.rd(t,p0,0),b0=this.rd(t,p1,0),a1=this.rd(t,p0,1),b1=this.rd(t,p1,1);const O=outs[t];O[0][i]=a0+(b0-a0)*fr;if(O[1])O[1][i]=a1+(b1-a1)*fr;}}
    let np=fp+(unity?1:sp);if(unity)np=Math.round(np);
    if(this.lo&&this.lout>this.li){if(sp>0&&fp<this.lout&&np>=this.lout)np=this.li+(np-this.lout);else if(sp<0&&fp>=this.li&&np<this.li)np=this.lout-(this.li-np);}
    if(np>=this.len-1||np<0){this.play=false;this.endOp();this.port.postMessage({t:'end'});np=cl(np,0,this.len-1);}
