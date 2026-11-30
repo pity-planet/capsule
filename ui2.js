@@ -183,8 +183,8 @@ function drawRack(g,W,H,Ly){const m=App.rack[App.sel];if(!m)return;const now=per
   c.n=k=>{k=K(k);const s=m.spec(k);return s?Math.max(0,Math.min(1,norm(s,m.p[k]))):.5;};
   c.hot=k=>{k=K(k);let hh=0;if(kt&&kt.k===k)hh=Math.max(0,1-kt.a/1.6);if(UI.touchXY&&UI.touchXY.m===m&&(m.model.xy||[]).includes(k))hh=1;return hh;};
   c.tags=[];c.tag=(k,tx,ty,lab)=>{k=K(k);const hh=c.hot(k);if(hh>0)c.tags.push({x:tx,y:ty,lab:null,h:hh,k});};}
- const fn=SCN[m.model.scene]||SCN.va;if(m.model.region){pixScene(g,c,fn);}else{g.save();g.beginPath();g.rect(c.x,c.y,c.w,c.h);g.clip();fn(c);g.restore();}
- {const ox=m.model.region?c.x:0,oy=m.model.region?c.y:0;const seen=new Set();c.tags.forEach(q=>{const s=m.spec(q.k);const lab=q.lab||(s?s.l:q.k);const key=q.k+lab;const col=c.kt?LC[c.kt.i]:'#fff';const px=ox+q.x,py=oy+q.y;const pul=1+.25*Math.sin(now/90);
+ const fn=SCN[m.model.scene]||SCN.va;if(m.model.region&&!m.model.vec){pixScene(g,c,fn);}else{g.save();g.beginPath();g.rect(c.x,c.y,c.w,c.h);g.clip();fn(c);g.restore();}
+ {const pz=m.model.region&&!m.model.vec,ox=pz?c.x:0,oy=pz?c.y:0;const seen=new Set();c.tags.forEach(q=>{const s=m.spec(q.k);const lab=q.lab||(s?s.l:q.k);const key=q.k+lab;const col=c.kt?LC[c.kt.i]:'#fff';const px=ox+q.x,py=oy+q.y;const pul=1+.25*Math.sin(now/90);
   g.globalAlpha=q.h;g.strokeStyle=col;g.lineWidth=Math.max(2,H*.006);Ci(g,px,py,H*.045*pul,0);Ci(g,px,py,H*.012,1);if(seen.has(q.k)){g.globalAlpha=1;return;}seen.add(q.k);
   const txt=lab+'  '+(s?fmtV(s,m.p[q.k]):'');const fs=Math.max(H*.036,UI.dpr*11.5);g.font=FONTM(fs);const tw=g.measureText(txt).width+fs;let bx=px+H*.06,by=py-fs*.9;if(bx+tw>c.x+c.w)bx=px-H*.06-tw;by=Math.max(c.y+2,Math.min(c.y+c.h-fs*1.6,by));
   g.fillStyle='rgba(0,0,0,.82)';rr(g,bx,by,tw,fs*1.5,fs*.3,1);g.fillStyle=col;g.fillRect(bx,by,Math.max(3,fs*.15),fs*1.5);T_(g,txt,bx+fs*.55,by+fs*1.05,fs,'#fff','left',1);g.globalAlpha=1;});}
