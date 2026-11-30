@@ -23,17 +23,22 @@ function feat(x){const N=2048,H=1024,nb=24;const mel=f=>2595*Math.log10(1+f/700)
 function peakAt(x,a,W,f0){const N=131072;const re=new Float64Array(N),im=new Float64Array(N);for(let i=0;i<W;i++){re[i]=(x[a+i]||0)*(.5-.5*Math.cos(2*Math.PI*i/W));}fft(re,im);
  const lo=Math.floor(f0*.97*N/SR),hi=Math.ceil(f0*1.03*N/SR);let bi=lo,bm=0;const m=i=>Math.hypot(re[i],im[i]);for(let i=lo;i<=hi;i++){const v=m(i);if(v>bm){bm=v;bi=i;}}
  const y0=m(bi-1),y1=m(bi),y2=m(bi+1);const d=(y0-y2)/(2*(y0-2*y1+y2)||1);return(bi+d)*SR/N;}
+/* 잡음을 공진기로 깎아 음을 내는 지역(해남 바람, 장성 낙엽): 한 창의 봉우리는 잡음 때문에 흔들리므로 0.5초 창 여러 개의 크기 스펙트럼을 평균(Welch) */
+function peakW(x,a,W,k,f0){const N=65536;const acc=new Float64Array(N/2);for(let w=0;w<k;w++){const re=new Float64Array(N),im=new Float64Array(N);for(let i=0;i<W;i++)re[i]=(x[a+w*W+i]||0)*(.5-.5*Math.cos(2*Math.PI*i/W));fft(re,im);for(let i=0;i<N/2;i++)acc[i]+=Math.hypot(re[i],im[i]);}
+ /* 봉우리 하나 대신 ±2% 안의 무게 중심(공진 모양은 대칭이라 잡음에 덜 흔들린다) */const lo=Math.floor(f0*.98*N/SR),hi=Math.ceil(f0*1.02*N/SR);let s=0,w=0;for(let i=lo;i<=hi;i++){const q=acc[i]*acc[i];s+=i*q;w+=q;}return s/w*SR/N;}
+const NZ={haenam:1,jangseong:1};
 /* 음정을 잴 때 끄는 표현 노브: 일부러 음을 흔들거나 미는 것, 여러 개를 어긋나게 겹치는 것, 진폭을 흔드는 것, 맥놀이 짝 모드(두 봉우리가 짧은 창에서 섞여 한쪽으로 쏠린다) */
-const EXPR={haenam:{q5:0,q7:0},yeongam:{q5:0,q7:0},suncheon:{q7:0,q4:0},gwangyang:{q4:0},jangseong:{q4:0},jindo:{q4:0},wando:{q4:0},gj_gwangsan:{q4:0},gokseong:{q4:0,q8:0},mokpo:{q4:0,q2:0},gj_nam:{q3:0,q7:0,q6:0},yeosu:{q8:0},gj_dong:{q2:0},boseong:{q7:0},hwasun:{q7:0},sinan:{q6:0},damyang:{q6:0},jangheung:{q6:0,q7:0},naju:{q7:0}};
+const EXPR={yeosu:{q2:0},muan:{q1:0,q4:1},gj_dong:{q7:0,q2:0},gj_seo:{q7:0,q6:0},gj_nam:{q2:0,q6:0,q3:0},gj_gwangsan:{q1:0},mokpo:{q4:0,q2:0},suncheon:{q4:0,q5:0,q7:0},naju:{q7:0,q4:0},gwangyang:{q1:0},goheung:{q2:0},boseong:{q6:0,q4:0,q5:0},hwasun:{q6:0},jangheung:{q7:0},haenam:{q7:0,q1:0,q8:0},yeongam:{q5:0,q7:0},sinan:{q4:0,q8:0,q3:0},jindo:{q6:0},wando:{q3:0,q4:0}};
 CHECK.rgn=()=>{const bad=[];const only=process.env.RG?process.env.RG.split(','):null;const ms=D.M.filter(m=>m.e&&m.e.startsWith('rg_')&&(!only||only.includes(m.id)));const F={};
  console.log('  지역'.padEnd(16)+'pk     rms    pitch(c)  cen(Hz) flat(dB) att(s) dec(s) vs');
- for(const md of ms){const e=md.e;const p0=Object.assign(D.engDefaults(e),md.def);const tr=({boseong:12,jangheung:12,sinan:12,haenam:-12,wando:-12,jindo:-12})[md.id]||0;const ref=md.id==='gj_nam'?2:1;
+ for(const md of ms){const e=md.e;const p0=Object.assign(D.engDefaults(e),md.def);const tr=({suncheon:12,naju:-12,gwangyang:-12,hwasun:-12})[md.id]||0;const ref=1;
   const ph=[[57,0,.5],[60,.6,.5],[64,1.2,.5],[67,1.8,.9]].flatMap(([n,t,d])=>[{k:'on',n,v:.85,at:t},{k:'off',n,at:t+d}]);const lv=[];let nan=false,anyBad='';
   /* 프리셋 전부: 레벨과 NaN */for(const [nm,pr] of [['init',{}],...md.pre]){const R=render(e,Object.assign({},p0,pr),ph,3.4);const s=stats(R.l);lv.push(s.pk);if(R.nan)nan=true;if(!(s.pk>=.05&&s.pk<=.6))anyBad+=` ${nm}:${s.pk.toFixed(3)}`;}
   const R=render(e,p0,ph,3.4);const st=stats(R.l);
   /* 한 음: 음정과 특징 */const one=render(e,p0,[{k:'on',n:60,v:.85,at:0},{k:'off',n:60,at:1.4}],3);const f0=mtof(60+tr)*ref;
   const dry=render(e,Object.assign({},p0,{spc:0},EXPR[md.id]||{}),[{k:'on',n:60,v:.85,at:0},{k:'off',n:60,at:1.4}],1.5);/* 지속음(1초에도 소리가 남아 있음)은 첫소리가 지난 0.4초부터, 때리는 소리는 0.03초부터 잰다 */const sus=stats(dry.l,SR*.95|0,SR*1.05|0).rms>stats(dry.l,0,SR*.3|0).rms*.3;
-  const pkf=peakAt(dry.l,SR*(sus?.4:.03)|0,Math.round(SR*(sus?.6:.4)),f0);const c=Math.round(1200*Math.log2(pkf/f0)*10)/10;const fe=feat(one.l);F[md.id]=fe;
+  let pkf;if(NZ[md.id]){const lg=render(e,Object.assign({},p0,{spc:0},EXPR[md.id]||{}),[{k:'on',n:60,v:.85,at:0},{k:'off',n:60,at:6}],6);pkf=peakW(lg.l,SR*.5|0,SR*.5|0,10,f0);}
+  else pkf=peakAt(dry.l,SR*(sus?.4:md.id==='muan'?.12:.03)|0,Math.round(SR*(sus?.6:.4)),f0);const c=Math.round(1200*Math.log2(pkf/f0)*10)/10;const fe=feat(one.l);F[md.id]=fe;
   /* 끝나는지: 뗀 뒤 릴리스 시간의 2배 + 3초 */const rt=12;const end=render(e,p0,[{k:'on',n:60,v:.85,at:0},{k:'off',n:60,at:1}],rt);
   const fl=[];if(nan||st.pk!==st.pk)fl.push('NaN');if(anyBad)fl.push('level'+anyBad);if(!(Math.abs(c)<=5))fl.push('pitch '+c+'c');if(end.vs>0)fl.push('voice left '+end.vs);
   if(fl.length)bad.push(md.id+' '+fl.join(', '));
