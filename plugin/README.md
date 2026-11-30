@@ -132,7 +132,7 @@ plugin/build.sh noinstall  # 빌드만
    - 결과(48 kHz, 버퍼 128): 579개 중 557개는 표본까지 같음, 22개는 최대 차 1e-7 이하(되먹임이 있는 엔진에서 JSC와 V8의 Math.sin, exp 같은 함수의 마지막 자리 차이), peak, rms 차 0.00 dB, 음정 차 0.3센트 이하(JSON 반올림), NaN과 JS 예외 없음
    - rom 모델(sound canvas, m1)은 웹 앱 applyRom처럼 프로그램 레시피를, 샘플러는 기본 샘플/드럼 킷을, 트래커는 데모 MOD를 양쪽에 같게 보낸다
 2. **모델 바꾸기**: `crender --chain all`은 AU처럼 한 엔진에서 99개 모델을 차례로 싣고 연주한다(모델 사이 상태 누수 검사). 이 검사로 네이티브 모델을 쓰다 JSC 모델로 돌아올 때 JS 시계가 멈춰 있어 이벤트가 미래로 밀리던 문제를 찾아 고쳤다
-3. **도우미 경로(실시간 속도)**: `crender --remote build/capsule.component/Contents/MacOS/capsule-js --chain all --bs 128`은 버퍼마다 시계를 기다리며 도우미로 렌더하고 늦은 버퍼를 센다. 늦은 버퍼는 거의 모델을 실은 직후(처음 JIT, 표 만들기)에만 생긴다
+3. **도우미 경로(실시간 속도)**: `crender --remote build/capsule.component/Contents/MacOS/capsule-js --chain all --bs 128`은 버퍼마다 시계를 기다리며 도우미로 렌더하고 늦은 버퍼를 센다. 99개 모델 모두 연주 중 늦은 버퍼 0. 모델을 실은 직후 0.25초 안에만 8개 모델(digital, ssampler, dsampler, mwxt, wavestation, sq80, s1000, serum)에서 1–21개(처음 JIT, 표·샘플 만들기)
 4. **AU**: `auval -v aumu Caps Yhk_` 통과(경고 0. 기본 형식, 필수·권장 속성, 프리셋 579개, ClassInfo, 파라미터 33개, 11.025k–192k 렌더, 64 프레임 쪼개기, 파라미터 예약, MIDI)
    - `auhost`: model 파라미터로 엔진이 모두 다른 12개 모델(tr-808, concert grand, Mokpo, prophet-5, d-50, jp-8000, tb-303, dx7, sound canvas, tracker, serum, opl3)을 골라 렌더, 모두 소리가 남. 모델마다 ParameterList 변경 알림과 p1 이름이 바뀌는지, 서스테인 페달, ClassInfo 왕복(모델, 고친 파라미터, 저장 데이터가 같음)
    - `auhost --all`: 공장 프리셋 579개를 모두 렌더(오프라인 렌더), NaN과 무음 없음
