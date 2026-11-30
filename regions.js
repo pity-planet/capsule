@@ -1,5 +1,6 @@
-/* ---------- 전남광주 27: 지역 장면. 노브 이름표가 곧 장면 요소 이름이고, 값이 그 요소를 직접 움직인다 ----------
-   모든 장면 공통: r(afterglow 등)은 음이 남긴 빛·물결이 사라지는 시간, spc는 공기(안개·아지랑이), wid는 음이 떠오르는 자리의 폭,
+/* ---------- 전남광주 27: 지역 장면. 노브 이름표는 그 지역 합성 방식의 이름이고(eng/rgn.defs.js), 노브마다 장면 요소 하나를 직접 움직인다.
+   지역마다 머리 주석에 '노브 → 장면 요소' 표가 있다. 노브를 만지면 그 요소 자리에 이름표가 뜬다 ----------
+   모든 장면 공통: r(release)은 음이 남긴 빛·물결이 사라지는 시간, spc는 공기(안개·아지랑이), wid는 음이 떠오르는 자리의 폭,
    vol은 장면의 주 광원. 음을 치면(c.fresh) 지역마다 다른 요소가 반응한다. 사람 모양은 그리지 않는다 */
 function rgS(c,id,f){const m=c.m;if(!m.sc||m.sc._rg!==id){m.sc=f();m.sc._rg=id;}return m.sc;}
 function rgSky(g,x,y,w,h,stops){const gr=g.createLinearGradient(0,y,0,y+h);stops.forEach(([o,col])=>gr.addColorStop(o,col));g.fillStyle=gr;g.fillRect(x,y,w,h);}
@@ -16,93 +17,131 @@ function rgU(c,n){return .5+((((n%24)+24)%24)/23-.5)*(.25+c.n('wid')*.7);}
 function rgHaze(g,x,y,w,h,a,col,t){if(a<.02)return;for(let k=0;k<5;k++){g.fillStyle=`rgba(${col},${Math.min(.5,a*.3)})`;const ex=x+((t*10*(k+1)+k*w*.37)%(w*1.5))-w*.25;g.beginPath();g.ellipse(ex,y+h*(.1+k*.2),w*(.25+a*.2),h*(.06+a*.08),0,0,Math.PI*2);g.fill();}}
 function rgLamp(g,x,y,r,br,col){col=col||'255,220,150';g.fillStyle=`rgba(${col},${.12+.2*br})`;Ci(g,x,y,r*(2+br*2),1);g.fillStyle=`rgba(${col},${.35+.65*br})`;Ci(g,x,y,r,1);}
 function rgRing(g,x,y,r,a,col,lw){if(a<=0)return;g.strokeStyle=`rgba(${col||'255,255,255'},${Math.min(1,a)})`;g.lineWidth=lw||4;Ci(g,x,y,Math.max(1,r),0);}
-/* 광주 프리즘: 흰 빛줄기가 프리즘을 지나 여섯 색으로 갈라진다. amt = prism 노브(갈라지는 각), 음마다 그 음 색의 빛줄기가 더 밝아진다 */
-function rgPrism(c,cx,cy,R,amt,H){const g=c.g,t=c.t;const sp=.06+amt*.7;g.strokeStyle='rgba(255,255,255,.85)';g.lineWidth=Math.max(4,R*.09);L(g,c.x,cy-R*1.4,cx-R*.35,cy);
- const hot=Array(6).fill(0);(H||[]).forEach(q=>{hot[((q.n%12)+12)%12%6]=Math.max(hot[((q.n%12)+12)%12%6],q.l);});
- for(let k=0;k<6;k++){const a=-sp/2+sp*k/5+.18;const len=R*(3.2+amt*1.5);const x2=cx+R*.3+Math.cos(a)*len,y2=cy+Math.sin(a)*len;g.strokeStyle=`hsla(${k*52},95%,${55+hot[k]*25}%,${.35+amt*.35+hot[k]*.3})`;g.lineWidth=Math.max(4,R*(.12+hot[k]*.18));L(g,cx+R*.3,cy,x2,y2);}
- g.fillStyle='rgba(200,225,255,.55)';rgPoly(g,[[cx,cy-R],[cx+R*.87,cy+R*.5],[cx-R*.87,cy+R*.5]],1);g.strokeStyle='#fff';g.lineWidth=Math.max(3,R*.06);rgPoly(g,[[cx,cy-R],[cx+R*.87,cy+R*.5],[cx-R*.87,cy+R*.5]],0);c.tag('q5',cx,cy);}
+/* ================= 광주 5개 구: 프리즘이 장면 전체의 디자인 언어 =================
+   어두운 바닥 하나와 스펙트럼 색만 쓴다. 가는 선과 기하 도형, 그라데이션 없음, 은은한 빛은 띠 둘레의 옅은 쐐기뿐.
+   흰 빛줄기 하나가 유리 프리즘을 지나 색 띠 부채로 갈라지고(띠 수 7, 퍼짐 = prism 노브), 그 띠가 구마다의 랜드마크를 칠한다.
+   음을 치면 흰 펄스가 빛줄기를 타고 프리즘에 들어간 뒤 그 음의 색 띠(음이름 → 빨강..보라)를 따라 밖으로 달려 나가고,
+   띠가 닿는 랜드마크 요소가 그 색으로 밝아진다. 이 다섯 장면은 픽셀 처리 없이 벡터로 그린다(모델의 vec 표시) */
+const GJ_BG='#080a10',GJ_NB=7;const gjK=(v,a,b)=>v<a?a:v>b?b:v;
+const gjC=(u,a,l)=>`hsla(${Math.round(gjK(u,0,1)*272)},92%,${l||62}%,${gjK(a,0,1)})`;
+const gjLW=(c,k)=>Math.max(1,c.h*.0028*(k||1));
+const gjBand=n=>Math.min(GJ_NB-1,Math.floor((((n%12)+12)%12)/12*GJ_NB));
+function gjLine(g,pts,close){g.beginPath();pts.forEach((p,i)=>i?g.lineTo(p[0],p[1]):g.moveTo(p[0],p[1]));if(close)g.closePath();g.stroke();}
+function gjGround(c,gy,a){const{g,x,y,w,h}=c;g.fillStyle=GJ_BG;g.fillRect(x,y,w,h);g.strokeStyle=`rgba(210,220,240,${a??.35})`;g.lineWidth=gjLW(c);L(g,x,gy,x+w,gy);}
+/* 빛줄기 + 프리즘 + 색 띠 부채. 돌려주는 값: 띠마다 끝점, 밝기(hot), 색 위치(u) */
+function gjFan(c,o){const g=c.g;const R=o.R,nb=GJ_NB;const a0=Math.atan2(o.py-o.sy,o.px-o.sx);
+ const tri=[0,1,2].map(i=>{const a=(o.rot||0)+i*2.0944-1.5708;return[o.px+Math.cos(a)*R,o.py+Math.sin(a)*R];});
+ const en=[o.px-Math.cos(a0)*R*.42,o.py-Math.sin(a0)*R*.42],ex=[o.px+Math.cos(o.a)*R*.32,o.py+Math.sin(o.a)*R*.32];
+ const hot=Array(nb).fill(0),bands=[];(o.H||[]).forEach(q=>{const b=gjBand(q.n);hot[b]=Math.max(hot[b],q.l);});const vol=o.vol??.8;
+ /* 흰 빛줄기와 프리즘 안의 짧은 굴절 */g.strokeStyle=`rgba(245,248,255,${.45+vol*.5})`;g.lineWidth=gjLW(c,1.6);L(g,o.sx,o.sy,en[0],en[1]);g.lineWidth=gjLW(c,1);g.strokeStyle='rgba(245,248,255,.5)';L(g,en[0],en[1],ex[0],ex[1]);
+ for(let k=0;k<nb;k++){const u=k/(nb-1);const a=o.a+o.sp*(u-.5);let len=o.len;/* stopY: 띠가 그 높이(수평면)에 닿는 곳에서 멈춤, stopX: 그 세로면에서 멈춤 */if(o.stopY!=null){const Y=typeof o.stopY==='function'?o.stopY(k):o.stopY;const s=Math.sin(a);if(Math.abs(s)>.02)len=gjK((Y-ex[1])/s,o.len*.2,o.len*3);}if(o.stopX!=null){const cs=Math.cos(a);if(Math.abs(cs)>.02)len=gjK((o.stopX-ex[0])/cs,o.len*.2,o.len*3);}const e=[ex[0]+Math.cos(a)*len,ex[1]+Math.sin(a)*len];const wt=(o.wt?o.wt(u):1);const al=(.22+.5*wt)*(.4+.6*vol)+hot[k]*.5;
+  const da=o.sp/nb*.5*(.4+(o.blur||0)*1.6);g.fillStyle=gjC(u,al*.16+hot[k]*.12);g.beginPath();g.moveTo(ex[0],ex[1]);g.lineTo(ex[0]+Math.cos(a-da)*len,ex[1]+Math.sin(a-da)*len);g.lineTo(ex[0]+Math.cos(a+da)*len,ex[1]+Math.sin(a+da)*len);g.closePath();g.fill();
+  g.strokeStyle=gjC(u,al,62+hot[k]*18);g.lineWidth=gjLW(c,1+hot[k]*1.5);L(g,ex[0],ex[1],e[0],e[1]);bands.push({e,a,u,hot:hot[k],len});}
+ /* 펄스: 빛줄기를 타고 들어와(0.1초) 그 음의 띠를 따라 달려 나감 */(o.H||[]).forEach(q=>{const b=bands[gjBand(q.n)];if(q.a<.1){const s=q.a/.1;g.fillStyle='#fff';Ci(g,o.sx+(en[0]-o.sx)*s,o.sy+(en[1]-o.sy)*s,gjLW(c,2.4),1);}
+  else{const s=Math.min(1,(q.a-.1)*1.6);if(s<1){g.fillStyle=gjC(b.u,1,80);const px=ex[0]+Math.cos(b.a)*b.len*s,py=ex[1]+Math.sin(b.a)*b.len*s;Ci(g,px,py,gjLW(c,2.6),1);g.strokeStyle=gjC(b.u,.9,75);g.lineWidth=gjLW(c,2.4);L(g,px,py,px-Math.cos(b.a)*b.len*.12,py-Math.sin(b.a)*b.len*.12);}}});
+ /* 프리즘: 옅은 유리 면 + 가는 흰 테 */g.fillStyle='rgba(190,215,255,.1)';rgPoly(g,tri,1);g.strokeStyle='rgba(240,246,255,.95)';g.lineWidth=gjLW(c,1.3);gjLine(g,tri,1);
+ return{bands,hot,ex,en,tri};}
 
-/* ================= 광주 동구: 5·18민주광장 분수, 시계탑, 아시아문화전당 채광창 ================= */
-SCN.rg_gj_dong=c=>{const{g,x,y,w,h,t}=c;const n=c.n;const S=rgS(c,'dong',()=>({clk:0,rip:[]}));const H=rgHits(c,S);const gy=y+h*.7;
- const dawn=n('q8');rgSky(g,x,y,w,gy-y,[[0,'#070a22'],[1-dawn*.5,'#1a1f4a'],[1,`rgb(${60+dawn*170},${50+dawn*90},${90+dawn*40})`]]);c.tag('q8',x+w*.5,gy-h*.05);
- rgStars(g,x,y,w,h*.4,40,t,.5-dawn*.4);
- /* 옛 전남도청 건물과 시계탑 */g.fillStyle='#d9d4c4';g.fillRect(x+w*.04,gy-h*.2,w*.3,h*.2);g.fillStyle='#8a8578';for(let i=0;i<6;i++)g.fillRect(x+w*(.06+i*.045),gy-h*.16,w*.02,h*.06);
- const tx=x+w*.42,ty=gy-h*.42;g.fillStyle='#e8e2d2';g.fillRect(tx-w*.025,ty,w*.05,gy-ty);g.fillStyle='#f6f2e6';Ci(g,tx,ty+h*.04,h*.05,1);S.clk+=c.dt*(.2+n('q2')*6);
- g.strokeStyle='#222';g.lineWidth=4;L(g,tx,ty+h*.04,tx+Math.cos(S.clk)*h*.04,ty+h*.04+Math.sin(S.clk)*h*.04);L(g,tx,ty+h*.04,tx+Math.cos(S.clk/12)*h*.025,ty+h*.04+Math.sin(S.clk/12)*h*.025);c.tag('q2',tx,ty+h*.04);
- /* 광장 바닥과 아시아문화전당 채광창(땅속 건물 위 유리) */g.fillStyle='#2a2a38';g.fillRect(x,gy,w,y+h-gy);const sk=n('q3');for(let i=0;i<7;i++){const px=x+w*(.05+i*.135);g.fillStyle=`rgba(${150+sk*105},${200+sk*55},255,${.15+sk*.75})`;g.fillRect(px,y+h*.9,w*.09,h*.05);}c.tag('q3',x+w*.3,y+h*.92);
- rgHaze(g,x,gy-h*.05,w,h*.25,n('spc'),'200,210,255',t);c.tag('spc',x+w*.2,gy+h*.05);
- /* 분수: 물줄기 높이 = fountain, 간격 = spread, 음마다 그 자리 물줄기가 솟는다 */const fx=x+w*.62,fw=w*(.12+n('wid')*.2);g.fillStyle='#3a4a66';g.beginPath();g.ellipse(fx,gy+h*.08,fw*1.2,h*.05,0,0,Math.PI*2);g.fill();
- const jets=5;for(let k=0;k<jets;k++){const jx=fx+(k/(jets-1)-.5)*fw*2;const boost=H.reduce((a,q)=>Math.abs(rgU(c,q.n)-k/(jets-1))<.2?Math.max(a,q.l):a,0);const jh=h*(.08+n('q1')*.3+boost*.18)*(.9+.1*Math.sin(t*6+k));
-  g.strokeStyle=`rgba(200,235,255,${.6+boost*.4})`;g.lineWidth=Math.max(5,w*.008);g.beginPath();g.moveTo(jx,gy+h*.07);g.quadraticCurveTo(jx,gy+h*.07-jh*1.3,jx+(k-2)*w*.012,gy+h*.07-jh);g.stroke();
-  const nd=Math.round(n('q4')*6);for(let d=0;d<nd;d++){const u=((t*.9+d/nd+k*.13)%1);g.fillStyle='rgba(220,245,255,.9)';g.fillRect(jx+(k-2)*w*.012+u*(k-2)*w*.01-2,gy+h*.07-jh+u*jh,5,5);}}
- c.tag('q1',fx,gy-h*.25);c.tag('q4',fx+fw,gy-h*.05);c.tag('wid',fx-fw,gy);
- /* 물결 = ripples(맥놀이), 안개 = mist */S.rip.forEach(r=>r.a+=c.dt*(.3+n('q6')));if(Math.random()<c.dt*(.5+n('q6')*6))S.rip.push({a:0,u:Math.random()*2-1});S.rip=S.rip.filter(r=>r.a<1);
- S.rip.forEach(r=>{g.strokeStyle=`rgba(180,220,255,${(1-r.a)*.8})`;g.lineWidth=3;g.beginPath();g.ellipse(fx+r.u*fw*.8,gy+h*.08,r.a*fw*.5,r.a*h*.02,0,0,Math.PI*2);g.stroke();});c.tag('q6',fx,gy+h*.1);
- if(n('q7')>.03){g.fillStyle=`rgba(230,240,255,${n('q7')*.35})`;g.beginPath();g.ellipse(fx,gy-h*.08,fw*1.3,h*(.06+n('q7')*.1),0,0,Math.PI*2);g.fill();}c.tag('q7',fx-fw*.6,gy-h*.12);
- /* 가로등 = lanterns(볼륨) */for(let k=0;k<5;k++){const lx=x+w*(.08+k*.22);g.fillStyle='#555';g.fillRect(lx-2,gy-h*.1,4,h*.1);rgLamp(g,lx,gy-h*.11,h*.015,n('vol'));}c.tag('vol',x+w*.08,gy-h*.12);
- rgPrism(c,x+w*.82,y+h*.2,h*.11,n('q5'),H);H.forEach(q=>{if(q.a<.05)return;});c.tag('r',fx,gy-h*.3);};
-/* ================= 광주 서구: 상무지구 유리 빌딩, 김대중컨벤션센터 ================= */
-SCN.rg_gj_seo=c=>{const{g,x,y,w,h,t}=c;const n=c.n;const S=rgS(c,'seo',()=>({car:0,rain:[]}));const H=rgHits(c,S);const gy=y+h*.74;
- rgSky(g,x,y,w,gy-y,[[0,'#060818'],[1,`rgb(${30+n('vol')*70},${30+n('vol')*50},${70+n('vol')*60})`]]);c.tag('vol',x+w*.5,y+h*.1);
- rgHaze(g,x,y+h*.3,w,h*.35,n('spc'),'160,170,220',t);c.tag('spc',x+w*.15,y+h*.4);
- /* 빌딩: 간격 = spread, 창문 = office lights, 안테나, 유리 외벽 반사 */const nb=6,sp=.12+n('wid')*.05;for(let i=0;i<nb;i++){const bx=x+w*(.03+i*sp),bw=w*.09,bh=h*(.3+((i*37)%5)*.07);const top=gy-bh;
-  g.fillStyle='#1c2236';g.fillRect(bx,top,bw,bh);const fa=n('q3');g.fillStyle=`rgba(120,180,255,${.08+fa*.35})`;rgPoly(g,[[bx,top],[bx+bw*(.3+.4*Math.sin(t*.3+i)),top],[bx,top+bh*.6]],1);
-  const hit=H.reduce((a,q)=>Math.abs(rgU(c,q.n)*nb-i-.5)<.7?Math.max(a,q.l):a,0);for(let wy=top+8;wy<gy-6;wy+=12)for(let wx=bx+5;wx<bx+bw-6;wx+=10){const on=((wx*7+wy*13+i*5)%17)/17<n('q1')*.9;if(on||hit>((wx+wy)%10)/10){g.fillStyle=hit?`rgba(255,${230-hit*60},${150+hit*100},.95)`:'rgba(255,220,140,.8)';g.fillRect(wx,wy,5,6);}}
-  const an=h*(.02+n('q2')*.14);g.strokeStyle='#8a90a8';g.lineWidth=4;L(g,bx+bw*.5,top,bx+bw*.5,top-an);g.fillStyle=Math.sin(t*3+i)>0?'#ff4030':'#601810';Ci(g,bx+bw*.5,top-an,4,1);}
- c.tag('q1',x+w*.2,gy-h*.2);c.tag('q2',x+w*.08,gy-h*.45);c.tag('q3',x+w*.38,gy-h*.3);c.tag('wid',x+w*.6,gy-h*.1);
- /* 타워 크레인: 트롤리 자리 = crane */const cx0=x+w*.72;g.strokeStyle='#e0b020';g.lineWidth=5;L(g,cx0,gy,cx0,y+h*.18);L(g,cx0-w*.08,y+h*.2,cx0+w*.22,y+h*.2);const tr=cx0-w*.06+n('q4')*w*.26;g.fillStyle='#e0b020';g.fillRect(tr-6,y+h*.2,12,8);g.strokeStyle='#bbb';g.lineWidth=2;L(g,tr,y+h*.21,tr,y+h*.32);c.tag('q4',tr,y+h*.22);
- /* 김대중컨벤션센터 곡선 지붕 = convention roof */const rx=x+w*.62,rw=w*.36,rh=h*(.05+n('q8')*.1);g.fillStyle='#2a3048';g.fillRect(rx,gy-h*.1,rw,h*.1);g.strokeStyle=`rgba(180,220,255,${.3+n('q8')*.7})`;g.lineWidth=6;g.beginPath();g.moveTo(rx,gy-h*.1);g.quadraticCurveTo(rx+rw/2,gy-h*.1-rh*2,rx+rw,gy-h*.1);g.stroke();c.tag('q8',rx+rw/2,gy-h*.1-rh);
- /* 도로와 차 불빛 = traffic, 비 = rain */g.fillStyle='#14161e';g.fillRect(x,gy,w,y+h-gy);S.car+=c.dt*(.05+n('q6')*1.2);for(let k=0;k<8;k++){const u=(S.car+k/8)%1;g.fillStyle=k%2?'rgba(255,60,40,.9)':'rgba(255,240,200,.9)';const len=w*(.02+n('q6')*.08);g.fillRect(x+u*w*1.2-w*.1,gy+h*(.06+(k%2)*.07),len,5);}c.tag('q6',x+w*.5,gy+h*.1);
- const nr=Math.round(n('q7')*60);g.strokeStyle='rgba(180,200,255,.5)';g.lineWidth=2;for(let k=0;k<nr;k++){const rx2=x+((k*397+t*300)%1000)/1000*w,ry2=y+((k*211+t*900)%1000)/1000*h;L(g,rx2,ry2,rx2-4,ry2+12);}c.tag('q7',x+w*.85,y+h*.5);
- rgPrism(c,x+w*.86,y+h*.42,h*.09,n('q5'),H);c.tag('r',x+w*.3,gy-h*.15);};
-/* ================= 광주 남구: 양림동 펭귄마을 골목, 옛 시계들, 선교사 사택 ================= */
-SCN.rg_gj_nam=c=>{const{g,x,y,w,h,t}=c;const n=c.n;const S=rgS(c,'nam',()=>({hand:0}));const H=rgHits(c,S);
- rgSky(g,x,y,w,h*.3,[[0,'#1a1828'],[1,'#3a2a3a']]);/* 선교사 사택(붉은 벽돌, 박공지붕) */g.fillStyle='#7a3a2a';g.fillRect(x+w*.62,y+h*.1,w*.3,h*.22);g.fillStyle='#4a2a22';rgPoly(g,[[x+w*.6,y+h*.11],[x+w*.77,y+h*.01],[x+w*.94,y+h*.11]],1);
- for(let i=0;i<3;i++){g.fillStyle=`rgba(255,210,140,${.3+n('vol')*.6})`;g.fillRect(x+w*(.66+i*.08),y+h*.16,w*.04,h*.07);}
- /* 골목 담벼락 */g.fillStyle='#b8ab92';g.fillRect(x,y+h*.3,w,h*.55);g.fillStyle='#a39780';for(let r=0;r<8;r++)for(let k=0;k<12;k++)g.fillRect(x+k*w/12+(r%2)*w/24,y+h*(.32+r*.065),w/12-6,h*.055);
- rgHaze(g,x,y+h*.35,w,h*.4,n('spc'),'220,210,200',t);c.tag('spc',x+w*.5,y+h*.45);
- /* 옛 시계들: 개수 = clocks, 바늘 = clock hands, 놋쇠 테 = brass, 해머 = clock hammers */const nc=3+Math.round(n('q3')*6);S.hand+=c.dt*(.1+n('q2')*3);const br=n('q8');
- for(let i=0;i<nc;i++){const u=(i+.5)/nc;const cx=x+w*(.5+(u-.5)*(.5+n('wid')*.45)),cy=y+h*(.42+(i%2)*.14),R=h*(.055+((i*3)%4)*.01);const hit=H.reduce((a,q)=>((q.n%nc)+nc)%nc===i?Math.max(a,q.l):a,0);
-  g.fillStyle=`rgb(${150+br*100},${110+br*80},${40+br*30})`;Ci(g,cx,cy,R*1.18,1);g.fillStyle=hit?`rgb(255,${245-hit*30},${200+hit*55})`:'#efe8d8';Ci(g,cx,cy,R,1);
-  g.strokeStyle='#2a2018';g.lineWidth=4;const a1=S.hand*(1+i*.13)+i,a2=a1/12;L(g,cx,cy,cx+Math.cos(a1)*R*.85,cy+Math.sin(a1)*R*.85);L(g,cx,cy,cx+Math.cos(a2)*R*.5,cy+Math.sin(a2)*R*.5);
-  /* 종과 해머 */const sw=hit*n('q1')*1.2;g.fillStyle='#d8b040';Ci(g,cx+R*.8,cy-R*1.1,R*.25,1);g.strokeStyle='#5a4a3a';g.lineWidth=4;L(g,cx,cy-R*1.05,cx+Math.cos(-1.2+sw)*R*.8,cy-R*1.05+Math.sin(-1.2+sw)*R*.3);
-  if(hit>0)rgRing(g,cx,cy,R*(1.2+(1-hit)*2),hit*.8,'255,240,190');
-  /* 반짝임 = chime glints */if(Math.sin(t*(2+n('q6')*12)+i*2)>1-n('q6')*.6){g.fillStyle='#fff';g.fillRect(cx+R*.7,cy-R*1.2,5,5);}}
- c.tag('q3',x+w*.5,y+h*.38);c.tag('q2',x+w*.3,y+h*.45);c.tag('q8',x+w*.7,y+h*.5);c.tag('q1',x+w*.4,y+h*.33);c.tag('q6',x+w*.6,y+h*.36);c.tag('wid',x+w*.85,y+h*.45);
- /* 추 시계 = pendulums */for(let k=0;k<2;k++){const px=x+w*(.08+k*.84),py=y+h*.38;g.fillStyle='#5a3a22';g.fillRect(px-w*.035,py,w*.07,h*.32);const a=Math.sin(t*2.4+k)*n('q7')*.6;g.strokeStyle='#d8b040';g.lineWidth=4;L(g,px,py+h*.08,px+Math.sin(a)*h*.16,py+h*.08+Math.cos(a)*h*.16);g.fillStyle='#e8c050';Ci(g,px+Math.sin(a)*h*.16,py+h*.08+Math.cos(a)*h*.16,h*.025,1);}c.tag('q7',x+w*.08,y+h*.55);
- /* 양철 깡통 = tin cans */const ncan=Math.round(n('q4')*7);for(let k=0;k<ncan;k++){const kx=x+w*(.18+k*.1),jig=H.length?Math.sin(t*30+k)*3*n('q4'):0;g.strokeStyle='#888';g.lineWidth=2;L(g,kx,y+h*.3,kx+jig,y+h*.36);g.fillStyle=['#c83a2a','#d8d0c0','#2a6ac8'][k%3];g.fillRect(kx-8+jig,y+h*.36,16,20);}c.tag('q4',x+w*.3,y+h*.36);
- g.fillStyle='#4a4038';g.fillRect(x,y+h*.85,w,h*.15);/* 가로등 */rgLamp(g,x+w*.55,y+h*.28,h*.016,n('vol'));c.tag('vol',x+w*.55,y+h*.28);
- rgPrism(c,x+w*.15,y+h*.14,h*.08,n('q5'),H);c.tag('r',x+w*.5,y+h*.6);};
-/* ================= 광주 북구: 광주비엔날레 전시관과 무등산, 전시장 앞 비브라폰 설치 작품 ================= */
-SCN.rg_gj_buk=c=>{const{g,x,y,w,h,t}=c;const n=c.n;const S=rgS(c,'buk',()=>({fan:0}));const H=rgHits(c,S);const gy=y+h*.6;
- rgSky(g,x,y,w,gy-y,[[0,'#10142e'],[1,'#4a3a5a']]);rgRidge(g,x,w,gy-h*.02,h*(.08+n('q2')*.25),1.15,'#2a2a44',gy);rgRidge(g,x,w,gy,h*(.04+n('q2')*.12),2.2,'#3a3550',gy);c.tag('q2',x+w*.3,gy-h*(.1+n('q2')*.2));
- /* 전시관: 긴 낮은 건물, 조명 = spotlights */g.fillStyle='#cfd0d8';g.fillRect(x+w*.05,gy-h*.12,w*.6,h*.12);g.fillStyle='#8a8ca0';for(let i=0;i<8;i++)g.fillRect(x+w*(.07+i*.072),gy-h*.09,w*.04,h*.06);
- for(let k=0;k<3;k++){const sx=x+w*(.15+k*.2);g.fillStyle=`rgba(255,250,220,${.06+n('vol')*.22})`;rgPoly(g,[[sx,gy-h*.12],[sx-w*.06,y],[sx+w*.06,y]],1);}c.tag('vol',x+w*.35,y+h*.15);
- g.fillStyle='#222230';g.fillRect(x,gy,w,y+h-gy);rgHaze(g,x,gy-h*.1,w,h*.2,n('spc'),'200,200,230',t);c.tag('spc',x+w*.7,gy-h*.05);
- /* 비브라폰: 건반 폭 = spread, 공명관 = pipes, 도는 덮개 = fan speed / fan depth */const nb=12,bx0=x+w*(.5-.2-n('wid')*.22),bx1=x+w*(.5+.2+n('wid')*.22),bw=(bx1-bx0)/nb;S.fan+=c.dt*n('q6')*9*Math.PI*2;
- for(let i=0;i<nb;i++){const bx=bx0+i*bw,bl=h*(.2-i*.008);const hit=H.reduce((a,q)=>((q.n%nb)+nb)%nb===i?Math.max(a,q.l):a,0);const by=gy+h*.12;
-  const pl=h*(.05+n('q8')*.2)*(1-i*.03);g.fillStyle='#9a9aa8';g.fillRect(bx+bw*.25,by+bl*.5,bw*.5,pl);/* 덮개 */const ang=S.fan+i*.4;const fd=n('q3');g.fillStyle=`rgba(60,60,70,${.3+fd*.6})`;g.beginPath();g.ellipse(bx+bw*.5,by+bl*.5+4,bw*.4,Math.max(1,bw*.4*Math.abs(Math.cos(ang))*fd+1),0,0,Math.PI*2);g.fill();
-  g.fillStyle=hit?`rgb(${200+hit*55},${200+hit*55},255)`:'#b8b8c4';g.fillRect(bx+2,by,bw-4,bl*.5);if(hit>0)rgRing(g,bx+bw/2,by+bl*.25,bw*(.6+(1-hit)*2),hit,'220,230,255');
-  if(hit>.6){const mh=h*(.03+n('q1')*.08)*(hit-.6)*2.5;g.fillStyle='#e05a3a';Ci(g,bx+bw/2,by-mh-6,h*(.012+n('q1')*.012),1);}}
- c.tag('q8',bx0+bw*2,gy+h*.3);c.tag('q6',bx0+bw*5,gy+h*.25);c.tag('q3',bx0+bw*7,gy+h*.22);c.tag('q1',bx0+bw*4,gy+h*.06);c.tag('wid',bx1,gy+h*.15);
- /* 활 = bow (값이 있으면 건반 끝을 위아래로 켠다), 페달 = pedal */if(n('q4')>.03){const bxb=bx1-bw*1.5,by=gy+h*.12;g.strokeStyle='#c8a070';g.lineWidth=5;const s=Math.sin(t*1.5)*h*.05*n('q4');L(g,bxb-w*.03,by-h*.08+s,bxb+w*.03,by+h*.08+s);g.strokeStyle='#eee';g.lineWidth=2;L(g,bxb-w*.025,by-h*.08+s,bxb+w*.035,by+h*.08+s);}c.tag('q4',bx1-bw*1.5,gy+h*.12);
- const pd=n('q7');g.fillStyle='#555';g.fillRect(x+w*.45,y+h*.92+pd*h*.03,w*.1,h*.025);c.tag('q7',x+w*.5,y+h*.92);
- rgPrism(c,x+w*.85,y+h*.18,h*.09,n('q5'),H);c.tag('r',x+w*.5,gy+h*.2);};
-/* ================= 광주 광산구: 광주송정역, KTX, 광주공항 활주로 ================= */
-SCN.rg_gj_gwangsan=c=>{const{g,x,y,w,h,t}=c;const n=c.n;const S=rgS(c,'gwangsan',()=>({tr:0,pl:0}));const H=rgHits(c,S);const gy=y+h*.62;
- rgSky(g,x,y,w,gy-y,[[0,'#2a3a6a'],[1,'#c8a080']]);/* 비행기 = plane (떨림이면 날개가 흔들린다) */S.pl=(S.pl+c.dt*.04)%1.2;const px=x+S.pl*w,py=y+h*(.25-S.pl*.12)+Math.sin(t*5)*h*.02*n('q4');g.save();g.translate(px,py);g.rotate(-.15+Math.sin(t*5)*.15*n('q4'));g.fillStyle='#eef';g.fillRect(-w*.04,-4,w*.08,8);rgPoly(g,[[-w*.01,0],[w*.01,0],[-w*.005,h*.04]],1);rgPoly(g,[[-w*.01,0],[w*.01,0],[-w*.005,-h*.04]],1);g.restore();c.tag('q4',px,py);
- /* 바람 = wind */const nw=Math.round(n('q3')*14);g.strokeStyle='rgba(255,255,255,.5)';g.lineWidth=3;for(let k=0;k<nw;k++){const wx=x+((t*w*.5+k*w*.17)%(w*1.2))-w*.1,wy=y+h*(.1+(k*.07)%0.4);L(g,wx,wy,wx+w*.06,wy);}c.tag('q3',x+w*.2,y+h*.3);
- /* 역사 건물과 깃발 = flags */g.fillStyle='#d8dce6';g.fillRect(x+w*.08,gy-h*.2,w*.45,h*.2);g.fillStyle='#5a7ab0';g.fillRect(x+w*.08,gy-h*.22,w*.45,h*.03);for(let k=0;k<4;k++){const fx=x+w*(.12+k*.12);g.strokeStyle='#888';g.lineWidth=3;L(g,fx,gy-h*.22,fx,gy-h*.34);const fl=Math.sin(t*(2+n('q7')*12)+k)*n('q7');g.fillStyle=['#c83a2a','#2a6ac8','#e9c82a','#2aa86a'][k];rgPoly(g,[[fx,gy-h*.34],[fx+w*.04,gy-h*.33+fl*h*.02],[fx,gy-h*.3]],1);}c.tag('q7',x+w*.2,gy-h*.32);
- /* 신호등 = signal lights(볼륨) */for(let k=0;k<3;k++)rgLamp(g,x+w*(.6+k*.04),gy-h*.12,h*.012,n('vol'),k===1?'255,200,60':k?'80,255,120':'255,80,60');c.tag('vol',x+w*.64,gy-h*.12);
- /* 활주로 등 = runway */g.fillStyle='#2a2a30';g.fillRect(x,gy,w,y+h-gy);for(let k=0;k<14;k++){const rx=x+k*w/14;g.fillStyle=`rgba(255,240,180,${.2+n('q2')*.8*(.6+.4*Math.sin(t*6-k))})`;g.fillRect(rx,gy+h*.03,w*.02,5);}c.tag('q2',x+w*.7,gy+h*.04);
- rgHaze(g,x,gy-h*.1,w,h*.2,n('spc'),'230,220,210',t);c.tag('spc',x+w*.85,gy);
- /* KTX: 빠르기 = ktx(입김) */g.fillStyle='#444';g.fillRect(x,gy+h*.12,w,5);S.tr+=c.dt*(.02+n('q1')*.6);const tx=x+((S.tr%1.4)-.2)*w;g.fillStyle='#e8ecf2';rgPoly(g,[[tx,gy+h*.12],[tx+w*.08,gy+h*.12],[tx+w*.13,gy+h*.1],[tx+w*.08,gy+h*.06],[tx,gy+h*.06]],1);g.fillRect(tx-w*.4,gy+h*.06,w*.4,h*.06);g.fillStyle='#2a4a9a';g.fillRect(tx-w*.4,gy+h*.09,w*.5,h*.01);c.tag('q1',tx,gy+h*.08);
- /* 유리병: 두께 = bottles, 둘째 병 = twin bottle, 음마다 병이 빛난다 */const nbt=7;for(let i=0;i<nbt;i++){const u=(i+.5)/nbt;const bx=x+w*(.5+(u-.5)*(.45+n('wid')*.5)),by=y+h*.97,bh=h*(.12+i*.008);const hit=H.reduce((a,q)=>((q.n%nbt)+nbt)%nbt===i?Math.max(a,q.l):a,0);
-  g.fillStyle=`hsla(${i*50},70%,${40+hit*30}%,${.55+hit*.4})`;g.fillRect(bx-w*.018,by-bh,w*.036,bh);g.fillRect(bx-w*.007,by-bh-h*.04,w*.014,h*.04);g.strokeStyle='rgba(255,255,255,.7)';g.lineWidth=2+n('q6')*6;g.strokeRect(bx-w*.018,by-bh,w*.036,bh);
-  if(n('q8')>.05){g.fillStyle=`hsla(${i*50+20},70%,60%,${n('q8')*.7})`;g.fillRect(bx+w*.02,by-bh*.5,w*.02,bh*.5);}if(hit>0)rgRing(g,bx,by-bh-h*.04,h*(.02+(1-hit)*.08),hit,'255,255,255',3);}c.tag('q6',x+w*.5,y+h*.85);c.tag('q8',x+w*.6,y+h*.9);c.tag('wid',x+w*.9,y+h*.9);
- rgPrism(c,x+w*.82,y+h*.15,h*.08,n('q5'),H);c.tag('r',x+w*.5,y+h*.8);};
+/* ================= 광주 동구: 5·18민주광장 분수와 옛 전남도청 시계탑, 국립아시아문화전당의 땅속 유리 지붕 =================
+   노브 → 장면: color 띠의 색온도(따뜻한 띠 ↔ 푸른 띠가 밝아짐), morph 시계탑 바늘 빠르기와 띠를 따라 흐르는 밝기 물결, lines 문화전당 유리 지붕의 발머 선 개수,
+   sparkle 분수 물방울, prism 부채 퍼짐, stretch 분수 물줄기 높이가 위 띠로 갈수록 늘어남, blur 띠의 번짐 폭, dawn 빛이 들어오는 높이(해가 뜸)와 지평선,
+   release 펄스 잔광, plaza 광장 안개 선, spread 분수 폭, lanterns 빛줄기 밝기와 가로등 */
+SCN.rg_gj_dong=c=>{const{g,x,y,w,h,t}=c;const n=c.n;const S=rgS(c,'dong',()=>({clk:0}));const H=rgHits(c,S);const gy=y+h*.74;gjGround(c,gy);
+ const dawn=n('q8');g.strokeStyle=`rgba(255,${170+dawn*60},120,${.15+dawn*.5})`;g.lineWidth=gjLW(c);L(g,x,gy-h*.004,x+w,gy-h*.004);c.tag('q8',x+w*.03,gy-h*.06);
+ /* 문화전당 유리 지붕(땅 아래로 내려앉은 사각 채광창), 발머 선 = lines */const nl=Math.round(n('q3')*5),rx0=x+w*.36,rw=w*.46;g.strokeStyle='rgba(200,215,240,.35)';g.lineWidth=gjLW(c);
+ for(let i=0;i<6;i++){const px=rx0+i*rw/6;g.strokeRect(px+w*.006,gy+h*.06,rw/6-w*.012,h*.1);}
+ [1,1.35,1.512,1.6,1.653].slice(0,nl).forEach((r,j)=>{const u=(r-1)/.653;const px=rx0+rw*(.08+u*.84);g.strokeStyle=gjC(.08+u*.85,.85);g.lineWidth=gjLW(c,1.4);L(g,px,gy+h*.065,px,gy+h*.155);});c.tag('q3',rx0+rw*.5,gy+h*.11);
+ /* 빛과 프리즘 */const sy=y+h*(.5-dawn*.38);const wt=u=>Math.exp(-((u-n('q1'))**2)/.12)*(1+n('q2')*.5*Math.sin(t*2-u*7));
+ /* 분수: 물줄기 일곱이 각자 한 띠의 끝을 받는다. 띠가 물마루에 닿으므로 프리즘 퍼짐이 분수를 넓히고, stretch는 위 띠로 갈수록 물줄기를 높인다 */
+ const jh=k=>h*(.1+n('q6')*.2*k/(GJ_NB-1))*(.97+.03*Math.sin(t*5+k));
+ const F=gjFan(c,{sx:x,sy,px:x+w*.2,py:y+h*.24,R:h*.1,rot:.1,a:.64,sp:.08+n('q5')*.34,len:w*.5,H,vol:n('vol'),blur:n('q7'),wt,stopY:k=>gy-jh(k)});c.tag('q5',x+w*.2,y+h*.26);c.tag('vol',x+w*.05,sy);c.tag('q1',x+w*.4,y+h*.36);
+ const xs=F.bands.map(b=>b.e[0]);const fx=(Math.min(...xs)+Math.max(...xs))/2,fw=(Math.max(...xs)-Math.min(...xs))/2+w*(.03+n('wid')*.05);g.strokeStyle='rgba(200,215,240,.45)';g.lineWidth=gjLW(c);g.beginPath();g.ellipse(fx,gy,fw,h*.022,0,0,Math.PI*2);g.stroke();
+ F.bands.forEach((b,k)=>{const[jx,jy]=b.e;const bx=fx+(jx-fx)*(.55+n('wid')*.3);const top=jy-b.hot*h*.03;
+  g.strokeStyle=gjC(b.u,.55+b.hot*.45,60+b.hot*20);g.lineWidth=gjLW(c,1.2+b.hot*1.5);g.beginPath();g.moveTo(bx,gy);g.quadraticCurveTo(bx+(jx-bx)*.2,top-(gy-top)*.35,jx,top);g.quadraticCurveTo(jx+(jx-bx)*.15+w*.008,top-h*.01,jx+(jx-bx)*.3+w*.012,top+h*.05);g.stroke();
+  const nd=Math.round(n('q4')*5);for(let d=0;d<nd;d++){const s=((t*.8+d/nd+k*.17)%1);g.fillStyle=gjC(b.u,.9*(1-s),75);Ci(g,jx+w*.012*(1+s*2),top+s*(gy-top)*.8,gjLW(c,1.1),1);}});
+ c.tag('q6',fx+fw*.5,gy-h*.3);c.tag('q4',fx+fw,gy-h*.15);c.tag('wid',fx-fw,gy);c.tag('q7',x+w*.34,y+h*.44);c.tag('r',fx,gy-h*.36);
+ /* 시계탑(옛 도청): 가는 선 탑, 바늘은 morph, 테두리는 가장 최근 음의 색 */const tx=x+w*.88,tb=gy,tt=gy-h*.5;const last=H.length?H[H.length-1]:null;const tc=last?gjC(gjBand(last.n)/(GJ_NB-1),.5+.5*last.l,70):'rgba(220,228,245,.7)';
+ g.strokeStyle=tc;g.lineWidth=gjLW(c,1.2);g.strokeRect(tx-w*.022,tt,w*.044,tb-tt);gjLine(g,[[tx-w*.03,tt],[tx,tt-h*.06],[tx+w*.03,tt]]);const cy=tt+h*.07,cr=h*.04;Ci(g,tx,cy,cr,0);S.clk+=c.dt*(.3+n('q2')*5);
+ g.strokeStyle='rgba(240,244,255,.9)';L(g,tx,cy,tx+Math.cos(S.clk)*cr*.85,cy+Math.sin(S.clk)*cr*.85);L(g,tx,cy,tx+Math.cos(S.clk/12)*cr*.55,cy+Math.sin(S.clk/12)*cr*.55);c.tag('q2',tx,cy);
+ /* 가로등 = lanterns, 광장 안개 = plaza */for(let k=0;k<4;k++){const lx=x+w*(.08+k*.07);g.strokeStyle='rgba(200,215,240,.4)';g.lineWidth=gjLW(c);L(g,lx,gy,lx,gy-h*.07);g.fillStyle=`rgba(255,236,200,${.25+n('vol')*.7})`;Ci(g,lx,gy-h*.075,gjLW(c,1.6),1);}
+ const hz=n('spc');for(let k=0;k<Math.round(hz*5);k++){const yy=gy-h*(.03+k*.035);const ox=((t*.02*(k+1))%1)*w;g.strokeStyle=`rgba(200,210,235,${.12+hz*.12})`;g.lineWidth=gjLW(c);L(g,x+ox-w*.3,yy,x+ox,yy);L(g,x+ox+w*.2,yy,x+ox+w*.6,yy);}c.tag('spc',x+w*.3,gy-h*.05);};
+/* ================= 광주 서구: 상무지구 유리 빌딩들이 빛을 쪼개 유리 알갱이를 흩뿌린다 =================
+   노브 → 장면: density 알갱이 수, size 알갱이 길이, glass 빌딩 유리면 사선의 밝기, spray 알갱이가 흩어지는 범위, prism 부채 퍼짐,
+   drift 알갱이가 흘러가는 빠르기, scatter 알갱이 색이 스펙트럼에 퍼지는 정도, freeze 알갱이가 멈추고 멈춘 영역에 가는 틀,
+   release 잔광, skyline 빌딩 사이 안개 선, spread 빌딩 간격, night glow 빛줄기 밝기 */
+SCN.rg_gj_seo=c=>{const{g,x,y,w,h,t}=c;const n=c.n;const S=rgS(c,'seo',()=>({p:[]}));const H=rgHits(c,S);const gy=y+h*.82;gjGround(c,gy);
+ const nb=5,sp=.1+n('wid')*.05,tw=w*.07;const T=[];for(let i=0;i<nb;i++){const bx=x+w*(.4+i*sp),bh=h*(.36+((i*37)%5)*.08);T.push([bx,gy-bh,tw,bh]);}
+ const F=gjFan(c,{sx:x,sy:y+h*.18,px:x+w*.2,py:y+h*.32,R:h*.09,rot:-.15,a:Math.atan2(T[0][1]+T[0][3]*.5-y-h*.32,T[0][0]-x-w*.2),sp:.08+n('q5')*.45,len:w*.3,H,vol:n('vol'),stopX:T[0][0]});c.tag('q5',x+w*.2,y+h*.32);c.tag('vol',x+w*.04,y+h*.2);
+ /* 첫 빌딩 유리면이 띠를 받아 그 높이에서 다시 빌딩들을 가로지르는 가는 반사선 */F.bands.forEach(b=>{if(b.e[1]<T[0][1]||b.e[1]>gy)return;g.strokeStyle=gjC(b.u,.18+b.hot*.5,66);g.lineWidth=gjLW(c);for(let i=0;i<nb;i++){const[bx,by,bw]=T[i];if(b.e[1]>by)L(g,bx,b.e[1],bx+bw,b.e[1]);}});
+ /* 빌딩: 가는 외곽선, 유리면 사선 = glass, 띠가 닿은 빌딩은 그 띠 색 세로줄 */T.forEach(([bx,by,bw,bh],i)=>{const b=F.bands[Math.min(GJ_NB-1,Math.round(i/(nb-1)*(GJ_NB-1)))];g.strokeStyle='rgba(200,215,240,.5)';g.lineWidth=gjLW(c);g.strokeRect(bx,by,bw,bh);
+  g.strokeStyle=`rgba(190,220,255,${.1+n('q3')*.6})`;for(let k=0;k<3;k++)L(g,bx+bw*(k/3),by+bh*.05,bx+bw*((k+1)/3),by);g.strokeStyle=gjC(b.u,.25+b.hot*.7,62+b.hot*15);g.lineWidth=gjLW(c,1.2+b.hot*1.4);L(g,bx+bw*.82,by+h*.02,bx+bw*.82,gy);});c.tag('q3',T[1][0]+tw*.5,T[1][1]+h*.04);c.tag('wid',T[3][0],gy-h*.05);
+ /* 유리 알갱이: 음마다 + 밀도만큼 계속 생긴다. 모양 = 짧은 색 선(size), 색 = 음 색 둘레(scatter), 흐름(drift), 흩뿌림(spray), 얼림(freeze) */
+ /* 알갱이는 띠가 첫 유리면에 닿은 높이에서 나와 반사선을 따라 오른쪽으로 흐른다. 흩뿌림이 위아래로 흩트리고, 얼리면 제자리에 멈춘다 */
+ const fz=n('q8'),dn=n('q1');const spawn=b=>{if(S.p.length>140||b.e[1]<T[0][1]||b.e[1]>gy)return;const s=n('q4');S.p.push({x:T[0][0]+Math.random()*w*.02,y:b.e[1]+(Math.random()-.5)*h*s*.2,vx:w*(.03+Math.random()*.03)*(.25+n('q6')*1.6),vy:(Math.random()-.5)*h*.04*s,u:gjK(b.u+(Math.random()-.5)*n('q7')*.6,0,1),l:1});};
+ c.fresh.forEach(e=>{const b=F.bands[gjBand(e.n)];for(let k=0;k<2+dn*7;k++)spawn(b);});
+ if(Math.random()<c.dt*(.5+dn*10))spawn(F.bands[Math.floor(Math.random()*GJ_NB)]);
+ const life=.6+n('r')*.4;const sl=w*(.004+n('q2')*.025);S.p.forEach(p=>{p.l-=c.dt*(.3/life)*(1-fz*.85);p.x+=p.vx*c.dt*(1-fz);p.y+=p.vy*c.dt*(1-fz);g.strokeStyle=gjC(p.u,p.l*.95,68);g.lineWidth=gjLW(c,1.4);L(g,p.x,p.y,p.x+sl,p.y);});S.p=S.p.filter(p=>p.l>0&&p.x<x+w);
+ if(fz>.05){g.strokeStyle=`rgba(230,238,255,${fz*.6})`;g.lineWidth=gjLW(c);const fx0=T[0][0]-w*.02,fx1=x+w*.97,fy0=y+h*.08,fy1=gy-h*.04,k=h*.03;[[fx0,fy0,1,1],[fx1,fy0,-1,1],[fx0,fy1,1,-1],[fx1,fy1,-1,-1]].forEach(([a,b,sx,sy])=>{L(g,a,b,a+sx*k,b);L(g,a,b,a,b+sy*k);});}
+ c.tag('q1',x+w*.62,y+h*.2);c.tag('q2',x+w*.75,y+h*.14);c.tag('q4',x+w*.88,y+h*.3);c.tag('q6',x+w*.7,y+h*.5);c.tag('q7',x+w*.55,y+h*.12);c.tag('q8',x+w*.96,y+h*.1);c.tag('r',x+w*.8,y+h*.4);
+ const hz=n('spc');for(let k=0;k<Math.round(hz*4);k++){const yy=gy-h*(.06+k*.07);g.strokeStyle=`rgba(200,210,235,${.1+hz*.12})`;g.lineWidth=gjLW(c);L(g,x+w*.36,yy,x+w*.98,yy);}c.tag('spc',x+w*.38,gy-h*.1);};
+/* ================= 광주 남구: 양림동 펭귄마을 골목, 축음기 나팔이 프리즘이 되어 벽돌 담에 빛 띠를 칠한다 =================
+   노브 → 장면: table 담에 칠해진 여섯 줄 중 밝은 줄, wow 레코드판 기울기 흔들림, bits 빛 띠 가장자리가 계단처럼 깎임, crackle 빛 속 먼지,
+   prism 나팔에서 나오는 부채 퍼짐, flutter 옛 시계 초침 떨림, fade 띠가 멀어질수록 바래는 정도, horn 나팔 크기,
+   release 잔광, alley 골목 안개 선, spread 음이 칠하는 자리 폭, street lamps 가로등과 빛줄기 밝기 */
+SCN.rg_gj_nam=c=>{const{g,x,y,w,h,t}=c;const n=c.n;const S=rgS(c,'nam',()=>({rot:0}));const H=rgHits(c,S);const gy=y+h*.84;gjGround(c,gy);
+ /* 벽돌 담: 가는 줄눈만 */const wy0=y+h*.12,wx0=x+w*.38;g.strokeStyle='rgba(200,210,230,.16)';g.lineWidth=gjLW(c);for(let r=0;r<=10;r++){const yy=wy0+(gy-wy0)*r/10;L(g,wx0,yy,x+w,yy);for(let k=0;k<9;k++){const xx=wx0+(k+(r%2)*.5)*(x+w-wx0)/9;if(r<10)L(g,xx,yy,xx,yy+(gy-wy0)/10);}}
+ /* 축음기: 판(타원, wow로 기울기 흔들림), 팔, 나팔(크기 = horn). 나팔 입이 프리즘 */const ox=x+w*.12,oy=gy-h*.16;S.rot+=c.dt*3.5;const wob=1+n('q2')*.35*Math.sin(t*3.5);g.strokeStyle='rgba(220,228,245,.8)';g.lineWidth=gjLW(c);
+ g.strokeRect(ox-w*.06,oy,w*.12,gy-oy);g.beginPath();g.ellipse(ox,oy,w*.055,h*.022*wob,0,0,Math.PI*2);g.stroke();L(g,ox,oy,ox+Math.cos(S.rot)*w*.05,oy+Math.sin(S.rot)*h*.02*wob);c.tag('q2',ox,oy);
+ /* 나팔: 목에서 벌어지는 원뿔(크기 = horn). 나팔 입이 곧 프리즘 */const hs=.7+n('q8')*.7,hx=ox+w*.02,hy=oy-h*.02,mx=hx+w*.07*hs,my=hy-h*.2*hs,mr=h*.06*hs;
+ gjLine(g,[[hx,hy],[mx-mr,my-mr*.3],[mx+mr*.3,my+mr],[hx+w*.006,hy]],1);c.tag('q8',mx,my);
+ const F=gjFan(c,{sx:hx,sy:hy,px:mx,py:my+mr*.2,R:mr*.95,rot:.4,a:-.02,sp:.16+n('q5')*.7,len:w*.3,H,vol:n('vol'),wt:u=>1-n('q7')*.4,stopX:wx0});c.tag('q5',mx,my);
+ /* 띠가 닿은 높이에서 담을 따라 빛 띠가 칠해진다. 줄 하나가 table로 밝음, bits가 크면 띠가 계단으로 깎임, fade는 멀어질수록 바램 */const tb=Math.min(GJ_NB-1,Math.floor(n('q1')*GJ_NB)),st=Math.max(1,Math.round(3+(1-n('q3'))*40));
+ F.bands.forEach((b,k)=>{const y0=b.e[1],hh=(gy-wy0)*.035;if(y0<wy0||y0>gy-hh)return;const br=(k===tb?.6:.14)+b.hot*.45;g.fillStyle=gjC(b.u,br*.5);
+  for(let s=0;s<st;s++){const fx=wx0+(x+w-wx0)*s/st,fw=(x+w-wx0)/st;const fd=1-n('q7')*s/st*.85;const q=n('q3')>.05?Math.round(Math.sin(t*.7+k+s*.9)*2)/2*n('q3'):0;g.globalAlpha=fd;g.fillRect(fx,y0-hh/2+q*hh*.6,fw+.5,hh);}g.globalAlpha=1;
+  if(k===tb){g.strokeStyle=gjC(b.u,.9,70);g.lineWidth=gjLW(c);L(g,wx0,y0-hh/2,x+w,y0-hh/2);L(g,wx0,y0+hh/2,x+w,y0+hh/2);}});
+ {const b=F.bands[tb];c.tag('q1',wx0+w*.12,b.e[1]);}c.tag('q3',x+w*.92,wy0+(gy-wy0)*.5);c.tag('q7',x+w*.97,wy0+(gy-wy0)*.2);
+ /* 옛 시계 셋(초침이 flutter로 떨림), 음이 오면 그 음 색 테 */for(let i=0;i<3;i++){const cx=x+w*(.46+i*.06),cy=y+h*(.22+(i%2)*.08),r=h*.04;const hit=H.reduce((a,q)=>((q.n%3)+3)%3===i?Math.max(a,q.l):a,0);g.strokeStyle=hit?gjC(gjBand(H[H.length-1].n)/(GJ_NB-1),.6+hit*.4,70):'rgba(220,228,245,.6)';g.lineWidth=gjLW(c,1+hit);Ci(g,cx,cy,r,0);
+  const a=t*(1+i*.3)+Math.sin(t*40+i)*n('q6')*.25;g.strokeStyle='rgba(240,244,255,.85)';g.lineWidth=gjLW(c);L(g,cx,cy,cx+Math.cos(a)*r*.85,cy+Math.sin(a)*r*.85);L(g,cx,cy,cx+Math.cos(a/12+i)*r*.5,cy+Math.sin(a/12+i)*r*.5);}c.tag('q6',x+w*.52,y+h*.3);
+ /* 먼지(crackle): 빛 띠 속 작은 점 */for(let k=0;k<Math.round(n('q4')*40);k++){const u=((k*.618+t*.02*(1+k%3))%1),v=((k*.7548)%1);if(Math.sin(t*6+k*2.1)>0){g.fillStyle='rgba(245,240,230,.7)';g.fillRect(x+w*(.3+u*.65),y+h*(.15+v*.6),gjLW(c,1.2),gjLW(c,1.2));}}c.tag('q4',x+w*.4,y+h*.5);
+ /* 가로등 = street lamps, 골목 안개 = alley, 음 자리 폭 = spread */const lx=x+w*.03;g.strokeStyle='rgba(200,215,240,.5)';g.lineWidth=gjLW(c);L(g,lx,gy,lx,y+h*.3);L(g,lx,y+h*.3,lx+w*.025,y+h*.3);g.fillStyle=`rgba(255,236,200,${.25+n('vol')*.7})`;Ci(g,lx+w*.025,y+h*.32,gjLW(c,2),1);c.tag('vol',lx+w*.025,y+h*.32);
+ const hz=n('spc');for(let k=0;k<Math.round(hz*4);k++){const yy=gy-h*(.04+k*.05);g.strokeStyle=`rgba(200,210,235,${.1+hz*.12})`;L(g,x,yy,x+w*.36,yy);}c.tag('spc',x+w*.2,gy-h*.06);c.tag('wid',x+w*.75,gy-h*.05);c.tag('r',x+w*.8,wy0);};
+/* ================= 광주 북구: 무등산 서석대 주상절리(돌기둥이 곧 프리즘)와 겹겹의 능선 =================
+   노브 → 장면: strike 음이 올 때 돌기둥이 번쩍이는 세기, fold 능선이 접히는 횟수, index 능선이 출렁이는 깊이, sustain 돌기둥에 남는 빛,
+   prism 부채 퍼짐, ratio 돌기둥 수, decay 번쩍임이 사라지는 꼬리, symmetry 능선 접힘의 기울기,
+   release 잔광, hall 능선 사이 안개, spread 돌기둥 묶음 폭, spotlights 빛줄기 밝기 */
+SCN.rg_gj_buk=c=>{const{g,x,y,w,h,t}=c;const n=c.n;const S=rgS(c,'buk',()=>({}));const H=rgHits(c,S);const gy=y+h*.86;gjGround(c,gy);
+ /* 능선 세 겹: fold가 접힘 수, symmetry가 기울기, index가 출렁임 */const nf=2+Math.round(n('q2')*9),sym=(n('q8')-.5)*1.6,ix=n('q3');
+ for(let r=0;r<3;r++){const base=y+h*(.34+r*.1),amp=h*(.07+r*.02);g.strokeStyle=gjC(.55+r*.15,.28+r*.12,60);g.lineWidth=gjLW(c);const pts=[];for(let i=0;i<=nf*2;i++){const u=i/(nf*2);const up=i%2?1:0;const sk=(i%2?sym:-sym)*.5/nf;pts.push([x+w*(u+sk*.5),base-amp*up*(1+ix*.6*Math.sin(t*1.3+i*1.7+r))]);}gjLine(g,pts);}c.tag('q2',x+w*.15,y+h*.3);c.tag('q8',x+w*.06,y+h*.4);c.tag('q3',x+w*.3,y+h*.46);
+ const hz=n('spc');for(let k=0;k<Math.round(hz*4);k++){const yy=y+h*(.5+k*.04);g.strokeStyle=`rgba(200,210,235,${.08+hz*.1})`;g.lineWidth=gjLW(c);L(g,x,yy,x+w,yy);}c.tag('spc',x+w*.08,y+h*.55);
+ /* 주상절리: 육각 돌기둥(앞면 세로 두 줄 + 비스듬한 윗면). 부채가 기둥머리 높이에서 멈추고, 띠가 닿은 기둥이 그 색으로 빛난다(퍼짐이 커지면 더 많은 기둥이 물듦).
+    음이 오면 그 음 띠의 기둥이 번쩍(strike), 남는 빛(sustain), 꼬리(decay) */
+ const nc=4+Math.round(n('q6')*8),cw=w*(.03+n('wid')*.015),c0=x+w*.42-nc*cw*.5,ctop=gy-h*.36;const fpx=x+w*.82,fpy=y+h*.16;
+ const F=gjFan(c,{sx:x+w,sy:y+h*.04,px:fpx,py:fpy,R:h*.08,rot:.5,a:Math.atan2(ctop-fpy,c0+nc*cw*.5-fpx),sp:.06+n('q5')*.32,len:w*.32,H,vol:n('vol'),stopY:ctop});c.tag('q5',x+w*.82,y+h*.16);c.tag('vol',x+w*.96,y+h*.06);
+ if(!S.fl||S.fl.length!==nc)S.fl=Array(nc).fill(0);c.fresh.forEach(e=>{const bx=F.bands[gjBand(e.n)].e[0];let bk=0,bd=1e9;for(let k=0;k<nc;k++){const d=Math.abs(c0+(k+.46)*cw-bx);if(d<bd){bd=d;bk=k;}}S.fl[bk]=1;});
+ for(let k=0;k<nc;k++){const cxm=c0+(k+.46)*cw;let b=F.bands[0],bd=1e9;F.bands.forEach(q=>{const d=Math.abs(q.e[0]-cxm);if(d<bd){bd=d;b=q;}});const inF=bd<cw*1.2?1:.25;const ch=h*(.2+((k*7)%5)*.04),cx=c0+k*cw,top=gy-ch;S.fl[k]*=Math.exp(-c.dt/(.1+n('q7')*1.2));const lit=Math.max(n('q4')*.5*inF,S.fl[k]*(.3+n('q1')*.7),.12*inF);
+  if(inF>.5){g.strokeStyle=gjC(b.u,.2+lit*.3,60);g.lineWidth=gjLW(c);L(g,b.e[0],b.e[1],cxm,top-cw*.3);}
+  g.fillStyle=gjC(b.u,lit*.25);g.fillRect(cx,top,cw*.92,ch);g.strokeStyle=gjC(b.u,.35+lit*.65,62+lit*18);g.lineWidth=gjLW(c,1+lit*1.2);g.strokeRect(cx,top,cw*.92,ch);gjLine(g,[[cx,top],[cx+cw*.25,top-cw*.3],[cx+cw*.67,top-cw*.3],[cx+cw*.92,top]]);L(g,cx+cw*.46,top,cx+cw*.46,gy);}
+ c.tag('q6',c0+nc*cw*.5,gy-h*.45);c.tag('q1',c0,gy-h*.25);c.tag('q4',c0+nc*cw,gy-h*.2);c.tag('q7',c0+nc*cw*.3,gy-h*.1);c.tag('wid',c0+nc*cw,gy-h*.03);c.tag('r',x+w*.65,y+h*.45);};
+/* ================= 광주 광산구: 광주송정역 KTX와 광주공항 활주로, 활주로 등이 스펙트럼 선이 된다 =================
+   노브 → 장면: speed 열차 빠르기, distance 선로까지 거리(멀수록 높고 작게), air 활주로 위 아지랑이 선, jet 머리 위 비행기와 비행운, prism 역 지붕 프리즘의 부채 퍼짐,
+   horn 열차 앞에서 퍼지는 기적 호, cycle 활주로 등 줄 수(지나가는 주기), two-tone 열차 창 띠의 둘째 색,
+   release 잔광, platform 승강장 안개 선, spread 활주로 폭, signal lights 빛줄기 밝기 */
+SCN.rg_gj_gwangsan=c=>{const{g,x,y,w,h,t}=c;const n=c.n;const S=rgS(c,'gwangsan',()=>({tx:0,pl:0}));const H=rgHits(c,S);const hor=y+h*.42,gy=y+h;gjGround(c,hor,.3);
+ /* 활주로: 소실점으로 모이는 두 선, 등 줄 수 = cycle, 등 색 = 띠, 지나가는 순서로 깜박 */const vx=x+w*.62,rw=w*(.22+n('wid')*.25);g.strokeStyle='rgba(210,220,240,.45)';g.lineWidth=gjLW(c);L(g,vx-w*.01,hor,vx-rw,gy);L(g,vx+w*.01,hor,vx+rw,gy);L(g,vx,hor,vx,gy);
+ const nr=4+Math.round(n('q7')*10);S.pl+=c.dt*(.2+n('q1')*1.5);for(let r=0;r<nr;r++){const s=(r+1)/(nr+1),d=s*s;const yy=hor+(gy-hor)*d,hw=w*.01+(rw-w*.01)*d;const on=.35+.65*Math.max(0,Math.cos((s-(S.pl%1))*Math.PI*2*2));
+  for(let k=0;k<GJ_NB;k++){const u=k/(GJ_NB-1);const xx=vx-hw+2*hw*u;const hot=H.reduce((a,q)=>gjBand(q.n)===k?Math.max(a,q.l):a,0);g.fillStyle=gjC(u,(.3+.5*on)*(.5+.5*d)+hot*.5,65+hot*15);Ci(g,xx,yy,gjLW(c,.8+d*2+hot*1.5),1);}}c.tag('q7',vx,hor+(gy-hor)*.3);c.tag('wid',vx+rw*.8,gy-h*.05);
+ /* 아지랑이 = air */const ai=n('q3');for(let k=0;k<Math.round(ai*5);k++){const yy=hor+h*(.04+k*.05);g.strokeStyle=`rgba(220,228,245,${.1+ai*.15})`;g.lineWidth=gjLW(c);g.beginPath();for(let i=0;i<=40;i++){const u=i/40;g.lineTo(vx-rw*.6+rw*1.2*u,yy+Math.sin(u*30+t*4+k)*h*.004);}g.stroke();}c.tag('q3',vx-rw*.5,hor+h*.08);
+ /* 송정역 지붕: 긴 수평선 + 삼각 프리즘 캐노피 */const sy=y+h*.24;g.strokeStyle='rgba(210,220,240,.55)';g.lineWidth=gjLW(c);L(g,x+w*.02,sy,x+w*.36,sy);L(g,x+w*.04,sy,x+w*.04,hor);L(g,x+w*.34,sy,x+w*.34,hor);
+ const ry=hor+(gy-hor)*.3;const F=gjFan(c,{sx:x,sy:y+h*.06,px:x+w*.19,py:sy-h*.06,R:h*.075,rot:0,a:Math.atan2(ry-(sy-h*.06),vx-(x+w*.19)),sp:.03+n('q5')*.16,len:w*.42,H,vol:n('vol'),stopY:ry});c.tag('q5',x+w*.19,sy-h*.06);c.tag('vol',x+w*.03,y+h*.07);
+ /* KTX: 선로(distance가 높이), 길쭉한 몸통, 창 띠(two-tone), 앞에서 퍼지는 호(horn) */const dd=n('q2'),ty=hor-h*(.02+dd*.12),tl=w*(.28-dd*.12),th=h*(.035-dd*.012);g.strokeStyle='rgba(210,220,240,.35)';L(g,x,ty+th,x+w,ty+th);
+ S.tx=(S.tx+c.dt*(.05+n('q1')*.6))%1.6;const tx=x-tl+(w+tl)*S.tx/1.3;g.strokeStyle='rgba(240,244,255,.9)';g.lineWidth=gjLW(c,1.2);g.beginPath();g.moveTo(tx,ty+th);g.lineTo(tx+tl-th*2,ty+th);g.quadraticCurveTo(tx+tl,ty+th,tx+tl,ty+th*.4);g.quadraticCurveTo(tx+tl-th,ty,tx+tl-th*3,ty);g.lineTo(tx,ty);g.closePath();g.stroke();
+ const last=H.length?H[H.length-1]:null;const u1=last?gjBand(last.n)/(GJ_NB-1):.55;g.strokeStyle=gjC(u1,.8,65);g.lineWidth=gjLW(c,1.4);L(g,tx+tl*.05,ty+th*.5,tx+tl*.7,ty+th*.5);if(n('q8')>.03){g.strokeStyle=gjC((u1+.45)%1,.3+n('q8')*.6,65);L(g,tx+tl*.05,ty+th*.75,tx+tl*.7,ty+th*.75);}
+ H.slice(-2).forEach(q=>{if(q.a>1.2)return;for(let k=0;k<1+Math.round(n('q6')*2);k++){const rr=h*(.03+(q.a*.25+k*.05)*(.4+n('q6')));g.strokeStyle=gjC(gjBand(q.n)/(GJ_NB-1),q.l*(1-k*.2)*.9,70);g.lineWidth=gjLW(c);g.beginPath();g.arc(tx+tl,ty+th*.5,rr,-.9,.9);g.stroke();}});c.tag('q1',tx+tl*.5,ty-h*.02);c.tag('q2',x+w*.9,ty+th);c.tag('q6',tx+tl+h*.05,ty);c.tag('q8',tx+tl*.4,ty+th*.75);
+ /* 비행기 = jet: 가는 윤곽 + 비행운 */const jt=n('q4');if(jt>.03){const px=x+w*(.45+((t*.03)%.7)),py=y+h*.08;g.strokeStyle=`rgba(240,244,255,${.3+jt*.6})`;g.lineWidth=gjLW(c);const s=h*.03*(.6+jt);gjLine(g,[[px-s*2,py],[px+s*2,py],[px,py-s*.2],[px-s*.4,py-s*1.1],[px-s*.9,py],[px-s*.4,py+s*1.1],[px,py+s*.2]]);g.strokeStyle=`rgba(240,244,255,${jt*.3})`;L(g,px-s*2,py,px-s*2-w*.25*jt,py);c.tag('q4',px,py);}else c.tag('q4',x+w*.5,y+h*.1);
+ const hz=n('spc');for(let k=0;k<Math.round(hz*3);k++){const yy=hor-h*(.01+k*.03);g.strokeStyle=`rgba(200,210,235,${.1+hz*.1})`;g.lineWidth=gjLW(c);L(g,x+w*.02,yy,x+w*.36,yy);}c.tag('spc',x+w*.18,hor-h*.03);c.tag('r',x+w*.5,y+h*.3);};
 
 /* ================= 목포: 유달산, 목포대교(사장교), 해상케이블카, 부표 종, 배 ================= */
+/* 노브 → 장면 요소(괄호): buoy bell(buoy), musette(boats), brightness(bridge lights), bellows shake(waves), attack(sunrise), pressure(cable car), air(sea fog), bass reed(yudalsan). release는 음이 남긴 빛·물결이 사라지는 시간 */
 SCN.rg_mokpo=c=>{const{g,x,y,w,h,t}=c;const n=c.n;const S=rgS(c,'mokpo',()=>({cc:0}));const H=rgHits(c,S);const sea=y+h*.62;
  const sun=n('q5');rgSky(g,x,y,w,sea-y,[[0,'#1a2140'],[.6,`rgb(${150+sun*80},${80+sun*60},${70})`],[1,'#f0a060']]);rgSun(g,x+w*.72,sea-h*(.02+sun*.3),h*.06,'#ffd08a',.5);c.tag('q5',x+w*.72,sea-h*(.02+sun*.3));
  /* 유달산 바위: 높이 = yudalsan */const yh=.15+n('q8')*.25;g.fillStyle='#22161a';rgPoly(g,[[x,sea],[x,sea-h*yh],[x+w*.05,sea-h*(yh+.08)],[x+w*.09,sea-h*(yh+.02)],[x+w*.13,sea-h*(yh+.12)],[x+w*.18,sea-h*yh],[x+w*.26,sea-h*.05],[x+w*.3,sea]],1);c.tag('q8',x+w*.13,sea-h*(yh+.1));
@@ -115,6 +154,7 @@ SCN.rg_mokpo=c=>{const{g,x,y,w,h,t}=c;const n=c.n;const S=rgS(c,'mokpo',()=>({cc
  /* 바다 안개 = sea fog, 공기 = harbor air */rgHaze(g,x,sea-h*.2,w,h*.3,n('q7')*1.6,'210,210,225',t);c.tag('q7',x+w*.4,sea-h*.12);rgHaze(g,x,y+h*.2,w,h*.3,n('spc')*.6,'255,200,170',t*.5);c.tag('spc',x+w*.3,y+h*.3);
  /* 등대 = lighthouse(볼륨) */const lx=x+w*.97,ly=sea-h*.2;g.fillStyle='#eee';g.fillRect(lx-5,ly,10,sea-ly);rgLamp(g,lx,ly,h*.014,n('vol'),'255,120,60');const ba=Math.sin(t*.8)*.5-.3;g.fillStyle=`rgba(255,220,150,${.08+n('vol')*.18})`;rgPoly(g,[[lx,ly],[lx-w*.4,ly+Math.sin(ba)*h*.2-h*.06],[lx-w*.4,ly+Math.sin(ba)*h*.2+h*.06]],1);c.tag('vol',lx,ly);};
 /* ================= 여수: 밤바다, 돌산대교, 오동도, 엑스포 빅오, 불꽃 ================= */
+/* 노브 → 장면 요소(괄호): mallet(fireworks), shimmer(reflections), interval(dolsan bridge), swell(buoys), sparkle(stars), beat(ripples), overtones(odongdo), tide(big-o). release는 음이 남긴 빛·물결이 사라지는 시간 */
 SCN.rg_yeosu=c=>{const{g,x,y,w,h,t}=c;const n=c.n;const S=rgS(c,'yeosu',()=>({o:0}));const H=rgHits(c,S);const sea=y+h*.58;
  rgSky(g,x,y,w,sea-y,[[0,'#020318'],[1,'#141a40']]);rgStars(g,x,y,w,h*.45,30+Math.round(n('q5')*60),t,.2+n('q5')*.8);c.tag('q5',x+w*.3,y+h*.08);
  rgSun(g,x+w*.1,y+h*.13,h*.04,'#f4f0d8',.15+n('vol')*.7);c.tag('vol',x+w*.1,y+h*.13);
@@ -127,6 +167,7 @@ SCN.rg_yeosu=c=>{const{g,x,y,w,h,t}=c;const n=c.n;const S=rgS(c,'yeosu',()=>({o:
   g.fillStyle=`hsla(${rgHue(q.n)},95%,65%,${q.l*.4})`;g.fillRect(fx-R,sea+h*.05,R*2,4);});c.tag('q1',x+w*.5,y+h*.2);c.tag('r',x+w*.6,y+h*.3);c.tag('wid',x+w*.8,y+h*.25);
  rgHaze(g,x,sea-h*.15,w,h*.2,n('spc')*.7,'120,130,200',t);c.tag('spc',x+w*.85,sea-h*.08);};
 /* ================= 순천: 순천만 갈대밭, S자 물길, 흑두루미 ================= */
+/* 노브 → 장면 요소(괄호): pressure(reeds), chirp(sunset), breath(rustle), trill(cranes), vibrato(tide), syrinx(reed plumes), song(boat), duet(flock). release는 음이 남긴 빛·물결이 사라지는 시간 */
 SCN.rg_suncheon=c=>{const{g,x,y,w,h,t}=c;const n=c.n;const S=rgS(c,'suncheon',()=>({b:0}));const H=rgHits(c,S);const gy=y+h*.55;
  const ss=n('q2');rgSky(g,x,y,w,gy-y,[[0,'#2a2850'],[.6,`rgb(${160+ss*80},${90+ss*30},${70})`],[1,`rgb(240,${170+ss*40},120)`]]);rgSun(g,x+w*.75,gy-h*.08,h*(.04+n('vol')*.05),'#ffe2a0',.3+n('vol')*.5);c.tag('q2',x+w*.5,y+h*.15);c.tag('vol',x+w*.75,gy-h*.08);
  rgRidge(g,x,w,gy,h*.06,1.2,'#5a3a4a',gy+2);
@@ -139,6 +180,7 @@ SCN.rg_suncheon=c=>{const{g,x,y,w,h,t}=c;const n=c.n;const S=rgS(c,'suncheon',()
   g.fillStyle=`rgba(${230+glow*25},${210+glow*40},${170+glow*80},.95)`;g.beginPath();g.ellipse(tx,ty,4+n('q6')*7,(4+n('q6')*7)*.5,bend,0,Math.PI*2);g.fill();}
  c.tag('q1',x+w*.3,y+h*.75);c.tag('q3',x+w*.6,y+h*.8);c.tag('q6',x+w*.45,y+h*.7);c.tag('r',x+w*.7,y+h*.72);c.tag('wid',x+w*.85,y+h*.85);};
 /* ================= 나주: 빛가람 송전탑과 전선(바람이 고른 배음이 전선 위 정상파 마디로 보인다), 배 과수원 ================= */
+/* 노브 → 장면 요소(괄호): corona(wind), line(power lines), insulator(insulators), sway(gusts), load(dusk), harmonics(pear trees), phases(cables), sub(tower hum). release는 음이 남긴 빛·물결이 사라지는 시간 */
 SCN.rg_naju=c=>{const{g,x,y,w,h,t}=c;const n=c.n;const S=rgS(c,'naju',()=>({}));const H=rgHits(c,S);const gy=y+h*.75;
  const dk=n('q5');rgSky(g,x,y,w,gy-y,[[0,`rgb(${40-dk*30},${50-dk*35},${100-dk*50})`],[1,`rgb(${220-dk*120},${140-dk*70},${110-dk*40})`]]);c.tag('q5',x+w*.5,y+h*.08);rgHaze(g,x,gy-h*.2,w,h*.25,n('spc'),'230,210,220',t);c.tag('spc',x+w*.8,gy-h*.1);
  /* 송전탑: 웅웅 = tower hum */const T=[[.1,1],[.5,.8],[.88,.65]];const hum=n('q8');T.forEach(([u,s])=>{const tx=x+u*w,ty=gy-h*.6*s;g.strokeStyle=`rgb(${90+hum*120},${90+hum*100},${130+hum*60})`;g.lineWidth=5;L(g,tx-h*.07*s,gy,tx,ty);L(g,tx+h*.07*s,gy,tx,ty);for(let k=1;k<4;k++){const yy=gy-(gy-ty)*k/4;L(g,tx-h*.1*s*(1-k/5),yy,tx+h*.1*s*(1-k/5),yy);}
@@ -151,6 +193,7 @@ SCN.rg_naju=c=>{const{g,x,y,w,h,t}=c;const n=c.n;const S=rgS(c,'naju',()=>({}));
  /* 배 과수원: 나무 크기 = pear trees, 꽃 = pear blossoms(볼륨), 음마다 꽃잎 */g.fillStyle='#1a2a14';g.fillRect(x,gy,w,y+h-gy);const ts=n('q6');for(let i=0;i<9;i++){const u=(i+.5)/9;const tx=x+w*(.5+(u-.5)*(.6+n('wid')*.4)),ty=gy+h*.1+(i%2)*h*.05;const sway=Math.sin(t*(1+n('q4')*3)+i)*h*.01*n('q4');g.fillStyle='#2a4a22';Ci(g,tx+sway,ty,h*(.04+ts*.05),1);
   const glow=H.reduce((a,q)=>Math.abs(rgU(c,q.n)-u)<.08?Math.max(a,q.l):a,0);for(let k=0;k<5;k++){g.fillStyle=`rgba(255,255,${230+glow*25},${.3+n('vol')*.6+glow*.3})`;g.fillRect(tx+sway+Math.cos(k*1.3+i)*h*(.03+ts*.03)-3,ty+Math.sin(k*1.3+i)*h*(.025+ts*.02)-3,6,6);}}c.tag('q6',x+w*.5,gy+h*.1);c.tag('vol',x+w*.3,gy+h*.12);c.tag('r',x+w*.6,gy+h*.15);c.tag('wid',x+w*.9,gy+h*.12);};
 /* ================= 광양: 제철소 용광로, 쇳물 국자, 강판, 매화, 이순신대교 ================= */
+/* 노브 → 장면 요소(괄호): heat(furnace), pour(ladle), ratio(steel plates), tone(plum trees), grit(smoke), glide(crane), press(sparks), beam(yi sun-sin bridge). release는 음이 남긴 빛·물결이 사라지는 시간 */
 SCN.rg_gwangyang=c=>{const{g,x,y,w,h,t}=c;const n=c.n;const S=rgS(c,'gwangyang',()=>({sp:[],cr:.5}));const H=rgHits(c,S);const gy=y+h*.78;
  rgSky(g,x,y,w,gy-y,[[0,'#120a10'],[1,'#3a1a14']]);
  /* 이순신대교(현수교) = yi sun-sin bridge */const bb=n('q8');g.strokeStyle=`rgba(255,${120+bb*100},${80+bb*60},${.4+bb*.6})`;g.lineWidth=4;const b0=x+w*.55,b1=x+w*.98;g.fillStyle='#5a2a2a';[0,1].forEach(k=>g.fillRect(b0+(b1-b0)*(.2+k*.6)-4,y+h*.22,8,h*.25));g.beginPath();g.moveTo(b0,y+h*.45);g.quadraticCurveTo(b0+(b1-b0)*.2,y+h*.2,b0+(b1-b0)*.5,y+h*.4);g.quadraticCurveTo(b0+(b1-b0)*.8,y+h*.2,b1,y+h*.45);g.stroke();g.fillStyle='#3a2a2a';g.fillRect(b0,y+h*.46,b1-b0,5);c.tag('q8',b0+(b1-b0)*.5,y+h*.38);
@@ -165,6 +208,7 @@ SCN.rg_gwangyang=c=>{const{g,x,y,w,h,t}=c;const n=c.n;const S=rgS(c,'gwangyang',
  S.sp.forEach(p=>{p.vy+=h*1.4*c.dt;p.x+=p.vx*c.dt;p.y+=p.vy*c.dt;p.l-=c.dt/(.3+n('r')*2);g.fillStyle=`rgba(255,${200*p.l+40},80,${p.l})`;g.fillRect(p.x,p.y,5,5);});S.sp=S.sp.filter(p=>p.l>0&&p.y<y+h);c.tag('q7',fx+w*.06,gy-h*.25);c.tag('r',x+w*.45,gy-h*.1);c.tag('wid',x+w*.6,gy-h*.05);
  g.fillStyle='#1a1010';g.fillRect(x,gy,w,y+h-gy);g.fillStyle=`rgba(255,120,40,${.1+n('vol')*.5})`;g.fillRect(x,gy,w,6);c.tag('vol',x+w*.5,gy);rgHaze(g,x,y+h*.3,w,h*.4,n('spc'),'120,80,70',t);c.tag('spc',x+w*.4,y+h*.5);};
 /* ================= 담양: 죽녹원 대숲, 메타세쿼이아 길 ================= */
+/* 노브 → 장면 요소(괄호): mallet(strikes), ring(grove), hollow(hollow), knock(knock), brightness(sunlight rays), twin stalks(twin stalks), roll(rain), big tube(metasequoia). release는 음이 남긴 빛·물결이 사라지는 시간 */
 SCN.rg_damyang=c=>{const{g,x,y,w,h,t}=c;const n=c.n;const S=rgS(c,'damyang',()=>({rain:[]}));const H=rgHits(c,S);
  rgSky(g,x,y,w,h,[[0,'#1a3a22'],[1,'#0a1a0c']]);/* 햇살 = sunbeams */for(let k=0;k<5;k++){g.fillStyle=`rgba(230,255,200,${.03+n('q5')*.14})`;const rx=x+w*(.1+k*.2);rgPoly(g,[[rx,y],[rx+w*.04,y],[rx+w*.14,y+h],[rx+w*.06,y+h]],1);}c.tag('q5',x+w*.3,y+h*.1);
  /* 메타세쿼이아(뒤쪽 큰 나무) */const mq=n('q8');for(let k=0;k<4;k++){const mx=x+w*(.12+k*.25);g.fillStyle='#2a3a1a';rgPoly(g,[[mx,y+h*(.4-mq*.35)],[mx-w*(.04+mq*.03),y+h*.9],[mx+w*(.04+mq*.03),y+h*.9]],1);}c.tag('q8',x+w*.37,y+h*(.45-mq*.3));
@@ -178,6 +222,7 @@ SCN.rg_damyang=c=>{const{g,x,y,w,h,t}=c;const n=c.n;const S=rgS(c,'damyang',()=>
  /* 비 = rain(굴림), 반딧불 = fireflies(볼륨) */const nr=Math.round(n('q7')*50);g.strokeStyle='rgba(200,240,220,.6)';g.lineWidth=2;for(let k=0;k<nr;k++){const rx=x+((k*397)%1000)/1000*w,ry=y+(((k*211)+t*700)%1000)/1000*h;L(g,rx,ry,rx,ry+10);}c.tag('q7',x+w*.75,y+h*.3);
  const ff=Math.round(4+n('vol')*16);for(let k=0;k<ff;k++){g.fillStyle=`rgba(220,255,120,${.4+.6*Math.sin(t*4+k)})`;Ci(g,x+w*(.5+.45*Math.sin(t*.3+k*2.1)),y+h*(.6+.3*Math.sin(t*.4+k*1.3)),4,1);}c.tag('vol',x+w*.5,y+h*.8);};
 /* ================= 곡성: 섬진강 기차마을 증기기관차, 장미공원 ================= */
+/* 노브 → 장면 요소(괄호): pressure(boiler), brass(brass), steam(steam), chug(tracks), departure(signal), puff(whistle puff), chime(chime), valve(valve). release는 음이 남긴 빛·물결이 사라지는 시간 */
 SCN.rg_gokseong=c=>{const{g,x,y,w,h,t}=c;const n=c.n;const S=rgS(c,'gokseong',()=>({st:[],d:0}));const H=rgHits(c,S);const ry=y+h*.72;
  rgSky(g,x,y,w,ry-y,[[0,'#7aa8d0'],[1,'#f0d8b0']]);rgRidge(g,x,w,y+h*.5,h*.18,1.4,'#5a7a6a',ry);rgRidge(g,x,w,y+h*.6,h*.1,2.3,'#3a5a4a',ry);rgHaze(g,x,y+h*.35,w,h*.3,n('spc'),'240,240,250',t);c.tag('spc',x+w*.15,y+h*.45);
  g.fillStyle='#4a7aa0';g.fillRect(x,ry+h*.1,w,h*.06);for(let i=0;i<20;i++){g.fillStyle=i%3?'#c8304a':'#e8607a';Ci(g,x+(i+.5)/20*w,y+h*(.93+(i%3)*.02),h*.022,1);}
@@ -194,6 +239,7 @@ SCN.rg_gokseong=c=>{const{g,x,y,w,h,t}=c;const n=c.n;const S=rgS(c,'gokseong',()
  S.st.forEach(p=>{p.y-=c.dt*h*.22;p.x-=c.dt*w*.05-(p.vx||0)*c.dt;p.l-=c.dt/(.5+n('r')*2.5);const r=h*.03*p.s*(2-p.l);g.fillStyle=p.hue!=null?`hsla(${p.hue},30%,92%,${p.l*.8})`:`rgba(235,235,240,${p.l*.6})`;Ci(g,p.x,p.y,r,1);});S.st=S.st.filter(p=>p.l>0);
  c.tag('q1',tx-w*.055,ry-h*.35);c.tag('q3',tx,ry);c.tag('q6',tx+w*.02,ry-h*.32);c.tag('r',tx-w*.1,ry-h*.45);c.tag('wid',x+w*.5,y+h*.2);};
 /* ================= 구례: 화엄사 종각, 지리산 능선, 산수유, 처마 풍경 ================= */
+/* 노브 → 장면 요소(괄호): strike(striker log), drone(jirisan), hum(bell size), thud(thud), shimmer(moonlight), beat(beat), partials(strike point), wind bells(wind bells). release는 음이 남긴 빛·물결이 사라지는 시간 */
 SCN.rg_gurye=c=>{const{g,x,y,w,h,t}=c;const n=c.n;const S=rgS(c,'gurye',()=>({sw:0}));const H=rgHits(c,S,1.5);
  rgSky(g,x,y,w,h,[[0,'#0c1020'],[1,'#3a3a52']]);const mo=n('q5');rgSun(g,x+w*.84,y+h*.14,h*.05,'#f2ecd0',.15+mo*.7);c.tag('q5',x+w*.84,y+h*.14);
  /* 지리산 겹 능선 = jirisan(여운 길이) */const layers=2+Math.round(n('q2')*4);for(let k=0;k<layers;k++)rgRidge(g,x,w,y+h*(.38+k*.07),h*(.2-k*.025),1.1+k*.7,`rgb(${30+k*12},${36+k*12},${60+k*10})`,y+h);c.tag('q2',x+w*.2,y+h*.35);
@@ -209,20 +255,35 @@ SCN.rg_gurye=c=>{const{g,x,y,w,h,t}=c;const n=c.n;const S=rgS(c,'gurye',()=>({sw
  const beat=.5+.5*Math.sin(t*(.4+n('q6')*4));H.slice(-3).forEach(q=>{rgRing(g,bx,by+bh*.5,bw*(1.1+q.a*1.2),q.l*(.15+.35*beat),'255,235,190',3);});c.tag('q6',bx+bw*1.8,by);c.tag('r',bx-bw*2,by+bh*.3);
  /* 쿵 = thud: 땅 물결 */H.forEach(q=>{if(q.a<1){g.strokeStyle=`rgba(200,180,140,${(1-q.a)*n('q4')})`;g.lineWidth=4;g.beginPath();g.ellipse(bx,y+h*.92,q.a*w*.5,q.a*h*.04,0,0,Math.PI*2);g.stroke();}});c.tag('q4',bx,y+h*.92);
  c.tag('wid',x+w*.1,y+h*.8);H.forEach(q=>{g.fillStyle=`rgba(255,240,200,${q.l*.6})`;Ci(g,x+w*rgU(c,q.n),y+h*.8-q.a*h*.1,5,1);});};
-/* ================= 고흥: 나로우주센터 발사대, 로켓, 궤도, 인공위성 ================= */
-SCN.rg_goheung=c=>{const{g,x,y,w,h,t}=c;const n=c.n;const S=rgS(c,'goheung',()=>({r:[],sm:[]}));const H=rgHits(c,S);const gy=y+h*.82;
- rgSky(g,x,y,w,gy-y,[[0,'#050818'],[1,'#2a3a6a']]);rgStars(g,x,y,w,h*.6,20+Math.round(n('q4')*70),t,.2+n('q4')*.8);c.tag('q4',x+w*.15,y+h*.1);rgHaze(g,x,y+h*.4,w,h*.3,n('spc'),'150,170,220',t);c.tag('spc',x+w*.85,y+h*.5);
- /* 궤도 고리와 인공위성 = orbit, satellites */const oy=y+h*.25;g.strokeStyle='rgba(150,200,255,.35)';g.lineWidth=3;g.beginPath();g.ellipse(x+w*.6,oy,w*.35,h*.08,0,0,Math.PI*2);g.stroke();
- const ns=Math.round(n('q7')*4);for(let k=0;k<ns;k++){const a=t*.4+k*Math.PI*2/Math.max(1,ns);g.fillStyle='#e0e8ff';g.fillRect(x+w*.6+Math.cos(a)*w*.35-6,oy+Math.sin(a)*h*.08-4,12,8);g.fillStyle='#4a7ad0';g.fillRect(x+w*.6+Math.cos(a)*w*.35-14,oy+Math.sin(a)*h*.08-2,28,4);}c.tag('q7',x+w*.95,oy);
- H.forEach(q=>{const len=(.2+n('q2')*1.2)*q.l;g.strokeStyle=`hsla(${rgHue(q.n)},90%,70%,${q.l})`;g.lineWidth=5;g.beginPath();g.ellipse(x+w*.6,oy,w*.35,h*.08,0,q.s*6,q.s*6+len*Math.PI*2*Math.min(1,q.a));g.stroke();});c.tag('q2',x+w*.3,oy+h*.06);c.tag('r',x+w*.6,oy-h*.08);
- /* 땅·바다, 땅 울림 = rumble */const rm=H.length?H[H.length-1].l*n('q8'):0;const sh=Math.sin(t*40)*h*.008*rm;g.fillStyle='#1a2a3a';g.fillRect(x,gy+sh,w,y+h-gy);g.fillStyle='#2a4a6a';g.fillRect(x+w*.65,gy+sh,w*.35,h*.05);c.tag('q8',x+w*.3,gy+h*.08);
- /* 발사대와 탑, 코일 = coils */const tx=x+w*.28;g.strokeStyle='#8a8a9a';g.lineWidth=4;g.strokeRect(tx-w*.025,gy-h*.55+sh,w*.05,h*.55);const nc=3+Math.round(n('q3')*12);g.strokeStyle='#c8c8d8';g.lineWidth=3;g.beginPath();for(let i=0;i<=nc*12;i++){const u=i/(nc*12);g.lineTo(tx+w*.045+Math.sin(u*nc*Math.PI*2)*w*.012,gy-h*.55*u+sh);}g.stroke();c.tag('q3',tx+w*.05,gy-h*.3);
- /* 발사대 흔들림 = launch pad */const pd=n('q6')*(H.length?H[H.length-1].l:0);g.fillStyle='#5a5a6a';g.fillRect(tx-w*.05,gy-h*.03+Math.sin(t*30)*h*.006*pd*3,w*.2,h*.03);c.tag('q6',tx+w*.05,gy-h*.02);
- /* 로켓: 음마다 솟고 불꽃 = rocket, 점화 연기 = ignition */const rx=tx+w*.08;const last=H.length?H[H.length-1]:null;const up=last?Math.min(1,last.a*.6)*h*.25:0;const ry=gy-h*.45+sh-up;g.fillStyle='#e9e9ee';g.fillRect(rx-w*.015,ry,w*.03,h*.42);g.fillStyle='#c83a2a';rgPoly(g,[[rx-w*.015,ry],[rx+w*.015,ry],[rx,ry-h*.06]],1);
- if(last){const fl=h*(.05+n('q1')*.18)*last.l;g.fillStyle=`rgba(255,${160+Math.random()*80},60,.9)`;rgPoly(g,[[rx-w*.014,ry+h*.42],[rx+w*.014,ry+h*.42],[rx,ry+h*.42+fl]],1);for(let k=0;k<2+n('q5')*6;k++)S.sm.push({x:rx+(Math.random()-.5)*w*.05,y:gy-h*.02,vx:(Math.random()-.5)*w*.25*(.3+n('wid')*1.4),l:1});}
- S.sm.forEach(p=>{p.l-=c.dt*.5;p.x+=p.vx*c.dt;p.y-=c.dt*h*.03;g.fillStyle=`rgba(220,220,225,${p.l*.4})`;Ci(g,p.x,p.y,h*.04*(2-p.l),1);});S.sm=S.sm.filter(p=>p.l>0).slice(-120);c.tag('q1',rx,ry+h*.45);c.tag('q5',rx+w*.1,gy-h*.04);
- /* 비콘 = beacon(볼륨) */rgLamp(g,tx,gy-h*.56,h*.014,n('vol')*(.5+.5*Math.sin(t*4)),'255,60,60');c.tag('vol',tx,gy-h*.56);c.tag('wid',x+w*.6,y+h*.4);};
+/* ================= 고흥: 나로우주센터의 장난감 로켓(둥근 몸통, 동그란 창, 작은 날개), 발사대 용수철, 별, 거품 연기 =================
+   노브 → 장면: launch 음마다 로켓이 뛰어오르는 높이, vibrato 로켓이 좌우로 살랑, tone 동그란 창 색, bubbles 꽁무니에서 오르는 거품 수,
+   blip 발사대의 카운트다운 불 셋(3·2·1), boing 내려앉을 때 몸통이 눌렸다 늘어나는 출렁, glide 로켓이 다음 음 자리로 미끄러지는 빠르기와 점선 궤적,
+   landing 발사대 아래 용수철, release 연기 구름이 사라지는 시간, sky 하늘 안개, spread 음에 따라 로켓이 오가는 폭, beacon 달 밝기 */
+SCN.rg_goheung=c=>{const{g,x,y,w,h,t}=c;const n=c.n;const S=rgS(c,'goheung',()=>({rx:.5,hop:0,hv:0,sq:0,sv:0,pf:[],bb:[],cd:0,tr:[]}));const H=rgHits(c,S);const gy=y+h*.84;
+ rgSky(g,x,y,w,gy-y,[[0,'#1a1440'],[1,'#3a3a8a']]);rgStars(g,x,y,w,h*.7,40,t,.75);
+ /* 달 = beacon */const mo=n('vol');g.fillStyle=`rgba(255,240,190,${.35+mo*.65})`;Ci(g,x+w*.86,y+h*.18,h*.07,1);g.fillStyle='#1a1440';Ci(g,x+w*.885,y+h*.165,h*.06,1);c.tag('vol',x+w*.86,y+h*.18);
+ rgHaze(g,x,y+h*.3,w,h*.35,n('spc')*.5,'200,190,255',t);c.tag('spc',x+w*.12,y+h*.4);
+ /* 땅과 발사대: 용수철(landing)이 받침을 들고 있다 */g.fillStyle='#2a2050';g.fillRect(x,gy,w,y+h-gy);
+ c.fresh.forEach(e=>{S.tg=rgU(c,e.n);if(S.hop<h*.04)S.hv=Math.max(S.hv,h*(.4+n('q1')*.9));S.cd=1;for(let k=0;k<4;k++)S.pf.push({x:0,y:0,vx:(Math.random()-.5)*w*.1,vy:-Math.random()*h*.04,r:h*(.012+Math.random()*.018),l:1});});
+ S.rx+=((S.tg??.5)-S.rx)*Math.min(1,c.dt*(1.5+(1-n('q7'))*12));const px=x+w*S.rx,pw=w*.1;
+ S.hv-=h*3.2*c.dt;S.hop=Math.min(h*.4,Math.max(0,S.hop+S.hv*c.dt));if(S.hop===0&&S.hv<0){if(S.hv<-h*.3)S.sv-=S.hv*.004*(.3+n('q6')*1.5);S.hv=0;}
+ S.sv+=(-S.sq*90-S.sv*(14-n('q6')*10))*c.dt;S.sq+=S.sv*c.dt;const sq=gjK(S.sq,-.35,.35);
+ const ls=n('q8'),spH=h*(.03+ls*.06)*(1-Math.max(0,sq)*1.2);g.strokeStyle='#c8c0ff';g.lineWidth=3;g.beginPath();for(let i=0;i<=24;i++){const u=i/24;g.lineTo(px+Math.sin(u*Math.PI*8)*pw*.25,gy-spH*u);}g.stroke();c.tag('q8',px+pw*.3,gy-spH*.5);
+ const py=gy-spH;g.fillStyle='#8a80c8';rr(g,px-pw*.5,py-h*.025,pw,h*.025,h*.01,1);
+ /* 카운트다운 불 셋 = blip */S.cd=Math.max(0,S.cd-c.dt*1.6);for(let k=0;k<3;k++){const on=n('q5')>.02&&S.cd>(2-k)/3*.9;g.fillStyle=on?['#ff6060','#ffd060','#60ff90'][k]:'#4a4080';Ci(g,px-pw*.3+k*pw*.3,py-h*.012,h*.008*(1+n('q5')),1);}c.tag('q5',px,py-h*.012);
+ /* 로켓: 둥근 몸통, 빨간 둥근 코, 동그란 창(tone), 작은 날개, 출렁(boing)으로 눌렸다 늘어남, 살랑(vibrato) */
+ const sway=Math.sin(t*6)*n('q2')*.12;const bw=h*.075*(1+sq*.6),bh=h*.16*(1-sq*.5);const cx=px,cy=py-h*.025-S.hop-bh*.55;
+ g.save();g.translate(cx,cy);g.rotate(sway);g.fillStyle='#ff7a6a';g.beginPath();g.moveTo(-bw*.9,bh*.3);g.lineTo(-bw*1.35,bh*.62);g.lineTo(-bw*.6,bh*.55);g.fill();g.beginPath();g.moveTo(bw*.9,bh*.3);g.lineTo(bw*1.35,bh*.62);g.lineTo(bw*.6,bh*.55);g.fill();
+ g.fillStyle='#f4f0ff';g.beginPath();g.ellipse(0,0,bw,bh*.62,0,0,Math.PI*2);g.fill();g.fillStyle='#ff5a5a';g.beginPath();g.ellipse(0,-bh*.42,bw*.62,bh*.26,0,Math.PI,0);g.fill();
+ const tc=n('q3');g.fillStyle='#6a60b0';Ci(g,0,-bh*.04,bw*.5,1);g.fillStyle=`hsl(${190+tc*140},90%,${60+tc*15}%)`;Ci(g,0,-bh*.04,bw*.36,1);g.fillStyle='rgba(255,255,255,.8)';Ci(g,-bw*.12,-bh*.12,bw*.1,1);g.restore();
+ c.tag('q3',cx,cy);c.tag('q2',cx+bw*1.4,cy);c.tag('q6',cx-bw*1.4,cy+bh*.3);c.tag('q1',cx,cy-bh*.7);
+ /* 불꽃과 거품: 뛰는 동안 꽁무니 불꽃, 거품(bubbles)이 보글보글 오름 */if(S.hop>h*.01){g.fillStyle='#ffd060';g.beginPath();g.ellipse(cx,cy+bh*.66,bw*.4,bh*.22*(1+Math.sin(t*40)*.2),0,0,Math.PI*2);g.fill();g.fillStyle='#ff8040';g.beginPath();g.ellipse(cx,cy+bh*.62,bw*.24,bh*.12,0,0,Math.PI*2);g.fill();}
+ if(Math.random()<c.dt*(1+n('q4')*30)*(S.hop>h*.01||H.length?1:.15))S.bb.push({x:cx+(Math.random()-.5)*bw,y:cy+bh*.7,r:h*(.006+Math.random()*.014),l:1,ph:Math.random()*6});
+ S.bb.forEach(b=>{b.l-=c.dt*.6;b.y-=h*.18*c.dt;b.x+=Math.sin(t*5+b.ph)*w*.0015;g.strokeStyle=`rgba(200,230,255,${b.l})`;g.lineWidth=2;Ci(g,b.x,b.y,b.r,0);});S.bb=S.bb.filter(b=>b.l>0).slice(-60);c.tag('q4',cx+bw*1.2,cy+bh*.2);
+ /* 연기 구름(release), 궤적 점선(glide) */S.pf.forEach(p=>{if(!p.x){p.x=cx;p.y=py;}p.l-=c.dt/(.6+n('r')*3);p.x+=p.vx*c.dt;p.y+=p.vy*c.dt;g.fillStyle=`rgba(240,236,255,${p.l*.7})`;Ci(g,p.x,p.y,p.r*(2-p.l),1);});S.pf=S.pf.filter(p=>p.l>0).slice(-80);c.tag('r',px+pw,py);
+ S.tr.push([cx,cy]);if(S.tr.length>60)S.tr.shift();if(n('q7')>.03){g.fillStyle=`rgba(255,220,150,${.3+n('q7')*.5})`;S.tr.forEach((p,i)=>{if(i%4===0)Ci(g,p[0],p[1]+bh*.7,2+n('q7')*2,1);});}c.tag('q7',px-pw,py-h*.2);c.tag('wid',x+w*.5,gy+h*.08);};
 /* ================= 보성: 녹차밭 계단, 편백, 찻잔들, 김 ================= */
+/* 노브 → 장면 요소(괄호): dcw(sunlight), window(terraces), decay(tea level), breath(steam), detune(glaze), drift(ripples), octave(cups), sustain(mist). release는 음이 남긴 빛·물결이 사라지는 시간 */
 SCN.rg_boseong=c=>{const{g,x,y,w,h,t}=c;const n=c.n;const S=rgS(c,'boseong',()=>({}));const H=rgHits(c,S);
  const sk=n('vol');rgSky(g,x,y,w,h*.3,[[0,`rgb(${120+sk*80},${170+sk*60},${200+sk*40})`],[1,'#e8f0d8']]);c.tag('vol',x+w*.5,y+h*.05);
  /* 차밭 계단: 줄 수 = terraces */const rows=5+Math.round(n('q2')*7);for(let r=0;r<rows;r++){const base=y+h*(.22+r*(.5/rows));const glow=H.reduce((a,q)=>((q.n%rows)+rows)%rows===r?Math.max(a,q.l):a,0);g.fillStyle=`rgb(${40+glow*80},${110+r*6+glow*80},${50+glow*40})`;g.beginPath();g.moveTo(x,base);for(let i=0;i<=30;i++){const u=i/30;g.lineTo(x+u*w,base+Math.sin(u*5+r*.7)*h*.02);}g.lineTo(x+w,base+h*.04);g.lineTo(x,base+h*.04);g.fill();}c.tag('q2',x+w*.2,y+h*.35);
@@ -237,6 +298,7 @@ SCN.rg_boseong=c=>{const{g,x,y,w,h,t}=c;const n=c.n;const S=rgS(c,'boseong',()=>
   if(n('q4')>.03){for(let k=0;k<3;k++){const st=(t*.6+k/3+i*.2)%1;g.strokeStyle=`rgba(255,255,255,${(1-st)*n('q4')})`;g.lineWidth=3;g.beginPath();g.moveTo(cx+Math.sin(st*6+k)*R*.3,cy-R*.7-st*h*.12);g.lineTo(cx+Math.sin(st*6+k+1)*R*.3,cy-R*.7-st*h*.12-h*.02);g.stroke();}}}
  c.tag('q7',x+w*.5,y+h*.95);c.tag('q3',x+w*.5,y+h*.8);c.tag('q5',x+w*.35,y+h*.88);c.tag('q6',x+w*.62,y+h*.8);c.tag('q1',x+w*.42,y+h*.82);c.tag('q4',x+w*.5,y+h*.7);c.tag('r',x+w*.3,y+h*.86);c.tag('wid',x+w*.9,y+h*.86);};
 /* ================= 화순: 고인돌 유적 ================= */
+/* 노브 → 장면 요소(괄호): knock(capstone), drone(shadows), sub(earth), grit(dust), tone(sunset), flicker(fireflies), echo(dolmens), drop(hill). release는 음이 남긴 빛·물결이 사라지는 시간 */
 SCN.rg_hwasun=c=>{const{g,x,y,w,h,t}=c;const n=c.n;const S=rgS(c,'hwasun',()=>({d:[]}));const H=rgHits(c,S);const gy=y+h*.68;
  const ss=n('q5');rgSky(g,x,y,w,gy-y,[[0,'#3a2a4a'],[.7,`rgb(${180+ss*60},${100+ss*30},${70})`],[1,'#f0b070']]);rgSun(g,x+w*.2,gy-h*.1,h*(.04+n('vol')*.04),'#ffd890',.3+n('vol')*.6);c.tag('q5',x+w*.5,y+h*.12);c.tag('vol',x+w*.2,gy-h*.1);
  /* 언덕 = hill */rgRidge(g,x,w,gy,h*(.04+n('q8')*.2),1.6,'#4a3a3a',gy+2);c.tag('q8',x+w*.7,gy-h*(.05+n('q8')*.15));
@@ -250,6 +312,7 @@ SCN.rg_hwasun=c=>{const{g,x,y,w,h,t}=c;const n=c.n;const S=rgS(c,'hwasun',()=>({
  c.tag('q7',x+w*.5,gy+h*.05);c.tag('q1',x+w*.35,gy-h*.15);c.tag('q2',x+w*.6,gy+h*.08);c.tag('q4',x+w*.45,gy-h*.05);c.tag('r',x+w*.65,gy-h*.15);c.tag('wid',x+w*.1,gy+h*.05);
  /* 반딧불 = fireflies(맥놀이) */for(let k=0;k<Math.round(n('q6')*16);k++){g.fillStyle=`rgba(230,255,140,${.4+.6*Math.sin(t*(3+n('q6')*6)+k)})`;Ci(g,x+w*(.5+.45*Math.sin(t*.2+k*2.3)),gy-h*(.05+.1*Math.sin(t*.3+k)),4,1);}c.tag('q6',x+w*.8,gy-h*.08);};
 /* ================= 장흥: 정남진 전망대와 나침반 ================= */
+/* 노브 → 장면 요소(괄호): heading(needle), swing(beam), settle(tower), spin(ticks), tone(sun), twin(twin needle), jitter(spring), center(anchor). release는 음이 남긴 빛·물결이 사라지는 시간 */
 SCN.rg_jangheung=c=>{const{g,x,y,w,h,t}=c;const n=c.n;const S=rgS(c,'jangheung',()=>({ang:0,tgt:0,a2:0}));const H=rgHits(c,S);const sea=y+h*.42;
  const sk=n('vol');rgSky(g,x,y,w,sea-y,[[0,`rgb(${30+sk*60},${60+sk*80},${110+sk*80})`],[1,'#b0d0e8']]);rgSun(g,x+w*.12,y+h*.12,h*.04,'#fff2c0',.2+n('q5')*.7);c.tag('q5',x+w*.12,y+h*.12);c.tag('vol',x+w*.4,y+h*.06);
  rgSky(g,x,sea,w,y+h-sea,[[0,'#3a70a0'],[1,'#0a2a4a']]);rgHaze(g,x,sea-h*.1,w,h*.2,n('spc'),'230,240,255',t);c.tag('spc',x+w*.6,sea-h*.05);
@@ -263,6 +326,7 @@ SCN.rg_jangheung=c=>{const{g,x,y,w,h,t}=c;const n=c.n;const S=rgS(c,'jangheung',
  if(n('q6')>.05)draw(S.ang+.08+n('q6')*.3,'rgba(255,200,60,.85)',.6);draw(S.ang,'#c83a2a',.8);g.fillStyle='#333';Ci(g,cx,cy,6,1);c.tag('q1',cx+Math.cos(S.ang)*rx*.5,cy+Math.sin(S.ang)*ry*.5);c.tag('q6',cx,cy-ry*.5);c.tag('wid',cx-rx,cy);
  H.slice(-3).forEach(q=>rgRing(g,cx,cy,rx*.3*(1+q.a*1.2),q.l*.35,'255,250,220',3));c.tag('r',cx+rx*.4,cy-ry*.7);};
 /* ================= 강진: 고려청자 매병, 상감 학과 구름, 가마 ================= */
+/* 노브 → 장면 요소(괄호): mallet(kiln sparks), ring(glow), thickness(vase), crackle(crackle), glaze(glaze), beat(cranes), rub(clouds), octave bowl(kiln). release는 음이 남긴 빛·물결이 사라지는 시간 */
 SCN.rg_gangjin=c=>{const{g,x,y,w,h,t}=c;const n=c.n;const S=rgS(c,'gangjin',()=>({sp:[]}));const H=rgHits(c,S);
  rgSky(g,x,y,w,h,[[0,'#1a1410'],[1,'#3a2418']]);rgHaze(g,x,y+h*.1,w,h*.5,n('spc'),'120,90,70',t);c.tag('spc',x+w*.15,y+h*.3);
  /* 가마 불 = kiln(위 옥타브 사발), fire(볼륨) */const kf=n('q8'),fv=n('vol');for(let k=0;k<12;k++){const fx=x+w*(.04+k*.085),fh=h*(.05+.05*Math.sin(t*5+k))*(1+kf*3);g.fillStyle=`rgba(255,${100+((k*37)%80)},40,${.3+fv*.6})`;rgPoly(g,[[fx-w*.03,y+h],[fx,y+h-fh],[fx+w*.03,y+h]],1);}c.tag('q8',x+w*.2,y+h*.9);c.tag('vol',x+w*.8,y+h*.93);
@@ -275,6 +339,7 @@ SCN.rg_gangjin=c=>{const{g,x,y,w,h,t}=c;const n=c.n;const S=rgS(c,'gangjin',()=>
  for(let k=0;k<4;k++){const drift=((t*.05*(.2+n('q7')*3)+k*.25)%1);const px=cx-W2*.8+drift*W2*1.6,py=top+h*(.6+(k%2)*.08);g.strokeStyle='rgba(240,236,220,.7)';g.lineWidth=3;g.beginPath();g.arc(px,py,8,Math.PI,0);g.arc(px+16,py,8,Math.PI,0);g.stroke();}c.tag('q7',cx,top+h*.62);
  H.slice(-3).forEach(q=>rgRing(g,cx,top+h*.42,W2*(1.1+q.a*.8),q.l*.35,'220,255,230',3));c.tag('r',cx+W2*1.3,top+h*.3);};
 /* ================= 해남: 땅끝탑, 바위와 파도, 등대 ================= */
+/* 노브 → 장면 요소(괄호): waves(waves), resonance(horizon), harmonics(tower), spray(rocks), tide(tide), pebbles(pebbles), gusts(sunset), beam(lighthouse). release는 음이 남긴 빛·물결이 사라지는 시간 */
 SCN.rg_haenam=c=>{const{g,x,y,w,h,t}=c;const n=c.n;const S=rgS(c,'haenam',()=>({cr:[],sp:[]}));const H=rgHits(c,S);const sea=y+h*.55;
  const hz=n('q2');rgSky(g,x,y,w,sea-y,[[0,'#3a2a5a'],[.6,`rgb(${180+hz*70},${110+hz*60},90)`],[1,'#ffd8a0']]);const sd=n('q7');rgSun(g,x+w*.55,sea-h*(.15-sd*.15),h*.06,'#ffe0a0',.5);c.tag('q2',x+w*.3,sea-h*.1);c.tag('q7',x+w*.55,sea-h*(.15-sd*.15));
  /* 등대 = lighthouse(청현) */const lhx=x+w*.92,lhy=sea-h*.12;g.fillStyle='#e9e9e9';g.fillRect(lhx-4,lhy,8,h*.1);const lb=n('q8');g.fillStyle=`rgba(255,240,180,${.1+lb*.35})`;const la=t*1.2;rgPoly(g,[[lhx,lhy],[lhx+Math.cos(la)*w*.3,lhy+Math.sin(la)*h*.06-h*.04],[lhx+Math.cos(la)*w*.3,lhy+Math.sin(la)*h*.06+h*.04]],1);rgLamp(g,lhx,lhy,5,.4+lb*.6);c.tag('q8',lhx,lhy);
@@ -287,6 +352,7 @@ SCN.rg_haenam=c=>{const{g,x,y,w,h,t}=c;const n=c.n;const S=rgS(c,'haenam',()=>({
  g.fillStyle='#4a3a32';g.fillRect(x+w*.28,y+h*.92,w*.72,h*.08);for(let k=0;k<20;k++){const jg=H.length?Math.sin(t*30+k)*2*n('q6'):0;g.fillStyle=['#8a7a6a','#6a5a4a','#a89888'][k%3];Ci(g,x+w*(.3+k*.035),y+h*.93+jg,5,1);}c.tag('q6',x+w*.6,y+h*.93);
  rgHaze(g,x,sea-h*.15,w,h*.3,n('spc'),'255,220,200',t);c.tag('spc',x+w*.8,sea-h*.15);};
 /* ================= 영암: 월출산 봉우리와 구름다리, 달, 정자 ================= */
+/* 노브 → 장면 요소(괄호): pluck(peaks), sustain(moonlight), echo(cloud bridge), echo time(pavilion), vibrato(mist), pick noise(pines), bend(moon), interval(stars). release는 음이 남긴 빛·물결이 사라지는 시간 */
 SCN.rg_yeongam=c=>{const{g,x,y,w,h,t}=c;const n=c.n;const S=rgS(c,'yeongam',()=>({}));const H=rgHits(c,S);
  rgSky(g,x,y,w,h,[[0,'#0a1028'],[1,'#3a3050']]);rgStars(g,x,y,w,h*.5,15+Math.round(n('q8')*60),t,.2+n('q8')*.8);c.tag('q8',x+w*.1,y+h*.08);
  /* 달: 높이 = moon(추성), 달빛 남음 = moonlight */const mh=n('q7');const mx=x+w*.78,my=y+h*(.45-mh*.35);rgSun(g,mx,my,h*.06,'#f6f0d8',.2+n('q2')*.7);c.tag('q7',mx,my);c.tag('q2',mx-h*.12,my+h*.05);
@@ -298,6 +364,7 @@ SCN.rg_yeongam=c=>{const{g,x,y,w,h,t}=c;const n=c.n;const S=rgS(c,'yeongam',()=>
  for(let k=0;k<3;k++)rgLamp(g,px-w*.04+k*w*.04,py-h*.08,5,n('vol'),'255,160,90');c.tag('vol',px,py-h*.06);
  /* 가야금 열두 줄이 땅 위에 빛줄로: 음마다 그 줄이 떨린다 */g.fillStyle='#4a3020';g.fillRect(x,y+h*.88,w,h*.12);for(let i=0;i<12;i++){const sy=y+h*(.895+i*.0085);const hit=H.reduce((a,q)=>((q.n%12)+12)%12===i?Math.max(a,q.l):a,0);g.strokeStyle=`rgba(255,240,200,${.35+hit*.65})`;g.lineWidth=2;g.beginPath();for(let k=0;k<=30;k++){const u=k/30;g.lineTo(x+w*(.5+(u-.5)*(.6+n('wid')*.4)),sy+Math.sin(u*Math.PI)*Math.sin(t*40+i)*hit*4);}g.stroke();}c.tag('wid',x+w*.9,y+h*.93);c.tag('r',x+w*.5,y+h*.9);};
 /* ================= 무안: 회산 백련지 ================= */
+/* 노브 → 장면 요소(괄호): drop height(drop height), depth(pond depth), rain(rain), chirp(ripples), splash(splash), lily pad(lily pads), scatter(dragonflies), echo(lotus). release는 음이 남긴 빛·물결이 사라지는 시간 */
 SCN.rg_muan=c=>{const{g,x,y,w,h,t}=c;const n=c.n;const S=rgS(c,'muan',()=>({dr:[],rip:[]}));const H=rgHits(c,S);
  const dp=n('q2');rgSky(g,x,y,w,h,[[0,`rgb(${70-dp*40},${120-dp*60},${110-dp*50})`],[1,`rgb(${10},${40-dp*20},${40-dp*15})`]]);c.tag('q2',x+w*.5,y+h*.06);rgHaze(g,x,y,w,h*.5,n('spc')*.8,'220,250,240',t);c.tag('spc',x+w*.2,y+h*.15);
  /* 연잎 = lily pads */const ps=.7+n('q6')*.8;[[.15,.3,.1],[.42,.22,.07],[.72,.34,.11],[.27,.7,.11],[.56,.62,.09],[.86,.74,.08],[.1,.88,.08]].forEach(([u,v,r])=>{g.fillStyle='#2f6a3a';g.beginPath();g.arc(x+u*w,y+v*h,r*h*ps,.3,Math.PI*2-.1);g.lineTo(x+u*w,y+v*h);g.fill();});c.tag('q6',x+w*.72,y+h*.34);
@@ -309,6 +376,7 @@ SCN.rg_muan=c=>{const{g,x,y,w,h,t}=c;const n=c.n;const S=rgS(c,'muan',()=>({dr:[
  c.tag('q1',x+w*.5,fall-h*(.1+n('q1')*.5));c.tag('q3',x+w*.8,y+h*.2);c.tag('q4',x+w*.35,fall);c.tag('q5',x+w*.6,fall-h*.05);c.tag('r',x+w*.45,fall+h*.05);c.tag('wid',x+w*.9,fall);
  /* 잠자리 = dragonflies(크기 흩어짐: 불규칙 비행) */for(let k=0;k<3;k++){const er=n('q7');const fx=x+w*(.5+.4*Math.sin(t*.5+k*2)+er*.05*Math.sin(t*9+k)),fy=y+h*(.4+.15*Math.sin(t*.7+k)+er*.05*Math.sin(t*11+k));g.strokeStyle='#4ad0ff';g.lineWidth=3;L(g,fx-12,fy,fx+12,fy);g.fillStyle='rgba(200,240,255,.6)';g.fillRect(fx-10,fy-6,8,4);g.fillRect(fx+2,fy-6,8,4);}c.tag('q7',x+w*.5,y+h*.4);};
 /* ================= 함평: 유채꽃밭과 나비 ================= */
+/* 노브 → 장면 요소(괄호): arp(canola), shimmer(sunshine), sparkle(field), dew(dew), wingbeat(wings), flap depth(hills), flight(flight), nectar(nectar). release는 음이 남긴 빛·물결이 사라지는 시간 */
 SCN.rg_hampyeong=c=>{const{g,x,y,w,h,t}=c;const n=c.n;const S=rgS(c,'hampyeong',()=>({b:[]}));const H=rgHits(c,S);
  const ss=n('q2');rgSky(g,x,y,w,h*.5,[[0,`rgb(${110+ss*100},${160+ss*70},230)`],[1,'#f0f0c0']]);rgSun(g,x+w*.85,y+h*.12,h*(.03+n('vol')*.04),'#fff2b0',.3+n('vol')*.6);c.tag('q2',x+w*.5,y+h*.1);c.tag('vol',x+w*.85,y+h*.12);
  /* 언덕 = hills(공명판) */rgRidge(g,x,w,y+h*.5,h*(.04+n('q6')*.18),1.3,'#7ab060',y+h);c.tag('q6',x+w*.3,y+h*.42);rgHaze(g,x,y+h*.35,w,h*.2,n('spc'),'255,255,230',t);c.tag('spc',x+w*.6,y+h*.4);
@@ -321,6 +389,7 @@ SCN.rg_hampyeong=c=>{const{g,x,y,w,h,t}=c;const n=c.n;const S=rgS(c,'hampyeong',
   const fl=Math.abs(Math.sin(t*(4+n('q5')*20)+b.ph));const ws=h*.06;g.fillStyle=`hsl(${b.hue},85%,60%)`;g.beginPath();g.ellipse(bx-ws*.6*fl,by,ws*fl+2,ws*.8,-.3,0,Math.PI*2);g.fill();g.beginPath();g.ellipse(bx+ws*.6*fl,by,ws*fl+2,ws*.8,.3,0,Math.PI*2);g.fill();g.fillStyle='#222';g.fillRect(bx-2,by-ws*.6,4,ws*1.2);});
  const lb=S.b[S.b.length-1];c.tag('q5',lb?x+w*lb.u:x+w*.5,y+h*.4);c.tag('q7',x+w*.3,y+h*.3);c.tag('r',x+w*.7,y+h*.3);};
 /* ================= 영광: 법성포 굴비 덕장, 목탁(나무 물고기), 갈매기 ================= */
+/* 노브 → 장면 요소(괄호): voice(fish), overtone(mouth), focus(scales), melody(gulls), vowel(racks), sweep(swing), growl(big fish), breath(boats). release는 음이 남긴 빛·물결이 사라지는 시간 */
 SCN.rg_yeonggwang=c=>{const{g,x,y,w,h,t}=c;const n=c.n;const S=rgS(c,'yeonggwang',()=>({sw:Array(10).fill(0),v:Array(10).fill(0)}));const H=rgHits(c,S);
  rgSky(g,x,y,w,h*.55,[[0,'#9ac0e0'],[1,'#e9e0c8']]);rgSun(g,x+w*.12,y+h*.12,h*.05,'#fff0c0',.3+n('vol')*.6);c.tag('vol',x+w*.12,y+h*.12);rgHaze(g,x,y+h*.3,w,h*.25,n('spc'),'255,250,240',t);c.tag('spc',x+w*.5,y+h*.35);
  /* 갈매기 = gulls */const ng=Math.round(n('q4')*7);for(let k=0;k<ng;k++){const gx=x+w*((t*.03+k*.17)%1.1),gyy=y+h*(.1+(k%3)*.06)+Math.sin(t*2+k)*h*.01;const fl=Math.sin(t*6+k)*8;g.strokeStyle='#f8f8f8';g.lineWidth=4;L(g,gx-14,gyy-fl,gx,gyy);L(g,gx,gyy,gx+14,gyy-fl);}c.tag('q4',x+w*.4,y+h*.15);
@@ -334,6 +403,7 @@ SCN.rg_yeonggwang=c=>{const{g,x,y,w,h,t}=c;const n=c.n;const S=rgS(c,'yeonggwang
  c.tag('q1',x+w*.5,pole+h*.3);c.tag('q2',x+w*.6,pole+h*.5);c.tag('q3',x+w*.4,pole+h*.25);c.tag('q6',x+w*.7,pole+h*.2);c.tag('q7',x+w*.44,pole+h*.35);c.tag('r',x+w*.3,pole+h*.4);c.tag('wid',x+w*.9,pole+h*.3);
  H.forEach(q=>{const k=Math.floor(rgU(c,q.n)*rope)%rope;rgRing(g,x+w*(.1+k*.085),pole+h*.3,h*(.04+q.a*.1),q.l*.6,'255,240,200',3);});};
 /* ================= 장성: 장성호 출렁다리, 백양사 단풍 ================= */
+/* 노브 → 장면 요소(괄호): leaves(maples), pad(sky), drift(boat), gusts(bridge sway), crunch(falling leaves), ring(temple), air(wind), reflection(reflection). release는 음이 남긴 빛·물결이 사라지는 시간 */
 SCN.rg_jangseong=c=>{const{g,x,y,w,h,t}=c;const n=c.n;const S=rgS(c,'jangseong',()=>({lv:[]}));const H=rgHits(c,S);const lk=y+h*.6;
  const sk=n('q2');rgSky(g,x,y,w,lk-y,[[0,`rgb(${90+sk*100},${120+sk*90},${160+sk*70})`],[1,'#f0c090']]);c.tag('q2',x+w*.5,y+h*.06);
  /* 단풍 산 = maples(활 압력: 붉기) */const mr=n('q1');rgRidge(g,x,w,y+h*.4,h*.18,1.2,`rgb(${120+mr*100},${70-mr*30},${40})`,lk);rgRidge(g,x,w,y+h*.5,h*.12,2.4,`rgb(${150+mr*90},${80-mr*40},${30})`,lk);c.tag('q1',x+w*.25,y+h*.35);
@@ -346,6 +416,7 @@ SCN.rg_jangseong=c=>{const{g,x,y,w,h,t}=c;const n=c.n;const S=rgS(c,'jangseong',
  /* 지는 잎: 수 = falling leaves(차오름), 바람 = wind(송진), 음마다 그 자리에서 잎이 쏟아진다 */const nl=6+Math.round(n('q5')*40);while(S.lv.length<nl)S.lv.push({x:Math.random(),y:Math.random(),s:.5+Math.random()});S.lv.length=nl;c.fresh.forEach(e=>{for(let k=0;k<6;k++)S.lv.push({x:rgU(c,e.n)+(Math.random()-.5)*.1,y:.1,s:.6+Math.random(),hot:1});});
  S.lv.forEach(l=>{l.y+=c.dt*.06*l.s;l.x+=c.dt*(.01+n('q7')*.15)*Math.sin(t+l.s*9)+c.dt*n('q7')*.08;if(l.y>1){l.y=0;l.x=Math.random();l.hot=0;}if(l.x>1)l.x-=1;g.fillStyle=l.hot?'#ffd040':`rgb(${200+mr*55},${60+l.s*40},30)`;g.fillRect(x+l.x*w,y+l.y*h,6,5);});S.lv=S.lv.slice(-140);c.tag('q5',x+w*.6,y+h*.25);c.tag('q7',x+w*.45,y+h*.2);c.tag('r',x+w*.5,y+h*.45);c.tag('wid',x+w*.85,y+h*.3);};
 /* ================= 완도: 청해진 목책과 장보고 선단, 전복 양식장, 소라 ================= */
+/* 노브 → 장면 요소(괄호): ping(sails), depth(sunlight), ring mod(shells), chirp(swell), echo(fort flags), distance(storm clouds), bubbles(spray), fleet(fleet). release는 음이 남긴 빛·물결이 사라지는 시간 */
 SCN.rg_wando=c=>{const{g,x,y,w,h,t}=c;const n=c.n;const S=rgS(c,'wando',()=>({sp:[]}));const H=rgHits(c,S);const sea=y+h*.5;
  const sl=n('q2');rgSky(g,x,y,w,sea-y,[[0,`rgb(${50+sl*80},${80+sl*90},${130+sl*80})`],[1,'#d8e0e8']]);c.tag('q2',x+w*.5,y+h*.06);
  /* 먹구름 = storm clouds(으르렁) */const sc=n('q6');for(let k=0;k<5;k++){g.fillStyle=`rgba(50,55,70,${sc*.7})`;g.beginPath();g.ellipse(x+w*(.1+k*.2)+Math.sin(t*.2+k)*w*.03,y+h*(.08+(k%2)*.04),w*.13,h*.05*(.5+sc),0,0,Math.PI*2);g.fill();}c.tag('q6',x+w*.6,y+h*.1);
@@ -358,21 +429,28 @@ SCN.rg_wando=c=>{const{g,x,y,w,h,t}=c;const n=c.n;const S=rgS(c,'wando',()=>({sp
  /* 물보라 = spray(숨 잡음) */if(Math.random()<c.dt*n('q7')*30)S.sp.push({x:x+w*(.4+Math.random()*.5),y:sea+h*.05,vy:-h*(.2+Math.random()*.3),l:1});S.sp.forEach(p=>{p.vy+=h*1.2*c.dt;p.y+=p.vy*c.dt;p.l-=c.dt;g.fillStyle=`rgba(255,255,255,${p.l})`;g.fillRect(p.x,p.y,4,4);});S.sp=S.sp.filter(p=>p.l>0);c.tag('q7',x+w*.7,sea+h*.05);
  /* 해변의 소라: 크기 = shells(껍데기 공명), 음마다 소라에서 소리 고리 */g.fillStyle='#d8c898';g.fillRect(x,y+h*.88,w,h*.12);const ss=n('q3');for(let k=0;k<5;k++){const u=(k+.5)/5;const sx=x+w*(.5+(u-.5)*(.5+n('wid')*.45)),sy=y+h*.93,R=h*(.02+ss*.03);const hit=H.reduce((a,q)=>((q.n%5)+5)%5===k?Math.max(a,q.l):a,0);g.fillStyle=`rgb(${220+hit*35},${180+hit*50},${150+hit*60})`;g.beginPath();g.moveTo(sx-R,sy);g.quadraticCurveTo(sx,sy-R*2.2,sx+R*1.6,sy);g.closePath();g.fill();g.strokeStyle='#a07050';g.lineWidth=2;g.beginPath();g.arc(sx,sy-R*.4,R*.5,0,Math.PI*1.5);g.stroke();if(hit>0)rgRing(g,sx+R,sy-R,R*(1+(1-hit)*5),hit,'255,255,230',3);}
  c.tag('q3',x+w*.5,y+h*.9);c.tag('r',x+w*.3,y+h*.9);c.tag('wid',x+w*.9,y+h*.92);};
-/* ================= 진도: 신비의 바닷길, 징 같은 보름달, 횃불 ================= */
-SCN.rg_jindo=c=>{const{g,x,y,w,h,t}=c;const n=c.n;const S=rgS(c,'jindo',()=>({open:.2}));const H=rgHits(c,S);const hor=y+h*.34;
- const sk=n('q2');rgSky(g,x,y,w,hor-y,[[0,`rgb(${20+sk*80},${30+sk*80},${70+sk*90})`],[1,`rgb(${120+sk*100},${110+sk*90},${130+sk*60})`]]);c.tag('q2',x+w*.2,y+h*.06);
- /* 보름달 징: 크기·밝기 = moon(징), 달무리 = moon ripples(징 맥놀이) */const mR=h*(.04+n('q6')*.06),mx=x+w*.72,my=y+h*.14;rgSun(g,mx,my,mR,'#f0d890',.2+n('q6')*.6);g.strokeStyle='rgba(180,140,60,.6)';g.lineWidth=3;Ci(g,mx,my,mR*.7,0);
- const mrp=n('q8');H.forEach(q=>{for(let k=0;k<1+Math.round(mrp*3);k++)rgRing(g,mx,my,mR*(1.2+q.a*(1+mrp*3)+k*.4),q.l*n('q6')*(1-k*.2)*1.2,'255,230,150',4);});c.tag('q6',mx,my);c.tag('q8',mx+mR*2,my);
- /* 섬 */g.fillStyle='#3a5a3a';g.beginPath();g.ellipse(x+w*.12,hor,w*.15,h*.08,0,Math.PI,0);g.fill();g.beginPath();g.ellipse(x+w*.88,hor,w*.13,h*.07,0,Math.PI,0);g.fill();
- /* 바닷길: 음마다 열린다. 열리는 빠르기 = tide(차오름), 길 폭 = path, 물벽 높이 = sea walls(활 압력), 물결 = waves(농현) */c.fresh.forEach(e=>{S.open=Math.min(1,S.open+.2+n('q5')*.4);});S.open=Math.max(.05,S.open-c.dt*(.04+(1-n('r'))*.2));const pw=S.open*(.15+n('q3')*.85);
- const mid=x+w*.5,bot=y+h,wall=h*(.03+n('q1')*.14);for(const side of [-1,1]){g.fillStyle='#2a5a8a';g.beginPath();g.moveTo(mid+side*w*.02*pw,hor);g.lineTo(side<0?x:x+w,hor);g.lineTo(side<0?x:x+w,bot);g.lineTo(mid+side*w*.5*pw,bot);g.fill();
-  g.fillStyle='#e9f2ff';for(let i=0;i<=16;i++){const u=i/16;const ex=mid+side*(w*.02*pw+(w*.5*pw-w*.02*pw)*u),ey=hor+(bot-hor)*u;g.fillRect(ex-side*4,ey-wall*u-Math.sin(t*(2+n('q4')*5)+i)*h*.01*(1+n('q4')*2),7,wall*u+5);}}c.tag('q1',mid+w*.25*pw,hor+(bot-hor)*.6);c.tag('q4',mid-w*.35*pw,hor+(bot-hor)*.7);c.tag('q5',mid,hor+h*.06);c.tag('r',mid+w*.1,hor+h*.1);
- g.fillStyle='#e8d0a0';rgPoly(g,[[mid-w*.02*pw,hor],[mid+w*.02*pw,hor],[mid+w*.5*pw,bot],[mid-w*.5*pw,bot]],1);c.tag('q3',mid,hor+(bot-hor)*.8);
- /* 물보라 = spray(송진) */for(let k=0;k<Math.round(n('q7')*30);k++){if(Math.sin(t*5+k*1.7)>.3){g.fillStyle='rgba(255,255,255,.8)';const side=k%2?1:-1;g.fillRect(mid+side*w*(.05+((k*37)%40)/100)*pw*2,hor+((k*53)%100)/100*(bot-hor)-wall,4,4);}}c.tag('q7',mid+w*.3,hor+h*.2);
- /* 횃불 행렬 = torches(볼륨), 퍼짐 = spread */const nt=6;for(let k=0;k<nt;k++){const u=((t*.03+k/nt)%1);const wy=hor+(bot-hor)*u,wx=mid+Math.sin(k*2.3)*w*.3*pw*u*(.4+n('wid')*.8);rgLamp(g,wx,wy-h*.03*(.4+u),3+u*5,n('vol')*(.7+.3*Math.sin(t*12+k)),'255,150,60');}c.tag('vol',mid,hor+(bot-hor)*.4);c.tag('wid',mid-w*.2,hor+(bot-hor)*.5);
- /* 진돗개 */const dx=mid+w*.06*pw,dy=y+h*.93;g.fillStyle='#f2ecdc';g.fillRect(dx-14,dy-12,28,12);Ci(g,dx+18,dy-16,8,1);rgPoly(g,[[dx+13,dy-22],[dx+16,dy-30],[dx+19,dy-22]],1);g.fillRect(dx-12,dy,5,8);g.fillRect(dx+8,dy,5,8);g.strokeStyle='#f2ecdc';g.lineWidth=5;L(g,dx-14,dy-10,dx-20,dy-20+Math.sin(t*12)*3);
- rgHaze(g,x,hor,w,h*.3,n('spc'),'220,230,250',t);c.tag('spc',x+w*.15,hor+h*.1);};
+/* ================= 진도: 운림산방. 소치 허련의 화실과 연못(둥근 섬과 배롱나무), 첨찰산, 연못에 번지는 먹 =================
+   노브 → 장면: spread 먹 번짐의 크기, bloom 번지는 빠르기, diffusion 번짐 가장자리의 겹(풀리는 고리 수), ink 먹 빛의 짙기, water 연못 물빛의 맑기,
+   swirl 번진 먹이 돌며 꼬리를 끄는 정도, paper 하늘에 보이는 한지 섬유, drop 먹 방울이 떨어지는 줄기,
+   release 번진 먹이 사라지는 시간, pond air 물안개 띠, spread(wid) 음에 따라 먹이 떨어지는 자리 폭, lanterns 화실 창 불빛 */
+SCN.rg_jindo=c=>{const{g,x,y,w,h,t}=c;const n=c.n;const S=rgS(c,'jindo',()=>({ink:[]}));const H=rgHits(c,S);const hor=y+h*.42;
+ g.fillStyle='#ece5d2';g.fillRect(x,y,w,hor-y);g.fillStyle='#d6cdb6';g.fillRect(x,hor,w,y+h-hor);if(n('q7')>.02){g.strokeStyle=`rgba(150,140,120,${n('q7')*.35})`;g.lineWidth=2;for(let k=0;k<Math.round(n('q7')*40);k++){const fx=x+((k*577)%1000)/1000*w,fy=y+((k*311)%1000)/1000*(hor-y);L(g,fx,fy,fx+w*.02*Math.cos(k),fy+h*.01*Math.sin(k*1.3));}}c.tag('q7',x+w*.08,y+h*.08);
+ /* 첨찰산: 먹 농담 세 겹 */rgRidge(g,x,w,hor-h*.06,h*.2,1.3,'#b8b2a2',hor+1,40);rgRidge(g,x,w,hor-h*.02,h*.12,2.1,'#8c877a',hor+1,40);rgRidge(g,x,w,hor+h*.01,h*.06,3.7,'#5e5a52',hor+1,40);
+ /* 화실(운림산방): 기와 지붕 곡선과 창 불빛 = lanterns */const hx=x+w*.16,hw=w*.2,hy=hor+h*.02;g.fillStyle='#3a3630';g.beginPath();g.moveTo(hx-hw*.62,hy-h*.06);g.quadraticCurveTo(hx,hy-h*.12,hx+hw*.62,hy-h*.06);g.lineTo(hx+hw*.5,hy-h*.04);g.lineTo(hx-hw*.5,hy-h*.04);g.fill();
+ g.fillStyle='#d8cfb8';g.fillRect(hx-hw*.45,hy-h*.04,hw*.9,h*.07);g.fillStyle='#3a3630';for(let k=0;k<5;k++)g.fillRect(hx-hw*.45+k*hw*.225,hy-h*.04,3,h*.07);const lv=n('vol');g.fillStyle=`rgba(255,${200+lv*40},${120+lv*60},${.35+lv*.65})`;g.fillRect(hx-hw*.15,hy-h*.025,hw*.3,h*.04);c.tag('vol',hx,hy-h*.01);
+ /* 연못: 네모난 운림지, 물빛 = water */const wv=n('q5');const p0=hor+h*.1,p1=y+h*.98,pl=x+w*.3,pr=x+w*.97;g.fillStyle=`rgb(${150+wv*70},${165+wv*65},${160+wv*60})`;g.beginPath();g.moveTo(pl+w*.06,p0);g.lineTo(pr-w*.04,p0);g.lineTo(pr,p1);g.lineTo(pl,p1);g.closePath();g.fill();g.strokeStyle='#5e5a52';g.lineWidth=4;g.stroke();c.tag('q5',pl+w*.1,p1-h*.04);
+ /* 먹 번짐: 음마다 방울이 떨어져(drop) 번진다. 크기 spread, 빠르기 bloom, 겹 diffusion, 짙기 ink, 꼬리 swirl, 사라짐 release */
+ c.fresh.forEach(e=>{S.ink.push({u:rgU(c,e.n),v:.3+Math.random()*.55,t0:t,sw:Math.random()*6.28});});const life=1.5+n('r')*6;S.ink=S.ink.filter(q=>t-q.t0<life);
+ S.ink.forEach(q=>{const a=t-q.t0,ix=pl+w*.05+(pr-pl-w*.1)*q.u,iy=p0+(p1-p0)*q.v;const dt=.15;if(a<dt&&n('q8')>.02){g.strokeStyle=`rgba(30,28,26,${n('q8')})`;g.lineWidth=4;L(g,ix,y+h*.05+(iy-y-h*.05)*a/dt-h*.08,ix,y+h*.05+(iy-y-h*.05)*a/dt);return;}
+  const b=Math.max(0,a-dt),R=h*(.04+n('q1')*.22)*(1-Math.exp(-b/(.25+(1-n('q2'))*2.5))),fade=1-a/life,ink=.25+n('q4')*.7;const nr=1+Math.round(n('q3')*5);
+  for(let r=nr;r>=1;r--){const rr=R*r/nr;const al=ink*fade*(r===1?.9:.35/r+.08);g.fillStyle=`rgba(${30+r*6},${28+r*6},${26+r*5},${al})`;g.beginPath();g.ellipse(ix,iy,rr,rr*.45,0,0,Math.PI*2);g.fill();}
+  const sw=n('q6');if(sw>.03){for(let k=0;k<3;k++){const ang=q.sw+k*2.1+b*sw*2;const tx=ix+Math.cos(ang)*R*1.2,ty=iy+Math.sin(ang)*R*.55;g.strokeStyle=`rgba(40,38,34,${ink*fade*.5})`;g.lineWidth=3;g.beginPath();g.moveTo(ix+Math.cos(ang-.6)*R*.6,iy+Math.sin(ang-.6)*R*.27);g.quadraticCurveTo(ix+Math.cos(ang-.2)*R*1.1,iy+Math.sin(ang-.2)*R*.5,tx,ty);g.stroke();}}});
+ c.tag('q1',pl+w*.35,p0+(p1-p0)*.5);c.tag('q2',pl+w*.45,p0+(p1-p0)*.3);c.tag('q3',pl+w*.5,p0+(p1-p0)*.7);c.tag('q4',pl+w*.25,p0+(p1-p0)*.6);c.tag('q6',pl+w*.55,p0+(p1-p0)*.45);c.tag('q8',pl+w*.4,y+h*.2);c.tag('r',pl+w*.3,p0+(p1-p0)*.8);c.tag('wid',pr-w*.05,p1-h*.05);
+ /* 둥근 섬과 배롱나무(붉은 꽃) */const ix=pl+(pr-pl)*.56,iy=p0+(p1-p0)*.42;g.fillStyle='#6e6a58';g.beginPath();g.ellipse(ix,iy,w*.05,h*.03,0,0,Math.PI*2);g.fill();g.strokeStyle='#4a4036';g.lineWidth=4;L(g,ix,iy,ix-w*.005,iy-h*.09);L(g,ix,iy-h*.05,ix+w*.02,iy-h*.1);
+ g.fillStyle='#d0607a';for(let k=0;k<9;k++)Ci(g,ix+Math.cos(k*2.4)*w*.025,iy-h*.11+Math.sin(k*1.7)*h*.03,h*.018,1);
+ rgHaze(g,x,hor,w,h*.25,n('spc'),'240,236,226',t);c.tag('spc',x+w*.1,hor+h*.12);};
 /* ================= 신안: 천사대교, 1004개의 섬, 증도 염전, 여객선 ================= */
+/* 노브 → 장면 요소(괄호): swarm(islands), warmth(sunset), salt(salt pans), drift(ferry), clusters(bridge cables), octaves(twin towers), crystal(salt crystals), breathe(angels). release는 음이 남긴 빛·물결이 사라지는 시간 */
 SCN.rg_sinan=c=>{const{g,x,y,w,h,t}=c;const n=c.n;const S=rgS(c,'sinan',()=>({lit:{}}));const H=rgHits(c,S);const sea=y+h*.45;
  const ss=n('q2');rgSky(g,x,y,w,sea-y,[[0,'#1a1a40'],[.7,`rgb(${180+ss*70},${90+ss*60},${100})`],[1,`rgb(255,${170+ss*50},120)`]]);rgSun(g,x+w*.2,sea-h*(.03+ss*.1),h*.05,'#ffd0a0',.3+ss*.5);c.tag('q2',x+w*.2,sea-h*.08);
  /* 천사(1004) 불빛 = angels(위 옥타브 판), 하늘 = sky(볼륨) */g.fillStyle=`rgba(255,255,255,${n('vol')*.12})`;g.fillRect(x,y,w,sea-y);for(let k=0;k<Math.round(n('q8')*40);k++){g.fillStyle=`rgba(255,250,220,${.5+.5*Math.sin(t*3+k)})`;g.fillRect(x+((k*571)%1000)/1000*w,y+((k*313)%1000)/1000*(sea-y)*.6,4,4);}c.tag('q8',x+w*.6,y+h*.08);c.tag('vol',x+w*.4,y+h*.15);
