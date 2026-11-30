@@ -757,10 +757,11 @@ class SynthP extends AudioWorkletProcessor{
   case 'song':this.song=m.s;this.tk=null;break;
   case 'mods':this.mods=(m.m||[]).map(x=>Object.assign({ph:0,sv:0,lp:0},x));this.p=Object.assign({},this.base);break;
   case 'modv':if(this.mods[m.i])this.mods[m.i].v=m.v;break;
+  case 'beat':this.bt={t:m.at,b:m.b,bpm:m.bpm};break;
   case 'bend':this.bend=m.v;break;case 'mw':this.mw=m.v;break;
  }}
  prep(){const p=this.p,k=this.k,n=128;
-  for(const m of this.mods){let l;if(m.src==='ext'){l=m.v||0;}else{m.ph+=m.rate*n*ISR;if(m.ph>=1){m.ph-=Math.floor(m.ph);m.sv=Math.random()*2-1;}switch(m.sh|0){case 0:l=sn(m.ph);break;case 1:l=1-4*Math.abs(m.ph-0.5);break;case 2:l=2*m.ph-1;break;case 3:l=m.ph<.5?1:-1;break;case 4:l=m.sv;break;default:{m.lp+=(m.sv-m.lp)*0.05;l=m.lp;}}}
+  for(const m of this.mods){let l;if(m.src==='ext'){l=m.v||0;}else{if(m.div>0){/* 박자 동기: 박자 기준(전송 위치)에서 위상을 바로 계산해 마디에 맞물린다 */const B=this.bt;const bt=B?B.b+(currentTime-B.t)*B.bpm/60:currentTime*2;let ph=bt/m.div;ph-=Math.floor(ph);if(ph<m.ph)m.sv=Math.random()*2-1;m.ph=ph;}else{m.ph+=m.rate*n*ISR;if(m.ph>=1){m.ph-=Math.floor(m.ph);m.sv=Math.random()*2-1;}}switch(m.sh|0){case 0:l=sn(m.ph);break;case 1:l=1-4*Math.abs(m.ph-0.5);break;case 2:l=2*m.ph-1;break;case 3:l=m.ph<.5?1:-1;break;case 4:l=m.sv;break;default:{m.lp+=(m.sv-m.lp)*0.05;l=m.lp;}}}
    const b=this.base[m.k];if(b==null)continue;let nv;if(m.c==='exp'){const nb=Math.log(b/m.min)/Math.log(m.max/m.min);nv=m.min*Math.pow(m.max/m.min,cl(nb+l*m.d,0,1));}else nv=cl(b+l*m.d*(m.max-m.min),m.min,m.max);p[m.k]=nv;}
   ek(p.a,p.d,p.s,p.r,k.ae);ek(p.fa??.01,p.fd??.3,p.fs??0,p.fr??.3,k.fe);k.ae.an=k.fe.an=this.e==='va'||this.e==='wtx'?1:0;
   k.gc=p.gl>0?1-Math.exp(-1/(p.gl*SR*0.25)):1;k.slc=1-Math.exp(-1/(0.055*SR*0.25));

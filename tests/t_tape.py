@@ -5,7 +5,7 @@ BASE=os.environ.get('BASE','http://localhost:8765')
 JS=r"""
 async()=>{const sleep=ms=>new Promise(r=>setTimeout(r,ms));const out={};
  const rms=(an)=>{const b=new Float32Array(an.fftSize);an.getFloatTimeDomainData(b);let s=0;for(const x of b)s+=x*x;return Math.sqrt(s/b.length);};
- const A=App.rack;A.forEach(m=>{m.seqOn=false;m.panic();});SONG.on=false;
+ const A=App.rack;A.forEach(m=>{m.seqOn=false;m.panic();});SONG.on=false;if(typeof CFG!=='undefined')CFG.cin=0;/* 프리카운트는 t_setup.py에서 따로 */
  // 슬롯 5(juno, 코러스로 좌우가 다름)와 슬롯 3을 각각 트랙 5, 3에 동시에 녹음
  A[4].setModel('juno',true);A[2].setModel('mini',true);
  const mOut=X.createAnalyser();mOut.fftSize=2048;A[4].out.connect(mOut);
