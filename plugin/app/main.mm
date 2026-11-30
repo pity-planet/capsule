@@ -1,81 +1,101 @@
-/* capsule 단독 앱: 같은 DSP(plugin/dsp)를 CoreAudio 기본 출력(AUHAL)으로 울리고, CoreMIDI 모든 입력을 받는다.
-   화면: 모델, 프리셋, 현재 모델의 파라미터, 마우스 건반, 컴퓨터 자판 연주(a s d f ... / w e t y u o p, z x = 옥타브, shift = 액센트), 볼륨
+/* capsule 단독 앱: AU와 같은 Core(plugin/dsp/core.h)를 CoreAudio 기본 출력(AUHAL)으로 울리고, CoreMIDI 모든 입력을 받는다.
+   - 모델: 웹 앱의 모든 모델(분류별 메뉴). 전용 엔진 6종은 네이티브 C++, 나머지는 JavaScriptCore + worklet.js
+     (앱은 com.apple.security.cs.allow-jit 권한으로 서명해 JSC가 JIT를 쓴다. 오디오 스레드에서 직접 돈다)
+   - 화면: 모델, 프리셋, 쪽마다 노브(처음 8쪽 = AU의 p1..p32), 마우스 건반, 컴퓨터 자판 연주(a s d f ... / w e t y u o p, z x = 옥타브, shift = 액센트), 볼륨
    teenage engineering풍: 소문자, 얇은 글꼴, 그림자·그라데이션 없음 */
 #import <Cocoa/Cocoa.h>
 #include <AudioToolbox/AudioToolbox.h>
 #include <CoreMIDI/CoreMIDI.h>
+#include <mach/mach_time.h>
 #include <os/lock.h>
 #include <atomic>
 #include <map>
 #include <string>
 #include <vector>
 #include <algorithm>
-#include "../dsp/synth.h"
+#include "../dsp/core.h"
 
 using namespace caps;
 
 /* ---------------- 오디오 엔진 ---------------- */
+struct Cmd { enum T : uint8_t { MIDI, NOTEON, NOTEOFF, PARAM, LOAD } t; uint8_t st, d1, d2; int key; double v; bool ac; Patch* load; };
 struct Engine {
-  Synth* synth = nullptr;
+  Catalog cat; std::string resErr;
+  Core* core = nullptr;
+  Patch patch;                     /* 화면 쪽 (메인 스레드) */
   AudioUnit out = nullptr;
   double sr = 48000;
   os_unfair_lock lock = OS_UNFAIR_LOCK_INIT;
-  std::vector<Event> q, work;
+  std::vector<Cmd> q, work;
   std::vector<float> scratch;
-  std::atomic<int> model{0};
   std::atomic<float> master{1.0f};
   std::atomic<float> meter{0.0f};
-  void push(const Event& e) { os_unfair_lock_lock(&lock); if (q.size() < 4096) q.push_back(e); os_unfair_lock_unlock(&lock); }
+  std::atomic<double> cpu{0};      /* 렌더 시간 / 버퍼 시간 (지수 평균) */
+  void push(const Cmd& c) { os_unfair_lock_lock(&lock); if (q.size() < 4096) q.push_back(c); else if (c.load) delete c.load; os_unfair_lock_unlock(&lock); }
 };
 static Engine G;
-static const UInt32 kAccentVel = 100; /* MIDI 벨로시티 100 이상 = 액센트 (AU와 같음) */
 
 static OSStatus renderCB(void*, AudioUnitRenderActionFlags*, const AudioTimeStamp*, UInt32, UInt32 n, AudioBufferList* io) {
+  const uint64_t t0 = mach_absolute_time();
   float* L = (float*)io->mBuffers[0].mData; float* R = io->mNumberBuffers > 1 ? (float*)io->mBuffers[1].mData : nullptr;
   if (!R) { if (G.scratch.size() < n) return noErr; R = G.scratch.data(); }
   G.work.clear();
   if (os_unfair_lock_trylock(&G.lock)) { G.work.swap(G.q); os_unfair_lock_unlock(&G.lock); }
-  for (auto& e : G.work) e.off = 0;
-  const int m = G.model.load(); if (m != G.synth->model) G.synth->setModel(m);
-  G.synth->process(L, R, (int)n, G.work.data(), (int)G.work.size());
+  Core* c = G.core;
+  for (Cmd& x : G.work) {
+    switch (x.t) {
+    case Cmd::LOAD: c->load(*x.load); delete x.load; x.load = nullptr; break;
+    case Cmd::PARAM: c->param(x.key, x.v); break;
+    case Cmd::MIDI: c->midi(x.st, x.d1, x.d2, 0); break;
+    case Cmd::NOTEON: c->noteOn(x.d1, x.v, x.ac, 0); break;
+    case Cmd::NOTEOFF: c->noteOff(x.d1, 0); break;
+    }
+  }
+  G.work.clear();
+  c->process(L, R, (int)n);
   const float g = G.master.load(); float pk = 0;
   for (UInt32 i = 0; i < n; i++) { L[i] *= g; R[i] *= g; pk = std::max(pk, std::fabs(L[i])); }
   G.meter = std::max(pk, G.meter.load() * 0.9f);
-  G.work.clear();
+  static mach_timebase_info_data_t tb; if (!tb.denom) mach_timebase_info(&tb);
+  const double used = (double)(mach_absolute_time() - t0) * tb.numer / tb.denom * 1e-9, avail = n / G.sr;
+  G.cpu = G.cpu.load() * .95 + used / avail * .05;
   return noErr;
 }
+static std::string resPath(const char* name) { NSString* p = [[NSBundle mainBundle] pathForResource:[NSString stringWithUTF8String:name] ofType:nil]; return p ? p.UTF8String : ""; }
 static bool startAudio() {
   AudioComponentDescription d = {kAudioUnitType_Output, kAudioUnitSubType_DefaultOutput, kAudioUnitManufacturer_Apple, 0, 0};
   AudioComponent c = AudioComponentFindNext(nullptr, &d); if (!c) return false;
   if (AudioComponentInstanceNew(c, &G.out)) return false;
-  AudioStreamBasicDescription hw = {}; UInt32 sz = sizeof hw;
-  AudioUnitGetProperty(G.out, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Output, 0, &hw, &sz);
-  G.sr = hw.mSampleRate > 0 ? hw.mSampleRate : 48000;
   AudioStreamBasicDescription f = {};
   f.mSampleRate = G.sr; f.mFormatID = kAudioFormatLinearPCM; f.mFormatFlags = kAudioFormatFlagsNativeFloatPacked | kAudioFormatFlagIsNonInterleaved;
   f.mBytesPerPacket = 4; f.mFramesPerPacket = 1; f.mBytesPerFrame = 4; f.mChannelsPerFrame = 2; f.mBitsPerChannel = 32;
   AudioUnitSetProperty(G.out, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input, 0, &f, sizeof f);
-  G.synth = new Synth(G.sr); G.q.reserve(4096); G.work.reserve(4096); G.scratch.assign(8192, 0);
+  G.q.reserve(4096); G.work.reserve(4096); G.scratch.assign(8192, 0);
   AURenderCallbackStruct cb = {renderCB, nullptr};
   AudioUnitSetProperty(G.out, kAudioUnitProperty_SetRenderCallback, kAudioUnitScope_Input, 0, &cb, sizeof cb);
   if (AudioUnitInitialize(G.out)) return false;
   return AudioOutputUnitStart(G.out) == noErr;
 }
-static void noteOn(int n, double vel, bool ac) { Event e; e.type = Event::ON; e.note = n; e.vel = vel; e.ac = ac; G.push(e); }
-static void noteOff(int n) { Event e; e.type = Event::OFF; e.note = n; G.push(e); }
+/* 엔진: 출력 장치의 표본율로 만든다(오디오를 켜기 전에) */
+static bool makeCore(double sr) {
+  if (!G.cat.load(resPath("models.json"), &G.resErr)) return false;
+  const std::string pre = readFile(resPath("prelude.js")), wk = readFile(resPath("worklet.js"));
+  G.core = new Core(G.cat, sr, pre, wk);
+  if (!G.core->jsOK()) G.resErr = G.core->jsError();
+  return true;
+}
+static void noteOn(int n, double vel, bool ac) { Cmd c = {}; c.t = Cmd::NOTEON; c.d1 = (uint8_t)n; c.v = vel; c.ac = ac; G.push(c); }
+static void noteOff(int n) { Cmd c = {}; c.t = Cmd::NOTEOFF; c.d1 = (uint8_t)n; G.push(c); }
+static void loadPatch() { Cmd c = {}; c.t = Cmd::LOAD; c.load = new Patch(G.patch); G.push(c); }
+static void setKey(int k, double v) { G.patch.v[k] = v; Cmd c = {}; c.t = Cmd::PARAM; c.key = k; c.v = v; G.push(c); }
 
 /* ---------------- CoreMIDI: 모든 입력 ---------------- */
 static MIDIClientRef gClient = 0; static MIDIPortRef gPort = 0;
 static void midiMsg(UInt32 st, UInt32 d1, UInt32 d2) {
-  Event e; const UInt32 s = st & 0xF0;
-  if (s == 0x90 && d2 > 0) { noteOn((int)d1, d2 / 127.0, d2 >= kAccentVel); return; }
-  if (s == 0x80 || s == 0x90) { noteOff((int)d1); return; }
-  if (s == 0xE0) { e.type = Event::BEND; e.val = (((d2 << 7) | d1) / 8192.0 - 1) * 2; G.push(e); return; }
-  if (s == 0xB0) {
-    if (d1 == 1) { e.type = Event::MW; e.val = d2 / 127.0; G.push(e); }
-    else if (d1 == 123) { e.type = Event::SOFT; G.push(e); }
-    else if (d1 == 120) { e.type = Event::PANIC; G.push(e); }
-  }
+  const UInt32 s = st & 0xF0;
+  if (s != 0x80 && s != 0x90 && s != 0xB0 && s != 0xE0) return;
+  /* 노트(벨로시티 100 이상 = 액센트), 벤드, CC1, CC64 서스테인, CC120/121/123은 Core가 AU와 같게 처리 */
+  Cmd c = {}; c.t = Cmd::MIDI; c.st = (uint8_t)st; c.d1 = (uint8_t)d1; c.d2 = (uint8_t)d2; G.push(c);
 }
 static void connectAll() {
   const ItemCount n = MIDIGetNumberOfSources();
@@ -102,11 +122,6 @@ static NSColor *BG, *FG, *DIM, *ACC, *LINE, *KEYW, *KEYB;
 static NSFont* thin(CGFloat s) { return [NSFont systemFontOfSize:s weight:NSFontWeightLight]; }
 static NSTextField* label(NSString* s, CGFloat size, NSColor* c) {
   NSTextField* t = [NSTextField labelWithString:s.lowercaseString]; t.font = thin(size); t.textColor = c; t.drawsBackground = NO; t.bezeled = NO; t.editable = NO; t.selectable = NO; return t;
-}
-static NSString* fmtVal(const ParamSpec& s, double v) {
-  if (!strcmp(s.curve, "int")) return [NSString stringWithFormat:@"%d", (int)std::lround(v)];
-  if (std::fabs(s.mx - s.mn) <= 3) return [NSString stringWithFormat:@"%.2f", v];
-  return [NSString stringWithFormat:@"%.1f", v];
 }
 
 /* 가로 막대 슬라이더: 얇은 선, 채운 부분만 강조색. 더블클릭 = 기본값 */
@@ -143,6 +158,7 @@ static NSString* fmtVal(const ParamSpec& s, double v) {
 /* 선택 칸: 글자와 밑줄. 클릭하면 메뉴 */
 @interface CapsSel : NSView
 @property (strong) NSArray<NSString*>* items; @property NSInteger index; @property CGFloat fontSize;
+@property (strong) NSArray<NSString*>* groups; /* 있으면 묶음이 바뀔 때마다 메뉴에 머리글(분류) */
 @property (copy) void (^onChange)(NSInteger);
 @end
 @implementation CapsSel
@@ -154,12 +170,17 @@ static NSString* fmtVal(const ParamSpec& s, double v) {
   [LINE setFill]; NSRectFill(NSMakeRect(0, self.bounds.size.height - 1, self.bounds.size.width, 1));
 }
 - (void)mouseDown:(NSEvent*)e {
-  NSMenu* m = [[NSMenu alloc] init]; m.font = thin(12);
+  NSMenu* m = [[NSMenu alloc] init]; m.font = thin(12); m.autoenablesItems = NO; NSMenuItem* cur = nil; NSString* g = nil;
   for (NSInteger i = 0; i < (NSInteger)self.items.count; i++) {
+    if (self.groups && i < (NSInteger)self.groups.count && ![self.groups[i] isEqualToString:(g ?: @"")]) {
+      g = self.groups[i]; if (m.numberOfItems) [m addItem:[NSMenuItem separatorItem]];
+      NSMenuItem* h = [[NSMenuItem alloc] initWithTitle:g action:nil keyEquivalent:@""]; h.enabled = NO; [m addItem:h];
+    }
     NSMenuItem* it = [[NSMenuItem alloc] initWithTitle:self.items[i].lowercaseString action:@selector(pick:) keyEquivalent:@""];
-    it.target = self; it.tag = i; it.state = i == self.index ? NSControlStateValueOn : NSControlStateValueOff; [m addItem:it];
+    it.target = self; it.tag = i; it.state = i == self.index ? NSControlStateValueOn : NSControlStateValueOff; if (self.groups) it.indentationLevel = 1;
+    [m addItem:it]; if (i == self.index) cur = it;
   }
-  [m popUpMenuPositioningItem:(self.index >= 0 && self.index < m.numberOfItems ? [m itemAtIndex:self.index] : nil) atLocation:NSMakePoint(0, self.bounds.size.height) inView:self];
+  [m popUpMenuPositioningItem:cur atLocation:NSMakePoint(0, self.bounds.size.height) inView:self];
 }
 - (void)pick:(NSMenuItem*)it { self.index = it.tag; self.needsDisplay = YES; if (self.onChange) self.onChange(it.tag); }
 @end
@@ -200,6 +221,7 @@ static const int WHITE[7] = {0, 2, 4, 5, 7, 9, 11};
 - (void)mouseUp:(NSEvent*)e { [self press:-1]; }
 @end
 
+
 /* ---------------- 창 ---------------- */
 @interface MainView : NSView @end
 @interface FlipView : NSView @end
@@ -213,7 +235,7 @@ static const int WHITE[7] = {0, 2, 4, 5, 7, 9, 11};
 @property (strong) NSTextField *approx, *octLabel, *status;
 @property (strong) NSMutableArray<NSView*>* cells;
 @property int octave; @property (strong) NSMutableDictionary<NSString*, NSNumber*>* down;
-- (void)rebuild; - (void)layoutCells; - (void)keyDown:(NSEvent*)e; - (void)keyUp:(NSEvent*)e;
+- (void)rebuild; - (void)layoutCells; - (void)keyDown:(NSEvent*)e; - (void)keyUp:(NSEvent*)e; - (void)selectModel:(int)m preset:(int)p;
 @end
 static AppDelegate* gApp;
 
@@ -225,32 +247,44 @@ static AppDelegate* gApp;
 - (void)keyUp:(NSEvent*)e { [gApp keyUp:e]; }
 @end
 
+static NSString* ns(const std::string& s) { return [NSString stringWithUTF8String:s.c_str()] ?: @""; }
+
 @implementation AppDelegate
 - (void)applicationDidFinishLaunching:(NSNotification*)n {
   gApp = self; self.cells = [NSMutableArray array]; self.down = [NSMutableDictionary dictionary]; self.octave = 4;
   BG = rgb(0xe9e9e6); FG = rgb(0x1c1c1c); DIM = rgb(0x8a8a86); ACC = rgb(0xef5a22); LINE = rgb(0xbdbdb8); KEYW = rgb(0xf7f7f4); KEYB = rgb(0x2a2a2a);
+  /* 출력 장치 표본율을 먼저 알아야 Core를 만든다 */
+  {
+    AudioComponentDescription d = {kAudioUnitType_Output, kAudioUnitSubType_DefaultOutput, kAudioUnitManufacturer_Apple, 0, 0};
+    AudioComponent c = AudioComponentFindNext(nullptr, &d); AudioUnit tmp = nullptr;
+    if (c && !AudioComponentInstanceNew(c, &tmp)) { AudioStreamBasicDescription hw = {}; UInt32 sz = sizeof hw; AudioUnitGetProperty(tmp, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Output, 0, &hw, &sz); if (hw.mSampleRate > 0) G.sr = hw.mSampleRate; AudioComponentInstanceDispose(tmp); }
+  }
+  if (!makeCore(G.sr)) { NSAlert* al = [[NSAlert alloc] init]; al.messageText = @"capsule: models.json을 읽지 못했습니다"; al.informativeText = ns(G.resErr); [al runModal]; [NSApp terminate:nil]; return; }
+  const int first = std::max(0, G.cat.find("tb303"));
+  G.patch.init(G.cat, first, 0); G.core->load(G.patch);
   const bool audioOK = startAudio(); startMIDI();
-  NSRect fr = NSMakeRect(0, 0, 980, 640);
+  NSRect fr = NSMakeRect(0, 0, 1000, 680);
   self.win = [[NSWindow alloc] initWithContentRect:fr styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable backing:NSBackingStoreBuffered defer:NO];
-  self.win.title = @"capsule"; self.win.delegate = self; self.win.minSize = NSMakeSize(640, 440); self.win.appearance = [NSAppearance appearanceNamed:NSAppearanceNameAqua];
+  self.win.title = @"capsule"; self.win.delegate = self; self.win.minSize = NSMakeSize(820, 460); self.win.appearance = [NSAppearance appearanceNamed:NSAppearanceNameAqua];
   self.main = [[MainView alloc] initWithFrame:fr]; self.win.contentView = self.main;
   NSTextField* title = label(@"capsule", 20, FG); title.frame = NSMakeRect(16, 14, 110, 28); [self.main addSubview:title];
-  NSMutableArray* mn = [NSMutableArray array]; for (int m = 0; m < NMODELS; m++) [mn addObject:[NSString stringWithUTF8String:MODELS[m]->name]];
+  NSMutableArray* mn = [NSMutableArray array]; NSMutableArray* mg = [NSMutableArray array];
+  for (int m : G.cat.order) { [mn addObject:ns(G.cat.models[m].name + (G.cat.models[m].native >= 0 ? "  · c++" : ""))]; [mg addObject:ns(G.cat.models[m].cat)]; }
   NSTextField* l1 = label(@"model", 10, DIM); l1.frame = NSMakeRect(130, 8, 80, 14); [self.main addSubview:l1];
-  self.modelSel = [[CapsSel alloc] initWithFrame:NSMakeRect(130, 24, 170, 20)]; self.modelSel.items = mn; self.modelSel.index = 0; self.modelSel.fontSize = 13;
+  self.modelSel = [[CapsSel alloc] initWithFrame:NSMakeRect(130, 24, 250, 20)]; self.modelSel.items = mn; self.modelSel.groups = mg; self.modelSel.index = G.cat.rank[first]; self.modelSel.fontSize = 13;
   __weak AppDelegate* ws = self;
-  self.modelSel.onChange = ^(NSInteger i) { G.model = (int)i; [ws rebuild]; };
+  self.modelSel.onChange = ^(NSInteger i) { [ws selectModel:G.cat.order[i] preset:0]; };
   [self.main addSubview:self.modelSel];
-  NSTextField* l2 = label(@"preset", 10, DIM); l2.frame = NSMakeRect(320, 8, 80, 14); [self.main addSubview:l2];
-  self.presetSel = [[CapsSel alloc] initWithFrame:NSMakeRect(320, 24, 200, 20)]; self.presetSel.fontSize = 13;
-  self.presetSel.onChange = ^(NSInteger i) { G.synth->loadPreset(G.model, (int)i); [ws rebuild]; };
+  NSTextField* l2 = label(@"preset", 10, DIM); l2.frame = NSMakeRect(400, 8, 80, 14); [self.main addSubview:l2];
+  self.presetSel = [[CapsSel alloc] initWithFrame:NSMakeRect(400, 24, 220, 20)]; self.presetSel.fontSize = 13;
+  self.presetSel.onChange = ^(NSInteger i) { [ws selectModel:G.patch.model preset:(int)i]; };
   [self.main addSubview:self.presetSel];
-  NSTextField* l3 = label(@"volume", 10, DIM); l3.autoresizingMask = NSViewMinXMargin; l3.frame = NSMakeRect(fr.size.width - 196, 8, 80, 14); [self.main addSubview:l3];
-  self.volume = [[CapsSlider alloc] initWithFrame:NSMakeRect(fr.size.width - 196, 24, 120, 20)]; self.volume.autoresizingMask = NSViewMinXMargin;
+  NSTextField* l3 = label(@"volume", 10, DIM); l3.autoresizingMask = NSViewMinXMargin; l3.frame = NSMakeRect(fr.size.width - 256, 8, 80, 14); [self.main addSubview:l3];
+  self.volume = [[CapsSlider alloc] initWithFrame:NSMakeRect(fr.size.width - 256, 24, 110, 20)]; self.volume.autoresizingMask = NSViewMinXMargin;
   self.volume.mn = 0; self.volume.mx = 1.5; self.volume.val = 1; self.volume.def = 1; self.volume.onChange = ^(double v) { G.master = (float)v; };
   [self.main addSubview:self.volume];
   self.status = label(audioOK ? [NSString stringWithFormat:@"%.0f hz", G.sr] : @"no audio", 10, DIM); self.status.autoresizingMask = NSViewMinXMargin;
-  self.status.frame = NSMakeRect(fr.size.width - 66, 28, 60, 14); [self.main addSubview:self.status];
+  self.status.frame = NSMakeRect(fr.size.width - 136, 28, 130, 14); [self.main addSubview:self.status];
 
   self.scroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(16, 60, fr.size.width - 32, fr.size.height - 60 - 190)];
   self.scroll.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable; self.scroll.hasVerticalScroller = YES; self.scroll.drawsBackground = NO; self.scroll.borderType = NSNoBorder;
@@ -269,66 +303,86 @@ static AppDelegate* gApp;
   [self rebuild]; [self updateOct];
   [self.win center]; [self.win makeKeyAndOrderFront:nil]; [self.win makeFirstResponder:self.main];
   [NSApp activateIgnoringOtherApps:YES];
-  /* 검사용: capsule --snapshot out.png [--model n] [--note n]  창을 그림으로 저장하고 끝낸다 */
+  /* 검사용: capsule --snapshot out.png [--model id] [--preset n] [--note n]  창을 그림으로 저장하고 끝낸다 */
   NSArray<NSString*>* args = [NSProcessInfo processInfo].arguments; NSUInteger si = [args indexOfObject:@"--snapshot"];
   if (si != NSNotFound && si + 1 < args.count) {
-    NSUInteger mi = [args indexOfObject:@"--model"]; if (mi != NSNotFound && mi + 1 < args.count) { G.model = args[mi + 1].intValue; self.modelSel.index = G.model; [self rebuild]; }
+    int pm = G.patch.model, pp = 0;
+    NSUInteger mi = [args indexOfObject:@"--model"]; if (mi != NSNotFound && mi + 1 < args.count) { const int m = G.cat.find(args[mi + 1].UTF8String); if (m >= 0) pm = m; }
+    NSUInteger pi = [args indexOfObject:@"--preset"]; if (pi != NSNotFound && pi + 1 < args.count) pp = args[pi + 1].intValue;
+    [self selectModel:pm preset:pp];
     NSUInteger ni = [args indexOfObject:@"--note"]; if (ni != NSNotFound && ni + 1 < args.count) { const int nn = args[ni + 1].intValue; noteOn(nn, 0.85, false); [self.keys.lit addObject:@(nn)]; }
     NSString* path = args[si + 1];
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
       NSView* v = ws.win.contentView; NSBitmapImageRep* rep = [v bitmapImageRepForCachingDisplayInRect:v.bounds]; [v cacheDisplayInRect:v.bounds toBitmapImageRep:rep];
       [[rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:path atomically:YES];
-      std::printf("snapshot %s  meter %.3f  voices %d  sr %.0f\n", path.UTF8String, G.meter.load(), G.synth->voiceCount(), G.sr); std::fflush(stdout);
+      std::printf("snapshot %s  model %s  meter %.3f  voices %d  cpu %.1f%%  sr %.0f  %s\n", path.UTF8String, G.cat.models[G.patch.model].id.c_str(), G.meter.load(), G.core->voices(), G.cpu.load() * 100, G.sr,
+                  G.resErr.empty() ? "jsc ok" : G.resErr.c_str()); std::fflush(stdout);
       [NSApp terminate:nil]; });
   }
-  [NSTimer scheduledTimerWithTimeInterval:0.1 repeats:YES block:^(NSTimer*) { ws.status.stringValue = [NSString stringWithFormat:@"%.0f hz  %@", G.sr, G.meter.load() > 0.99f ? @"clip" : @""]; }];
+  [NSTimer scheduledTimerWithTimeInterval:0.2 repeats:YES block:^(NSTimer*) {
+    ws.status.stringValue = [NSString stringWithFormat:@"%.0f hz  cpu %.0f%%%@", G.sr, G.cpu.load() * 100, G.meter.load() > 0.99f ? @"  clip" : @""]; }];
 }
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication*)a { return YES; }
 - (void)applicationWillTerminate:(NSNotification*)n { if (G.out) { AudioOutputUnitStop(G.out); AudioComponentInstanceDispose(G.out); } }
-- (void)updateOct { self.octLabel.stringValue = [NSString stringWithFormat:@"oct %d   keys a w s e d f t g y h u j k o l p ;   z x = octave   shift = accent   midi: all inputs", self.octave];
+- (void)updateOct { self.octLabel.stringValue = [NSString stringWithFormat:@"oct %d   keys a w s e d f t g y h u j k o l p ;   z x = octave   shift = accent   midi: all inputs (cc1 mod, cc64 sustain)", self.octave];
   self.keys.base = 12 * (self.octave + 1) - 12; if (self.keys.base < 12) self.keys.base = 12; self.keys.needsDisplay = YES; }
+- (void)selectModel:(int)m preset:(int)p {
+  G.patch.init(G.cat, m, p); loadPatch();
+  self.modelSel.index = G.cat.rank[m]; self.modelSel.needsDisplay = YES; self.presetSel.index = p; [self rebuild];
+}
 - (void)rebuild {
-  const int m = G.model; const ModelDef* d = MODELS[m];
-  NSMutableArray* pn = [NSMutableArray array]; for (int p = 0; p < d->npreset; p++) [pn addObject:[NSString stringWithUTF8String:d->presetNames[p]]];
+  const Model& d = G.cat.models[G.patch.model];
+  NSMutableArray* pn = [NSMutableArray array]; for (auto& p : d.pre) [pn addObject:ns(p.name)];
   self.presetSel.items = pn; if (self.presetSel.index >= (NSInteger)pn.count) self.presetSel.index = 0; self.presetSel.needsDisplay = YES;
-  self.approx.stringValue = [@"circuit model · 근사: " stringByAppendingString:[NSString stringWithUTF8String:d->approx]];
+  std::string info = d.native >= 0 ? "native c++ circuit model" : "javascriptcore · worklet.js engine " + d.engineFor(G.patch.v);
+  if (!d.approx.empty()) info += " · 근사: " + d.approx;
+  if (!d.fx.empty()) { info += " · 웹 앱 기본 이펙트 없음:"; for (auto& f : d.fx) info += " " + f; }
+  self.approx.stringValue = ns(info);
   for (NSView* v in self.cells) [v removeFromSuperview]; [self.cells removeAllObjects];
-  for (int i = 0; i < d->nparam; i++) {
-    const ParamSpec& s = d->spec[i];
-    /* dx7은 오퍼레이터마다 머리글 */
-    if (m == E_DX7 && (!strcmp(s.key + (s.key[0] == 'd' && s.key[1] >= '1' && s.key[1] <= '6' ? 2 : 0), "on") || i == 0 || !strcmp(s.key, "pr1") || !strcmp(s.key, "gl"))) {
-      NSString* h = i == 0 ? @"voice · lfo" : !strcmp(s.key, "pr1") ? @"pitch eg" : !strcmp(s.key, "gl") ? @"perf" : [NSString stringWithFormat:@"op %c", s.key[1]];
-      NSTextField* t = label(h, 12, FG); [self.doc addSubview:t]; [self.cells addObject:t];
+  for (size_t pg = 0; pg < d.pages.size(); pg++) {
+    /* 쪽 머리글. 처음 8쪽은 AU의 p1..p32 */
+    NSString* h = pg < 8 ? [NSString stringWithFormat:@"%@   p%zu–p%zu", ns(d.pages[pg].name), pg * 4 + 1, pg * 4 + 4] : ns(d.pages[pg].name);
+    NSTextField* t = label(h, 11, pg < 8 ? FG : DIM); [self.doc addSubview:t]; [self.cells addObject:t];
+    for (int s = 0; s < 4; s++) {
+      const int k = d.pages[pg].k[s];
+      NSView* cell = [[FlipView alloc] initWithFrame:NSMakeRect(0, 0, 180, 40)];
+      if (k < 0) { [self.doc addSubview:cell]; [self.cells addObject:cell]; continue; }
+      const KSpec& sp = d.spec[k];
+      NSTextField* lb = label(ns(sp.label), 10, DIM); lb.frame = NSMakeRect(0, 0, 180, 14); [cell addSubview:lb];
+      const double cur = sp.clamp(G.patch.get(d, k));
+      if (sp.isSel()) {
+        CapsSel* sel = [[CapsSel alloc] initWithFrame:NSMakeRect(0, 16, 160, 20)];
+        NSMutableArray* items = [NSMutableArray array];
+        for (int v = (int)sp.mn; v <= (int)sp.mx; v++) [items addObject:ns(sp.fmt(v))];
+        sel.items = items; sel.index = (NSInteger)std::lround(cur - sp.mn);
+        const double mn = sp.mn; sel.onChange = ^(NSInteger i) { setKey(k, mn + i); };
+        [cell addSubview:sel];
+      } else {
+        CapsSlider* sl = [[CapsSlider alloc] initWithFrame:NSMakeRect(0, 16, 110, 20)];
+        const double d0 = d.pre[0].v[k];
+        sl.mn = sp.mn; sl.mx = sp.mx; sl.val = cur; sl.def = sp.clamp(d0 == d0 ? d0 : sp.d); sl.isInt = sp.isInt(); sl.squared = sp.curve == "pow" || (sp.curve == "exp" && sp.mn > 0);
+        NSTextField* vt = label(ns(sp.fmt(cur)), 10, FG); vt.frame = NSMakeRect(114, 18, 66, 14); [cell addSubview:vt];
+        const KSpec* spp = &sp; sl.onChange = ^(double v) { setKey(k, v); vt.stringValue = ns(spp->fmt(v)); };
+        [cell addSubview:sl];
+      }
+      [self.doc addSubview:cell]; [self.cells addObject:cell];
     }
-    NSView* cell = [[FlipView alloc] initWithFrame:NSMakeRect(0, 0, 180, 40)];
-    NSTextField* lb = label([NSString stringWithUTF8String:s.label], 10, DIM); lb.frame = NSMakeRect(0, 0, 180, 14); [cell addSubview:lb];
-    double* pv = &G.synth->P[m][i];
-    if (!strcmp(s.curve, "sel")) {
-      CapsSel* sel = [[CapsSel alloc] initWithFrame:NSMakeRect(0, 16, 160, 20)];
-      NSMutableArray* items = [NSMutableArray array];
-      for (int v = (int)s.mn; v <= (int)s.mx; v++) { const char* o = v < s.nopt ? s.opt[v] : ""; [items addObject:(o && *o) ? [NSString stringWithUTF8String:o] : [NSString stringWithFormat:@"%d", v]]; }
-      sel.items = items; sel.index = (NSInteger)std::lround(*pv - s.mn);
-      const double mn = s.mn; sel.onChange = ^(NSInteger k) { *pv = mn + k; };
-      [cell addSubview:sel];
-    } else {
-      CapsSlider* sl = [[CapsSlider alloc] initWithFrame:NSMakeRect(0, 16, 124, 20)];
-      sl.mn = s.mn; sl.mx = s.mx; sl.val = *pv; sl.def = d->presets[i]; sl.isInt = !strcmp(s.curve, "int"); sl.squared = !strcmp(s.curve, "pow");
-      NSTextField* vt = label(fmtVal(s, *pv), 10, FG); vt.frame = NSMakeRect(130, 18, 50, 14); [cell addSubview:vt];
-      const ParamSpec* sp = &s; sl.onChange = ^(double v) { *pv = v; vt.stringValue = fmtVal(*sp, v); };
-      [cell addSubview:sl];
-    }
-    [self.doc addSubview:cell]; [self.cells addObject:cell];
   }
   [self layoutCells];
 }
+/* 쪽 하나 = 머리글 + 칸 4개. 창 폭에 맞춰 한 줄에 쪽 1~2개 */
 - (void)layoutCells {
-  const CGFloat W = self.scroll.frame.size.width - 16, cw = 190, ch = 44; const int cols = std::max(1, (int)(W / cw));
-  CGFloat y = 4; int c = 0;
+  const CGFloat W = self.scroll.frame.size.width - 16, cw = 190, rowH = 62; const int perRow = std::max(1, (int)(W / (cw * 4)));
+  CGFloat y = 4; int col = 0; int pageSlot = 0; CGFloat x0 = 0;
   for (NSView* v in self.cells) {
-    if ([v isKindOfClass:[NSTextField class]]) { /* 머리글 */ if (c) { y += ch; c = 0; } v.frame = NSMakeRect(0, y, W, 18); y += 22; continue; }
-    v.frame = NSMakeRect(c * cw, y, cw - 10, 40); if (++c >= cols) { c = 0; y += ch; }
+    if ([v isKindOfClass:[NSTextField class]]) {
+      if (col >= perRow) { col = 0; y += rowH; }
+      x0 = col * cw * 4 + (col ? 12 : 0); col++; pageSlot = 0;
+      v.frame = NSMakeRect(x0, y, cw * 4 - 10, 16); continue;
+    }
+    v.frame = NSMakeRect(x0 + pageSlot * cw, y + 18, cw - 10, 40); pageSlot++;
   }
-  if (c) y += ch;
+  y += rowH;
   [self.doc setFrameSize:NSMakeSize(W, std::max(y + 8, self.scroll.contentSize.height))];
 }
 static int keyNote(NSString* k) {
