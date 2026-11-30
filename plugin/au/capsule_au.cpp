@@ -1,9 +1,13 @@
 /* capsule AUv2 악기 (aumu Caps Yhk_)
    AudioComponentPlugInInterface C API에 직접 맞춰 쓴다(Apple AU SDK 클래스 없이).
    - 출력 버스 1개, 스테레오 float32 비인터리브. 입력 없음
-   - 파라미터: 0 = model(6개 모델), (모델번호+1)*1000 + i = 그 모델의 i번째 파라미터(defs.js 패널 단위)
-   - 팩토리 프리셋 = 모든 모델 프리셋, ClassInfo로 상태 저장/복원
-   - MIDI: 노트 온/오프(벨로시티 100 이상 = 액센트), 피치 벤드(±2반음, 웹 앱과 같음), 모듈레이션 휠(CC1), CC120/121/123 */
+   - 모델: 웹 앱의 모든 모델(models.json). 전용 엔진 6종은 네이티브 C++(dsp/synth.cpp), 나머지는 worklet.js를 JavaScriptCore로
+     (JIT 권한 때문에 JSC는 번들 안의 도우미 capsule-js에서 돈다. dsp/remote.h 참고. 도우미를 못 띄우면 AU 안에서 인터프리터로)
+   - 파라미터: 0 = model(분류별로 묶은 전체 목록), 1..32 = p1..p32 = 지금 모델의 쪽 노브(8쪽 × 4칸).
+     모델이 바뀌면 이름, 범위, 단위, 선택지가 바뀌고 ParameterList/ParameterInfo 변경을 알린다
+   - 팩토리 프리셋 = 모든 모델의 init + 프리셋 ("모델 이름: 프리셋 이름"). ClassInfo = {"model":id,"p":{전체 파라미터}} JSON
+   - MIDI: 노트 온/오프(벨로시티 100 이상 = 액센트), 피치 벤드 ±2반음, CC1 모듈레이션, CC64 서스테인, CC120/121/123
+   - 지연: 256 프레임(48k 이하, 96k는 512). 도우미가 순간 부하를 흡수할 여유. 모든 모델에 같게 두고 kAudioUnitProperty_Latency로 알린다 */
 #include <AudioToolbox/AudioToolbox.h>
 #include <AudioUnit/AudioUnit.h>
 #include <CoreFoundation/CoreFoundation.h>
@@ -12,32 +16,60 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <mutex>
 #include <string>
 #include <vector>
 #include <algorithm>
-#include "../dsp/synth.h"
+#include "../dsp/core.h"
+#include "../dsp/remote.h"
 
 using namespace caps;
 
 namespace {
 
 const UInt32 kModelParam = 0;
-inline UInt32 pid(int m, int i) { return (UInt32)((m + 1) * 1000 + i); }
-inline bool splitPid(UInt32 id, int& m, int& i) {
-  if (id < 1000) return false; m = (int)(id / 1000) - 1; i = (int)(id % 1000);
-  return m >= 0 && m < NMODELS && i < MODELS[m]->nparam;
+const char* const kBundleID = "com.yhk.capsule.component";
+
+/* ---- 자원: 번들 Resources의 models.json, prelude.js, worklet.js와 도우미 capsule-js. 프로세스에 한 번 ---- */
+struct Shared {
+  Catalog cat; std::string res, worklet, prelude, wkText, helper, err; bool ok = false;
+};
+Shared& shared() {
+  static Shared S; static std::once_flag once;
+  std::call_once(once, [] {
+    CFBundleRef b = CFBundleGetBundleWithIdentifier(CFStringCreateWithCString(nullptr, kBundleID, kCFStringEncodingUTF8));
+    auto path = [](CFURLRef u) { std::string s; if (!u) return s; char buf[4096]; if (CFURLGetFileSystemRepresentation(u, true, (UInt8*)buf, sizeof buf)) s = buf; CFRelease(u); return s; };
+    if (b) { S.res = path(CFBundleCopyResourcesDirectoryURL(b)); S.helper = path(CFBundleCopyAuxiliaryExecutableURL(b, CFSTR("capsule-js"))); }
+    S.worklet = S.res + "/worklet.js";
+    S.ok = S.cat.load(S.res + "/models.json", &S.err);
+    S.prelude = readFile(S.res + "/prelude.js");
+    if (S.ok && S.cat.models.empty()) { S.ok = false; S.err = "no models"; }
+  });
+  return S;
 }
-/* 웹 앱에서 액센트는 시퀀서 스텝에만 있다. MIDI로는 벨로시티 100 이상을 액센트로 본다(TB-303만 씀) */
-const UInt32 kAccentVel = 100;
-const char* const SHORT[NMODELS] = {"303", "mini", "juno", "101", "ms20", "dx7"};
 
 struct Listener { AudioUnitPropertyID prop; AudioUnitPropertyListenerProc proc; void* user; };
 struct Notify { AURenderCallback proc; void* user; };
 
+/* 제어 스레드 → 렌더 스레드 명령 */
+struct LoadMsg { Patch p; std::string json; bool native; };
+struct Cmd {
+  enum T : uint8_t { MIDI, PARAM, LOAD, RESET } t = MIDI;
+  int off = 0; uint8_t st = 0, d1 = 0, d2 = 0; int key = -1; double v = 0; LoadMsg* load = nullptr;
+};
+
+/* 고정 지연: JSC 도우미 경로가 이만큼 앞서 일한다(remote.h). 네이티브 경로도 같은 지연을 둬서 모델을 바꿔도 지연이 그대로다 */
+int latencyFrames(double sr) { return 256 * (int)std::ceil(sr / 48000.0); }
+struct Delay {
+  std::vector<float> l, r; int w = 0, mask = 0, d = 0;
+  void init(int delay, int maxFrames) { int n = 1; while (n < delay + maxFrames + 1) n <<= 1; l.assign(n, 0); r.assign(n, 0); mask = n - 1; d = delay; w = 0; }
+  void clear() { std::fill(l.begin(), l.end(), 0.f); std::fill(r.begin(), r.end(), 0.f); }
+  void run(float* L, float* R, int n) { for (int i = 0; i < n; i++) { l[w] = L[i]; r[w] = R[i]; const int k = (w - d) & mask; L[i] = l[k]; R[i] = r[k]; w = (w + 1) & mask; } }
+};
+
 struct CapsAU {
   AudioComponentPlugInInterface iface; /* 반드시 첫 멤버 */
   AudioComponentInstance ci = nullptr;
-  Synth* synth = nullptr;
   double sr = 44100;
   UInt32 maxFrames = 1156;
   bool initialized = false;
@@ -45,10 +77,24 @@ struct CapsAU {
   std::vector<float> bufL, bufR;
   std::vector<Listener> listeners;
   std::vector<Notify> notifies;
+  HostCallbackInfo host = {};
+  /* 제어 쪽 상태 (plock) */
+  os_unfair_lock plock = OS_UNFAIR_LOCK_INIT;
+  Patch patch;
+  float emptyVal[NMACRO + 1] = {0}; /* 빈 칸(쪽이 모자란 모델)도 호스트가 쓴 값을 돌려준다. 소리에는 영향 없음 */
+  /* 렌더 쪽 */
+  Core* local = nullptr;          /* 네이티브 엔진 (도우미가 없으면 JSC도 여기서) */
+  RemoteCore* remote = nullptr;
+  double engineSR = 0; int lat = 0;
+  Delay delay;                    /* 네이티브(와 AU 안 JSC) 출력용 */
+  int muteRemote = 0;             /* 네이티브에서 도우미로 돌아올 때 고리에 남은 예전 소리를 버린다 */
+  bool activeNative = true;
+  std::atomic<bool> needLoad{true};
+  double lastTempo = 0; bool lastPlaying = false;
+  std::string engineNote;         /* 도우미 상태 (진단용) */
+  /* 명령 큐 */
   os_unfair_lock qlock = OS_UNFAIR_LOCK_INIT;
-  std::vector<Event> queue, work;
-  std::atomic<int> modelParam{0};
-  std::atomic<bool> resetPending{false};
+  std::vector<Cmd> queue, work;
   /* 프리셋 */
   std::vector<AUPreset> presets;
   std::vector<std::pair<int, int>> presetMap;
@@ -57,6 +103,7 @@ struct CapsAU {
 };
 
 inline CapsAU* AU(void* self) { return (CapsAU*)self; }
+const Catalog& CAT() { return shared().cat; }
 
 void notifyProp(CapsAU* a, AudioUnitPropertyID prop, AudioUnitScope scope, AudioUnitElement el) {
   for (auto& l : a->listeners) if (l.prop == prop) l.proc(l.user, a->ci, prop, scope, el);
@@ -65,12 +112,42 @@ void notifyAllParams(CapsAU* a) {
   AudioUnitParameter p = {a->ci, kAUParameterListener_AnyParameter, kAudioUnitScope_Global, 0};
   AUParameterListenerNotify(nullptr, nullptr, &p);
 }
+/* 모델이 바뀜: 매크로 이름, 범위, 선택지가 바뀐다 */
+void notifyModelChanged(CapsAU* a) {
+  notifyProp(a, kAudioUnitProperty_ParameterList, kAudioUnitScope_Global, 0);
+  for (UInt32 i = 0; i <= (UInt32)NMACRO; i++) notifyProp(a, kAudioUnitProperty_ParameterInfo, kAudioUnitScope_Global, i);
+  for (UInt32 i = 0; i <= (UInt32)NMACRO; i++) notifyProp(a, kAudioUnitProperty_ParameterValueStrings, kAudioUnitScope_Global, i);
+  notifyAllParams(a);
+}
 void setName(CapsAU* a, CFStringRef s) { if (a->curName) CFRelease(a->curName); a->curName = s; if (s) CFRetain(s); }
+void pushCmd(CapsAU* a, const Cmd& c) {
+  os_unfair_lock_lock(&a->qlock);
+  if (a->queue.size() < 8192) a->queue.push_back(c); else if (c.load) delete c.load;
+  os_unfair_lock_unlock(&a->qlock);
+}
+/* 지금 패치를 렌더 스레드로 (plock 잡은 채로 부른다) */
+void pushLoad(CapsAU* a) {
+  LoadMsg* m = new LoadMsg(); m->p = a->patch; m->json = a->patch.toJSON(CAT()); m->native = CAT().models[a->patch.model].native >= 0;
+  Cmd c; c.t = Cmd::LOAD; c.load = m; pushCmd(a, c);
+}
+int curModel(CapsAU* a) { os_unfair_lock_lock(&a->plock); const int m = a->patch.model; os_unfair_lock_unlock(&a->plock); return m; }
 
 void loadFactory(CapsAU* a, int idx) {
   if (idx < 0 || idx >= (int)a->presetMap.size()) return;
-  const int m = a->presetMap[idx].first, p = a->presetMap[idx].second;
-  a->synth->loadPreset(m, p); a->modelParam = m; a->curPreset = idx; setName(a, a->presets[idx].presetName);
+  os_unfair_lock_lock(&a->plock);
+  a->patch.init(CAT(), a->presetMap[idx].first, a->presetMap[idx].second); pushLoad(a);
+  os_unfair_lock_unlock(&a->plock);
+  a->curPreset = idx; setName(a, a->presets[idx].presetName);
+}
+void setModel(CapsAU* a, int m) {
+  os_unfair_lock_lock(&a->plock);
+  const bool changed = m != a->patch.model;
+  if (changed) { a->patch.init(CAT(), m, 0); pushLoad(a); }
+  os_unfair_lock_unlock(&a->plock);
+  if (changed) {
+    for (size_t i = 0; i < a->presetMap.size(); i++) if (a->presetMap[i].first == m && a->presetMap[i].second == 0) { a->curPreset = (int)i; setName(a, a->presets[i].presetName); }
+    notifyModelChanged(a); notifyProp(a, kAudioUnitProperty_PresentPreset, kAudioUnitScope_Global, 0);
+  }
 }
 
 AudioStreamBasicDescription makeFormat(double sr) {
@@ -80,67 +157,44 @@ AudioStreamBasicDescription makeFormat(double sr) {
   f.mBytesPerPacket = 4; f.mFramesPerPacket = 1; f.mBytesPerFrame = 4; f.mChannelsPerFrame = 2; f.mBitsPerChannel = 32;
   return f;
 }
-
-/* ---- 상태 저장: "모델id.키=값" 줄 목록 ---- */
-std::string saveState(CapsAU* a) {
-  std::string s = "capsule 1\n"; char buf[256];
-  std::snprintf(buf, sizeof buf, "model=%s\n", MODELS[a->modelParam.load()]->id); s += buf;
-  for (int m = 0; m < NMODELS; m++) for (int i = 0; i < MODELS[m]->nparam; i++) {
-    std::snprintf(buf, sizeof buf, "%s.%s=%.10g\n", MODELS[m]->id, MODELS[m]->spec[i].key, a->synth->P[m][i]); s += buf;
-  }
-  return s;
-}
-void loadState(CapsAU* a, const char* d, size_t n) {
-  std::string s(d, n); size_t pos = 0;
-  while (pos < s.size()) {
-    size_t e = s.find('\n', pos); if (e == std::string::npos) e = s.size();
-    std::string line = s.substr(pos, e - pos); pos = e + 1;
-    size_t eq = line.find('='); if (eq == std::string::npos) continue;
-    std::string k = line.substr(0, eq), v = line.substr(eq + 1);
-    if (k == "model") { for (int m = 0; m < NMODELS; m++) if (v == MODELS[m]->id) a->modelParam = m; continue; }
-    size_t dot = k.find('.'); if (dot == std::string::npos) continue;
-    std::string mid = k.substr(0, dot), key = k.substr(dot + 1);
-    for (int m = 0; m < NMODELS; m++) if (mid == MODELS[m]->id) { int i = a->synth->paramIndex(m, key.c_str()); if (i >= 0) a->synth->P[m][i] = std::atof(v.c_str()); }
-  }
-}
+CFStringRef cfs(const std::string& s) { return CFStringCreateWithCString(nullptr, s.c_str(), kCFStringEncodingUTF8); }
 
 /* ---- 파라미터 정보 ---- */
-bool isIndexed(const ParamSpec& s) { return !std::strcmp(s.curve, "sel") || !std::strcmp(s.curve, "int"); }
-CFArrayRef valueStrings(const ParamSpec& s) {
-  if (std::strcmp(s.curve, "sel")) return nullptr;
-  CFMutableArrayRef arr = CFArrayCreateMutable(nullptr, 0, &kCFTypeArrayCallBacks);
-  for (int v = (int)s.mn; v <= (int)s.mx; v++) {
-    char b[32]; const char* t = v >= 0 && v < s.nopt ? s.opt[v] : nullptr; if (!t || !*t) { std::snprintf(b, sizeof b, "%d", v); t = b; }
-    CFStringRef str = CFStringCreateWithCString(nullptr, t, kCFStringEncodingUTF8); CFArrayAppendValue(arr, str); CFRelease(str);
-  }
-  return arr;
-}
-OSStatus paramInfo(UInt32 id, AudioUnitParameterInfo& info) {
+OSStatus paramInfo(CapsAU* a, UInt32 id, AudioUnitParameterInfo& info) {
   std::memset(&info, 0, sizeof info);
   info.flags = kAudioUnitParameterFlag_IsReadable | kAudioUnitParameterFlag_IsWritable | kAudioUnitParameterFlag_HasCFNameString | kAudioUnitParameterFlag_CFNameRelease;
+  const Catalog& C = CAT();
   if (id == kModelParam) {
-    std::strncpy(info.name, "model", sizeof info.name - 1);
-    info.cfNameString = CFStringCreateWithCString(nullptr, "model", kCFStringEncodingUTF8);
-    info.unit = kAudioUnitParameterUnit_Indexed; info.minValue = 0; info.maxValue = NMODELS - 1; info.defaultValue = 0;
+    std::strncpy(info.name, "model", sizeof info.name - 1); info.cfNameString = cfs("model");
+    info.flags |= kAudioUnitParameterFlag_IsGlobalMeta;
+    info.unit = kAudioUnitParameterUnit_Indexed; info.minValue = 0; info.maxValue = (AudioUnitParameterValue)(C.models.size() - 1); info.defaultValue = 0;
     return noErr;
   }
-  int m, i; if (!splitPid(id, m, i)) return kAudioUnitErr_InvalidParameter;
-  const ParamSpec& s = MODELS[m]->spec[i];
-  std::string nm = std::string(SHORT[m]) + " " + s.label;
-  std::strncpy(info.name, nm.c_str(), sizeof info.name - 1);
-  info.cfNameString = CFStringCreateWithCString(nullptr, nm.c_str(), kCFStringEncodingUTF8);
-  info.flags |= kAudioUnitParameterFlag_HasClump; info.clumpID = (UInt32)(m + 1);
-  info.minValue = (AudioUnitParameterValue)s.mn; info.maxValue = (AudioUnitParameterValue)s.mx; info.defaultValue = (AudioUnitParameterValue)MODELS[m]->presets[i];
-  const std::string k = s.key;
-  if (isIndexed(s)) info.unit = kAudioUnitParameterUnit_Indexed;
-  else if (k == "tune" || k == "v2p" || k == "o2f" || k == "o3f") info.unit = kAudioUnitParameterUnit_RelativeSemiTones;
-  else if (k == "gl" && m == E_DX7) { info.unit = kAudioUnitParameterUnit_Seconds; info.flags |= kAudioUnitParameterFlag_DisplaySquared; }
-  else info.unit = kAudioUnitParameterUnit_Generic;
+  if (id < 1 || id > (UInt32)NMACRO) return kAudioUnitErr_InvalidParameter;
+  const int mi = (int)id - 1; const Model& md = C.models[curModel(a)];
+  const int k = md.macroKey(mi); const int pg = mi / 4;
+  std::string nm;
+  if (k < 0) { nm = "p" + std::to_string(id) + " (empty)"; info.minValue = 0; info.maxValue = 1; info.defaultValue = 0; info.unit = kAudioUnitParameterUnit_Generic; }
+  else {
+    const KSpec& s = md.spec[k];
+    nm = md.pages[pg].name + " · " + s.label;
+    info.minValue = (AudioUnitParameterValue)s.mn; info.maxValue = (AudioUnitParameterValue)s.mx;
+    info.defaultValue = (AudioUnitParameterValue)s.clamp(md.pre[0].v[k] == md.pre[0].v[k] ? md.pre[0].v[k] : s.d);
+    if (s.isSel() || s.isInt()) info.unit = kAudioUnitParameterUnit_Indexed;
+    else {
+      info.unit = kAudioUnitParameterUnit_Generic;
+      if (s.curve == "exp" && s.mn > 0) info.flags |= kAudioUnitParameterFlag_DisplayLogarithmic;
+      else if (s.curve == "pow") info.flags |= kAudioUnitParameterFlag_DisplaySquared;
+    }
+  }
+  if (pg < (int)md.pages.size()) { info.flags |= kAudioUnitParameterFlag_HasClump; info.clumpID = (UInt32)(pg + 1); }
+  std::strncpy(info.name, nm.c_str(), sizeof info.name - 1); info.cfNameString = cfs(nm);
   return noErr;
 }
-double clampParam(int m, int i, double v) {
-  const ParamSpec& s = MODELS[m]->spec[i]; if (!(v == v)) v = s.def;
-  v = std::max(s.mn, std::min(s.mx, v)); if (isIndexed(s)) v = std::round(v); return v;
+const KSpec* macroSpec(CapsAU* a, UInt32 id, int* key = nullptr) {
+  if (id < 1 || id > (UInt32)NMACRO) return nullptr;
+  const Model& md = CAT().models[curModel(a)]; const int k = md.macroKey((int)id - 1);
+  if (key) *key = k; return k >= 0 ? &md.spec[k] : nullptr;
 }
 
 /* ---- 속성 ---- */
@@ -157,15 +211,13 @@ OSStatus propInfo(CapsAU* a, AudioUnitPropertyID id, AudioUnitScope scope, Audio
     if (scope == kAudioUnitScope_Input) return kAudioUnitErr_InvalidElement;
     return kAudioUnitErr_InvalidScope;
   case kAudioUnitProperty_ElementCount: o = {sizeof(UInt32), false}; return noErr;
-  case kAudioUnitProperty_ParameterList: {
-    UInt32 n = 1; for (int m = 0; m < NMODELS; m++) n += MODELS[m]->nparam;
-    o = {scope == kAudioUnitScope_Global ? n * (UInt32)sizeof(AudioUnitParameterID) : 0u, false}; return noErr; }
+  case kAudioUnitProperty_ParameterList: o = {scope == kAudioUnitScope_Global ? (UInt32)(NMACRO + 1) * (UInt32)sizeof(AudioUnitParameterID) : 0u, false}; return noErr;
   case kAudioUnitProperty_ParameterInfo: if (scope != kAudioUnitScope_Global) return kAudioUnitErr_InvalidParameter; o = {sizeof(AudioUnitParameterInfo), false}; return noErr;
   case kAudioUnitProperty_ParameterValueStrings: {
     if (scope != kAudioUnitScope_Global) return kAudioUnitErr_InvalidProperty;
     if (el == kModelParam) { o = {sizeof(CFArrayRef), false}; return noErr; }
-    int m, i; if (!splitPid(el, m, i)) return kAudioUnitErr_InvalidParameter;
-    if (std::strcmp(MODELS[m]->spec[i].curve, "sel")) return kAudioUnitErr_InvalidProperty;
+    if (el < 1 || el > (UInt32)NMACRO) return kAudioUnitErr_InvalidParameter;
+    const KSpec* s = macroSpec(a, el); if (!s || !s->isSel()) return kAudioUnitErr_InvalidProperty;
     o = {sizeof(CFArrayRef), false}; return noErr; }
   case kAudioUnitProperty_ParameterClumpName: o = {sizeof(AudioUnitParameterNameInfo), false}; return noErr;
   case kAudioUnitProperty_Latency: case kAudioUnitProperty_TailTime: if (scope != kAudioUnitScope_Global) return kAudioUnitErr_InvalidScope; o = {sizeof(Float64), false}; return noErr;
@@ -182,40 +234,44 @@ OSStatus propInfo(CapsAU* a, AudioUnitPropertyID id, AudioUnitScope scope, Audio
   case kMusicDeviceProperty_InstrumentCount: if (scope != kAudioUnitScope_Global) return kAudioUnitErr_InvalidScope; o = {sizeof(UInt32), false}; return noErr;
   default: return kAudioUnitErr_InvalidProperty;
   }
-  (void)a;
 }
 
 OSStatus getProp(CapsAU* a, AudioUnitPropertyID id, AudioUnitScope scope, AudioUnitElement el, void* out) {
+  const Catalog& C = CAT();
   switch (id) {
   case kAudioUnitProperty_ClassInfo: {
     CFMutableDictionaryRef d = CFDictionaryCreateMutable(nullptr, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
-    auto putNum = [&](const char* k, SInt32 v) { CFStringRef ks = CFStringCreateWithCString(nullptr, k, kCFStringEncodingUTF8); CFNumberRef n = CFNumberCreate(nullptr, kCFNumberSInt32Type, &v); CFDictionarySetValue(d, ks, n); CFRelease(n); CFRelease(ks); };
+    auto putNum = [&](const char* k, SInt32 v) { CFStringRef ks = cfs(k); CFNumberRef n = CFNumberCreate(nullptr, kCFNumberSInt32Type, &v); CFDictionarySetValue(d, ks, n); CFRelease(n); CFRelease(ks); };
     putNum(kAUPresetVersionKey, 0); putNum(kAUPresetTypeKey, (SInt32)kAudioUnitType_MusicDevice); putNum(kAUPresetSubtypeKey, (SInt32)'Caps'); putNum(kAUPresetManufacturerKey, (SInt32)'Yhk_');
-    std::string st = saveState(a); CFDataRef data = CFDataCreate(nullptr, (const UInt8*)st.data(), (CFIndex)st.size());
-    CFStringRef kd = CFStringCreateWithCString(nullptr, kAUPresetDataKey, kCFStringEncodingUTF8); CFDictionarySetValue(d, kd, data); CFRelease(kd); CFRelease(data);
-    CFStringRef kn = CFStringCreateWithCString(nullptr, kAUPresetNameKey, kCFStringEncodingUTF8); CFDictionarySetValue(d, kn, a->curName ? a->curName : CFSTR("untitled")); CFRelease(kn);
+    os_unfair_lock_lock(&a->plock); const std::string st = a->patch.toJSON(C); os_unfair_lock_unlock(&a->plock);
+    CFDataRef data = CFDataCreate(nullptr, (const UInt8*)st.data(), (CFIndex)st.size());
+    CFStringRef kd = cfs(kAUPresetDataKey); CFDictionarySetValue(d, kd, data); CFRelease(kd); CFRelease(data);
+    CFStringRef kn = cfs(kAUPresetNameKey); CFDictionarySetValue(d, kn, a->curName ? a->curName : CFSTR("untitled")); CFRelease(kn);
     *(CFPropertyListRef*)out = d; return noErr; }
   case kAudioUnitProperty_StreamFormat: *(AudioStreamBasicDescription*)out = makeFormat(a->sr); return noErr;
   case kAudioUnitProperty_SampleRate: *(Float64*)out = a->sr; return noErr;
   case kAudioUnitProperty_ElementCount: *(UInt32*)out = scope == kAudioUnitScope_Output ? 1 : scope == kAudioUnitScope_Global ? 1 : 0; return noErr;
   case kAudioUnitProperty_ParameterList: {
     if (scope != kAudioUnitScope_Global) return noErr;
-    AudioUnitParameterID* p = (AudioUnitParameterID*)out; int n = 0; p[n++] = kModelParam;
-    for (int m = 0; m < NMODELS; m++) for (int i = 0; i < MODELS[m]->nparam; i++) p[n++] = pid(m, i);
+    AudioUnitParameterID* p = (AudioUnitParameterID*)out; for (UInt32 i = 0; i <= (UInt32)NMACRO; i++) p[i] = i;
     return noErr; }
-  case kAudioUnitProperty_ParameterInfo: return paramInfo(el, *(AudioUnitParameterInfo*)out);
+  case kAudioUnitProperty_ParameterInfo: return paramInfo(a, el, *(AudioUnitParameterInfo*)out);
   case kAudioUnitProperty_ParameterValueStrings: {
+    CFMutableArrayRef arr = CFArrayCreateMutable(nullptr, 0, &kCFTypeArrayCallBacks);
     if (el == kModelParam) {
-      CFMutableArrayRef arr = CFArrayCreateMutable(nullptr, 0, &kCFTypeArrayCallBacks);
-      for (int m = 0; m < NMODELS; m++) { CFStringRef s = CFStringCreateWithCString(nullptr, MODELS[m]->name, kCFStringEncodingUTF8); CFArrayAppendValue(arr, s); CFRelease(s); }
-      *(CFArrayRef*)out = arr; return noErr;
+      for (int i : C.order) { CFStringRef s = cfs(C.label(i) + (C.models[i].native >= 0 ? " (c++)" : "")); CFArrayAppendValue(arr, s); CFRelease(s); }
+    } else {
+      const KSpec* s = macroSpec(a, el);
+      if (s) for (int v = (int)s->mn; v <= (int)s->mx; v++) { CFStringRef str = cfs(s->fmt(v)); CFArrayAppendValue(arr, str); CFRelease(str); }
     }
-    int m, i; splitPid(el, m, i); *(CFArrayRef*)out = valueStrings(MODELS[m]->spec[i]); return noErr; }
+    *(CFArrayRef*)out = arr; return noErr; }
   case kAudioUnitProperty_ParameterClumpName: {
     AudioUnitParameterNameInfo* ni = (AudioUnitParameterNameInfo*)out;
-    if (ni->inID < 1 || ni->inID > (UInt32)NMODELS) return kAudioUnitErr_InvalidPropertyValue;
-    ni->outName = CFStringCreateWithCString(nullptr, MODELS[ni->inID - 1]->name, kCFStringEncodingUTF8); return noErr; }
-  case kAudioUnitProperty_Latency: case kAudioUnitProperty_TailTime: *(Float64*)out = 0; return noErr;
+    const Model& md = C.models[curModel(a)];
+    if (ni->inID < 1 || ni->inID > md.pages.size() || ni->inID > (UInt32)(NMACRO / 4)) return kAudioUnitErr_InvalidPropertyValue;
+    ni->outName = cfs(md.pages[ni->inID - 1].name); return noErr; }
+  case kAudioUnitProperty_Latency: *(Float64*)out = (Float64)latencyFrames(a->sr) / a->sr; return noErr;
+  case kAudioUnitProperty_TailTime: *(Float64*)out = 0; return noErr;
   case kAudioUnitProperty_SupportedNumChannels: { AUChannelInfo* c = (AUChannelInfo*)out; c->inChannels = 0; c->outChannels = 2; return noErr; }
   case kAudioUnitProperty_MaximumFramesPerSlice: *(UInt32*)out = a->maxFrames; return noErr;
   case kAudioUnitProperty_LastRenderError: *(OSStatus*)out = noErr; return noErr;
@@ -235,15 +291,37 @@ OSStatus getProp(CapsAU* a, AudioUnitPropertyID id, AudioUnitScope scope, AudioU
   return kAudioUnitErr_InvalidProperty;
 }
 
+/* ---- 엔진 준비 (렌더 스레드 밖) ---- */
+void prepareEngines(CapsAU* a) {
+  if (a->local && a->engineSR == a->sr) return;
+  Shared& S = shared();
+  delete a->local; a->local = nullptr; delete a->remote; a->remote = nullptr;
+  a->remote = new RemoteCore();
+  std::string err;
+  a->lat = latencyFrames(a->sr);
+  if (!S.helper.empty() && a->remote->start(S.helper, S.res, S.worklet, a->sr, a->lat, 8.0, &err)) {
+    a->local = new Core(S.cat, a->sr, "", ""); /* 네이티브만 */
+    a->engineNote = "jsc helper pid " + std::to_string(a->remote->pid());
+  } else {
+    /* 도우미가 없으면 AU 안의 JSC(인터프리터, 느림) */
+    delete a->remote; a->remote = nullptr;
+    if (S.wkText.empty()) S.wkText = readFile(S.worklet);
+    a->local = new Core(S.cat, a->sr, S.prelude, S.wkText);
+    a->engineNote = "in-process jsc (" + err + ")";
+  }
+  a->engineSR = a->sr; a->needLoad = true;
+}
+
 /* ---- 컴포넌트 메서드 ---- */
 OSStatus Initialize(void* self) {
   CapsAU* a = AU(self);
-  if (a->synth->SR != a->sr) {
-    Synth* ns = new Synth(a->sr); std::memcpy(ns->P, a->synth->P, sizeof ns->P); delete a->synth; a->synth = ns;
-  }
-  a->synth->setModel(a->modelParam);
+  if (!shared().ok) return kAudioUnitErr_FailedInitialization;
+  prepareEngines(a);
   a->bufL.assign(a->maxFrames, 0); a->bufR.assign(a->maxFrames, 0);
-  a->queue.reserve(4096); a->work.reserve(4096);
+  a->delay.init(a->lat, (int)a->maxFrames);
+  a->queue.reserve(8192); a->work.reserve(8192);
+  /* 지금 패치를 엔진에 다시 싣는다 (큐 앞에) */
+  os_unfair_lock_lock(&a->plock); pushLoad(a); os_unfair_lock_unlock(&a->plock);
   a->initialized = true; return noErr;
 }
 OSStatus Uninitialize(void* self) { AU(self)->initialized = false; return noErr; }
@@ -259,7 +337,6 @@ OSStatus GetProperty(void* self, AudioUnitPropertyID id, AudioUnitScope scope, A
   if (id == kAudioUnitProperty_HostCallbacks) return kAudioUnitErr_InvalidProperty; /* 쓰기 전용으로 둔다 */
   if (id == kAudioUnitProperty_ParameterClumpName) { if (*ioSize < o.size) return kAudioUnitErr_InvalidPropertyValue; return getProp(a, id, scope, el, outData); }
   if (*ioSize >= o.size) { r = getProp(a, id, scope, el, outData); if (!r) *ioSize = o.size; return r; }
-  /* 작은 버퍼: 임시로 만들어 앞부분만 복사 (AUPlugInDispatch와 같은 방식) */
   std::vector<uint8_t> tmp(std::max<UInt32>(o.size, 1)); r = getProp(a, id, scope, el, tmp.data()); if (r) return r;
   std::memcpy(outData, tmp.data(), *ioSize); return noErr;
 }
@@ -274,18 +351,20 @@ OSStatus SetProperty(void* self, AudioUnitPropertyID id, AudioUnitScope scope, A
     CFPropertyListRef pl = *(const CFPropertyListRef*)in;
     if (!pl || CFGetTypeID(pl) != CFDictionaryGetTypeID()) return kAudioUnitErr_InvalidPropertyValue;
     CFDictionaryRef d = (CFDictionaryRef)pl;
-    auto getNum = [&](const char* k, SInt32& v) { CFStringRef ks = CFStringCreateWithCString(nullptr, k, kCFStringEncodingUTF8); CFTypeRef t = CFDictionaryGetValue(d, ks); CFRelease(ks);
+    auto getNum = [&](const char* k, SInt32& v) { CFStringRef ks = cfs(k); CFTypeRef t = CFDictionaryGetValue(d, ks); CFRelease(ks);
       return t && CFGetTypeID(t) == CFNumberGetTypeID() && CFNumberGetValue((CFNumberRef)t, kCFNumberSInt32Type, &v); };
     SInt32 ver, ty, st, mf;
     if (!getNum(kAUPresetVersionKey, ver) || ver != 0) return kAudioUnitErr_InvalidPropertyValue;
     if (!getNum(kAUPresetTypeKey, ty) || !getNum(kAUPresetSubtypeKey, st) || !getNum(kAUPresetManufacturerKey, mf)) return kAudioUnitErr_InvalidPropertyValue;
     if ((UInt32)ty != kAudioUnitType_MusicDevice || (UInt32)st != 'Caps' || (UInt32)mf != 'Yhk_') return kAudioUnitErr_InvalidPropertyValue;
-    CFStringRef kd = CFStringCreateWithCString(nullptr, kAUPresetDataKey, kCFStringEncodingUTF8); CFTypeRef data = CFDictionaryGetValue(d, kd); CFRelease(kd);
+    CFStringRef kd = cfs(kAUPresetDataKey); CFTypeRef data = CFDictionaryGetValue(d, kd); CFRelease(kd);
     if (!data || CFGetTypeID(data) != CFDataGetTypeID()) return kAudioUnitErr_InvalidPropertyValue;
-    loadState(a, (const char*)CFDataGetBytePtr((CFDataRef)data), (size_t)CFDataGetLength((CFDataRef)data));
-    CFStringRef kn = CFStringCreateWithCString(nullptr, kAUPresetNameKey, kCFStringEncodingUTF8); CFTypeRef nm = CFDictionaryGetValue(d, kn); CFRelease(kn);
+    const std::string s((const char*)CFDataGetBytePtr((CFDataRef)data), (size_t)CFDataGetLength((CFDataRef)data));
+    Patch np; if (!np.fromJSON(CAT(), s) && !np.fromLegacy(CAT(), s)) return kAudioUnitErr_InvalidPropertyValue;
+    os_unfair_lock_lock(&a->plock); a->patch = np; pushLoad(a); os_unfair_lock_unlock(&a->plock);
+    CFStringRef kn = cfs(kAUPresetNameKey); CFTypeRef nm = CFDictionaryGetValue(d, kn); CFRelease(kn);
     a->curPreset = -1; setName(a, nm && CFGetTypeID(nm) == CFStringGetTypeID() ? (CFStringRef)nm : CFSTR("untitled"));
-    notifyAllParams(a); notifyProp(a, kAudioUnitProperty_PresentPreset, kAudioUnitScope_Global, 0);
+    notifyModelChanged(a); notifyProp(a, kAudioUnitProperty_PresentPreset, kAudioUnitScope_Global, 0);
     return noErr; }
   case kAudioUnitProperty_StreamFormat: {
     const AudioStreamBasicDescription* f = (const AudioStreamBasicDescription*)in;
@@ -304,13 +383,15 @@ OSStatus SetProperty(void* self, AudioUnitPropertyID id, AudioUnitScope scope, A
     a->maxFrames = n; notifyProp(a, kAudioUnitProperty_MaximumFramesPerSlice, kAudioUnitScope_Global, 0); return noErr; }
   case kAudioUnitProperty_PresentPreset: {
     const AUPreset* p = (const AUPreset*)in;
-    if (p->presetNumber >= 0) { if (p->presetNumber >= (SInt32)a->presets.size()) return kAudioUnitErr_InvalidPropertyValue; loadFactory(a, (int)p->presetNumber); notifyAllParams(a); }
-    else { a->curPreset = (int)p->presetNumber; setName(a, p->presetName ? p->presetName : CFSTR("untitled")); }
+    if (p->presetNumber >= 0) {
+      if (p->presetNumber >= (SInt32)a->presets.size()) return kAudioUnitErr_InvalidPropertyValue;
+      loadFactory(a, (int)p->presetNumber); notifyModelChanged(a);
+    } else { a->curPreset = (int)p->presetNumber; setName(a, p->presetName ? p->presetName : CFSTR("untitled")); }
     notifyProp(a, kAudioUnitProperty_PresentPreset, kAudioUnitScope_Global, 0); return noErr; }
   case kAudioUnitProperty_RenderQuality: a->quality = *(const UInt32*)in; return noErr;
   case kAudioUnitProperty_OfflineRender: a->offline = *(const UInt32*)in; return noErr;
   case kAudioUnitProperty_ShouldAllocateBuffer: a->shouldAlloc = *(const UInt32*)in; return noErr;
-  case kAudioUnitProperty_HostCallbacks: return noErr;
+  case kAudioUnitProperty_HostCallbacks: { std::memset(&a->host, 0, sizeof a->host); std::memcpy(&a->host, in, std::min<size_t>(size, sizeof a->host)); return noErr; }
   case kAudioUnitProperty_ContextName: { CFStringRef s = *(const CFStringRef*)in; if (a->contextName) CFRelease(a->contextName); a->contextName = s; if (s) CFRetain(s); return noErr; }
   }
   return kAudioUnitErr_InvalidProperty;
@@ -330,27 +411,42 @@ OSStatus RemoveRenderNotify(void* self, AURenderCallback proc, void* user) {
 }
 OSStatus GetParameter(void* self, AudioUnitParameterID id, AudioUnitScope scope, AudioUnitElement el, AudioUnitParameterValue* out) {
   CapsAU* a = AU(self); if (scope != kAudioUnitScope_Global || el != 0) return kAudioUnitErr_InvalidScope; if (!out) return kAudio_ParamError;
-  if (id == kModelParam) { *out = (AudioUnitParameterValue)a->modelParam.load(); return noErr; }
-  int m, i; if (!splitPid(id, m, i)) return kAudioUnitErr_InvalidParameter;
-  *out = (AudioUnitParameterValue)a->synth->P[m][i]; return noErr;
+  if (id > (UInt32)NMACRO) return kAudioUnitErr_InvalidParameter;
+  os_unfair_lock_lock(&a->plock);
+  const Model& md = CAT().models[a->patch.model];
+  if (id == kModelParam) *out = (AudioUnitParameterValue)CAT().rank[a->patch.model];
+  else { const int k = md.macroKey((int)id - 1); *out = k >= 0 ? (AudioUnitParameterValue)md.spec[k].clamp(a->patch.get(md, k)) : a->emptyVal[id]; }
+  os_unfair_lock_unlock(&a->plock);
+  return noErr;
 }
-OSStatus SetParameter(void* self, AudioUnitParameterID id, AudioUnitScope scope, AudioUnitElement el, AudioUnitParameterValue v, UInt32) {
+OSStatus SetParameter(void* self, AudioUnitParameterID id, AudioUnitScope scope, AudioUnitElement el, AudioUnitParameterValue v, UInt32 off) {
   CapsAU* a = AU(self); if (scope != kAudioUnitScope_Global || el != 0) return kAudioUnitErr_InvalidScope;
-  if (id == kModelParam) { int m = (int)std::lround(v); a->modelParam = std::max(0, std::min(NMODELS - 1, m)); return noErr; }
-  int m, i; if (!splitPid(id, m, i)) return kAudioUnitErr_InvalidParameter;
-  a->synth->P[m][i] = clampParam(m, i, v); return noErr;
+  const Catalog& C = CAT();
+  if (id == kModelParam) {
+    const int r = std::max(0, std::min((int)C.order.size() - 1, (int)std::lround(v)));
+    setModel(a, C.order[r]); return noErr;
+  }
+  if (id > (UInt32)NMACRO) return kAudioUnitErr_InvalidParameter;
+  os_unfair_lock_lock(&a->plock);
+  const Model& md = C.models[a->patch.model]; const int k = md.macroKey((int)id - 1);
+  if (k >= 0) {
+    const double x = md.spec[k].clamp(v);
+    if (!(a->patch.v[k] == x)) { a->patch.v[k] = x; Cmd c; c.t = Cmd::PARAM; c.key = k; c.v = x; c.off = (int)off; pushCmd(a, c); }
+  } else a->emptyVal[id] = std::max(0.f, std::min(1.f, v));
+  os_unfair_lock_unlock(&a->plock);
+  return noErr;
 }
 OSStatus ScheduleParameters(void* self, const AudioUnitParameterEvent* ev, UInt32 n) {
   for (UInt32 k = 0; k < n; k++) {
     const AudioUnitParameterEvent& e = ev[k];
     const AudioUnitParameterValue v = e.eventType == kParameterEvent_Immediate ? e.eventValues.immediate.value : e.eventValues.ramp.endValue;
-    OSStatus r = SetParameter(self, e.parameter, e.scope, e.element, v, 0); if (r) return r;
+    const UInt32 off = e.eventType == kParameterEvent_Immediate ? e.eventValues.immediate.bufferOffset : e.eventValues.ramp.startBufferOffset;
+    OSStatus r = SetParameter(self, e.parameter, e.scope, e.element, v, off); if (r) return r;
   }
   return noErr;
 }
-void pushEvent(CapsAU* a, const Event& e) {
-  os_unfair_lock_lock(&a->qlock); if (a->queue.size() < 4096) a->queue.push_back(e); os_unfair_lock_unlock(&a->qlock);
-}
+
+/* ---- 렌더 ---- */
 OSStatus Render(void* self, AudioUnitRenderActionFlags* flags, const AudioTimeStamp* ts, UInt32 bus, UInt32 frames, AudioBufferList* io) {
   CapsAU* a = AU(self);
   if (!a->initialized) return kAudioUnitErr_Uninitialized;
@@ -364,53 +460,85 @@ OSStatus Render(void* self, AudioUnitRenderActionFlags* flags, const AudioTimeSt
   if (io->mNumberBuffers > 1 && !R) { R = a->bufR.data(); io->mBuffers[1].mData = R; }
   if (!R) R = a->bufR.data();
   io->mBuffers[0].mDataByteSize = frames * 4; if (io->mNumberBuffers > 1) io->mBuffers[1].mDataByteSize = frames * 4;
-  /* 대기 중인 이벤트 */
+  Core* loc = a->local; RemoteCore* rem = a->remote && a->remote->ok() ? a->remote : nullptr;
+  /* 명령 */
   a->work.clear();
   if (os_unfair_lock_trylock(&a->qlock)) { a->work.swap(a->queue); os_unfair_lock_unlock(&a->qlock); }
-  if (a->resetPending.exchange(false)) a->synth->resetState(); /* 큐의 이벤트는 Reset 뒤에 온 것만 남아 있다 */
-  for (auto& e : a->work) e.off = std::min<int>(e.off, (int)frames - 1);
-  std::stable_sort(a->work.begin(), a->work.end(), [](const Event& x, const Event& y) { return x.off < y.off; });
-  const int m = a->modelParam.load(); if (m != a->synth->model) a->synth->setModel(m);
-  a->synth->process(L, R, (int)frames, a->work.data(), (int)a->work.size());
+  std::stable_sort(a->work.begin(), a->work.end(), [](const Cmd& x, const Cmd& y) { return (x.t == Cmd::LOAD ? -1 : x.off) < (y.t == Cmd::LOAD ? -1 : y.off); });
+  /* 호스트 템포와 재생 상태 (트래커) */
+  if (a->host.beatAndTempoProc) { Float64 beat = 0, tempo = 0; if (a->host.beatAndTempoProc(a->host.hostUserData, &beat, &tempo) == noErr && tempo > 0 && std::fabs(tempo - a->lastTempo) > 1e-3) {
+    a->lastTempo = tempo; loc->setBpm(tempo); if (rem) rem->bpm(tempo); } }
+  bool playChanged = false;
+  if (a->host.transportStateProc) { Boolean playing = false, changed = false; Float64 pos = 0; Boolean cyc = false; Float64 cs = 0, ce = 0;
+    if (a->host.transportStateProc(a->host.hostUserData, &playing, &changed, &pos, &cyc, &cs, &ce) == noErr && (bool)playing != a->lastPlaying) { a->lastPlaying = playing; playChanged = true; } }
+  for (Cmd& c : a->work) {
+    const int off = std::max(0, std::min((int)frames - 1, c.off));
+    switch (c.t) {
+    case Cmd::LOAD: {
+      const bool nat = c.load->native || !rem;
+      if (nat && !a->activeNative) a->delay.clear();
+      if (!nat && a->activeNative) a->muteRemote = a->lat;
+      a->activeNative = nat;
+      if (a->activeNative) { loc->load(c.load->p); if (rem) rem->midi(0xB0, 120, 0, 0); }
+      else { rem->load(c.load->json); loc->reset(); }
+      delete c.load; c.load = nullptr; break; }
+    case Cmd::PARAM: if (a->activeNative) loc->param(c.key, c.v); else rem->param(c.key, c.v); break;
+    case Cmd::MIDI: if (a->activeNative) loc->midi(c.st, c.d1, c.d2, off); else rem->midi(c.st, c.d1, c.d2, off); break;
+    case Cmd::RESET: loc->reset(); if (rem) rem->reset(); break;
+    }
+  }
   a->work.clear();
+  if (playChanged) { if (a->activeNative) loc->transport(a->lastPlaying, 0); else rem->transport(a->lastPlaying, 0); }
+  if (a->activeNative) { loc->process(L, R, (int)frames); a->delay.run(L, R, (int)frames); }
+  else {
+    /* 필요한 오디오(지연 L 앞의 요청들)를 실시간이면 버퍼 길이의 75%까지, 오프라인(바운스)이면 넉넉히 기다린다 */
+    const double ms = a->offline ? 2000.0 : std::max(.5, frames / a->sr * 1000 * .75);
+    rem->process(L, R, (int)frames, ms);
+    if (a->muteRemote > 0) { const int k = std::min((int)frames, a->muteRemote); std::fill(L, L + k, 0.f); std::fill(R, R + k, 0.f); a->muteRemote -= k; }
+  }
   if (flags) *flags &= ~kAudioUnitRenderAction_OutputIsSilence;
   for (auto& n : a->notifies) { AudioUnitRenderActionFlags f = f0 | kAudioUnitRenderAction_PostRender; n.proc(n.user, &f, ts, bus, frames, io); }
   return noErr;
 }
 OSStatus Reset(void* self, AudioUnitScope, AudioUnitElement) {
-  CapsAU* a = AU(self); os_unfair_lock_lock(&a->qlock); a->queue.clear(); os_unfair_lock_unlock(&a->qlock); a->resetPending = true; return noErr;
+  CapsAU* a = AU(self);
+  os_unfair_lock_lock(&a->qlock);
+  /* 쌓인 MIDI는 버리고 모델/파라미터 명령은 남긴다 */
+  a->queue.erase(std::remove_if(a->queue.begin(), a->queue.end(), [](const Cmd& c) { return c.t == Cmd::MIDI; }), a->queue.end());
+  Cmd c; c.t = Cmd::RESET; a->queue.push_back(c);
+  os_unfair_lock_unlock(&a->qlock);
+  return noErr;
 }
 OSStatus MIDIEvent(void* self, UInt32 status, UInt32 d1, UInt32 d2, UInt32 off) {
-  CapsAU* a = AU(self); Event e; e.off = (int)off; const UInt32 st = status & 0xF0;
-  if (st == 0x90 && d2 > 0) { e.type = Event::ON; e.note = (int)d1; e.vel = d2 / 127.0; e.ac = d2 >= kAccentVel; }
-  else if (st == 0x80 || st == 0x90) { e.type = Event::OFF; e.note = (int)d1; }
-  else if (st == 0xE0) { e.type = Event::BEND; e.val = ((((d2 & 127) << 7) | (d1 & 127)) / 8192.0 - 1) * 2; } /* 웹 앱과 같이 ±2반음 */
-  else if (st == 0xB0) {
-    if (d1 == 1) { e.type = Event::MW; e.val = d2 / 127.0; }
-    else if (d1 == 123) { e.type = Event::SOFT; }      /* all notes off */
-    else if (d1 == 120) { e.type = Event::PANIC; }                     /* all sound off */
-    else if (d1 == 121) { Event b; b.off = e.off; b.type = Event::BEND; b.val = 0; pushEvent(a, b); e.type = Event::MW; e.val = 0; }
-    else return noErr;
-  } else return noErr;
-  pushEvent(a, e); return noErr;
+  CapsAU* a = AU(self); const UInt32 st = status & 0xF0;
+  if (st != 0x80 && st != 0x90 && st != 0xB0 && st != 0xE0) return noErr;
+  Cmd c; c.t = Cmd::MIDI; c.st = (uint8_t)status; c.d1 = (uint8_t)(d1 & 127); c.d2 = (uint8_t)(d2 & 127); c.off = (int)off;
+  pushCmd(a, c); return noErr;
 }
 OSStatus SysEx(void*, const UInt8*, UInt32) { return noErr; }
 
 OSStatus Open(void* self, AudioComponentInstance ci) {
-  CapsAU* a = AU(self); a->ci = ci; a->synth = new Synth(a->sr);
-  for (int m = 0; m < NMODELS; m++) for (int p = 0; p < MODELS[m]->npreset; p++) {
-    std::string nm = std::string(MODELS[m]->name) + ": " + MODELS[m]->presetNames[p];
-    AUPreset pr; pr.presetNumber = (SInt32)a->presets.size(); pr.presetName = CFStringCreateWithCString(nullptr, nm.c_str(), kCFStringEncodingUTF8);
-    a->presets.push_back(pr); a->presetMap.push_back({m, p});
+  CapsAU* a = AU(self); a->ci = ci;
+  Shared& S = shared();
+  if (!S.ok) return kAudioUnitErr_FailedInitialization;
+  const Catalog& C = S.cat;
+  for (int m : C.order) for (size_t p = 0; p < C.models[m].pre.size(); p++) {
+    const std::string nm = C.models[m].name + ": " + C.models[m].pre[p].name;
+    AUPreset pr; pr.presetNumber = (SInt32)a->presets.size(); pr.presetName = cfs(nm);
+    a->presets.push_back(pr); a->presetMap.push_back({m, (int)p});
   }
-  loadFactory(a, 0);
+  /* 처음 모델: tb-303 init (예전 판과 같게), 없으면 목록 맨 앞 */
+  int first = 0; const int tb = C.find("tb303");
+  for (size_t i = 0; i < a->presetMap.size(); i++) if (a->presetMap[i].first == (tb >= 0 ? tb : C.order[0]) && a->presetMap[i].second == 0) first = (int)i;
+  loadFactory(a, first);
   return noErr;
 }
 OSStatus Close(void* self) {
   CapsAU* a = AU(self);
   for (auto& p : a->presets) CFRelease(p.presetName);
   if (a->curName) CFRelease(a->curName); if (a->contextName) CFRelease(a->contextName);
-  delete a->synth; delete a; return noErr;
+  for (auto& c : a->queue) delete c.load;
+  delete a->remote; delete a->local; delete a; return noErr;
 }
 AudioComponentMethod Lookup(SInt16 sel) {
   switch (sel) {

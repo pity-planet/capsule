@@ -45,6 +45,11 @@ void Core::load(const Patch& p) {
     if (js_) js_->panic();
     return;
   }
+  if (natModel_ >= 0 || bpos_ >= JSEngine::BLOCK) {
+    /* JS 시계를 지금 출력 위치에 맞춘다: 다음 블록이 outPos_에서 시작 */
+    const long long js = outPos_ + shift_;
+    blk_ = (js + JSEngine::BLOCK - 1) / JSEngine::BLOCK; shift_ = blk_ * JSEngine::BLOCK - outPos_; bpos_ = JSEngine::BLOCK;
+  }
   natModel_ = -1;
   if (!js_) return;
   if (!md.rom.empty()) { js_->setKeys({}); js_->load(md.engineFor(p.v), romJSON(), md.samp, md.trk); }
@@ -177,7 +182,7 @@ void Core::reset() {
 void Core::restart(uint32_t seed) {
   delete syn_; syn_ = new Synth(sr_); if (seed) syn_->rng.s = seed;
   if (js_) { if (seed) js_->seed(seed); else js_->seedOff(); js_->reset(); }
-  blk_ = 0; outPos_ = 0; bpos_ = JSEngine::BLOCK; pend_.clear();
+  blk_ = 0; outPos_ = 0; shift_ = 0; bpos_ = JSEngine::BLOCK; pend_.clear();
   std::fill(std::begin(held_), std::end(held_), false); std::fill(std::begin(sust_), std::end(sust_), false); pedal_ = false;
 }
 

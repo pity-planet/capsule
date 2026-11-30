@@ -61,12 +61,13 @@ private:
   std::vector<Ev> pend_;
   std::vector<Event> nev_;
   bool held_[128] = {false}, sust_[128] = {false}, pedal_ = false;
-  long long blk_ = 0, outPos_ = 0; int bpos_ = JSEngine::BLOCK; int nvTick_ = 0;
+  long long blk_ = 0, outPos_ = 0, shift_ = 0; int bpos_ = JSEngine::BLOCK; int nvTick_ = 0;
+  /* JS 표본 위치 = 출력 위치 + shift_. 네이티브 모델을 쓰는 동안 JS 시계는 멈추므로, JSC로 돌아올 때 다음 블록이 지금 위치에서 시작하게 맞춘다 */
   std::atomic<int> nv_{0};
   std::string romJSON() const;
   void push(const Ev& e) { if (pend_.size() < 4096) pend_.push_back(e); }
   void emit(const Ev& e, long long abs);   /* 엔진으로 보낸다 */
-  double jsT(long long abs) const { const long long b = abs / JSEngine::BLOCK; const int i = (int)(abs % JSEngine::BLOCK); return (double)(b * JSEngine::BLOCK) / sr_ + i * isr_; }
+  double jsT(long long a0) const { const long long abs = a0 + shift_; const long long b = abs / JSEngine::BLOCK; const int i = (int)(abs % JSEngine::BLOCK); return (double)(b * JSEngine::BLOCK) / sr_ + i * isr_; }
 };
 
 } // namespace caps
