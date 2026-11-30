@@ -98,6 +98,8 @@ void JSEngine::load(const std::string& e, const std::string& paramsJson, const s
   JSValueRef a[4] = {JSValueMakeString(d_->ctx, se), JSValueMakeString(d_->ctx, sj), JSValueMakeString(d_->ctx, ss), JSValueMakeBoolean(d_->ctx, trk)};
   CALL(d_->fLoad, 4, a);
   JSStringRelease(se); JSStringRelease(sj); JSStringRelease(ss);
+  /* 모델을 바꿀 때(이미 순간 부하가 있는 때) 지난 모델의 쓰레기를 치워 연주 중 GC 멈춤을 줄인다 */
+  JSGarbageCollect(d_->ctx);
 }
 void JSEngine::param(const std::string& key, double v) {
   if (!ok_) return;

@@ -155,6 +155,78 @@ static NSTextField* label(NSString* s, CGFloat size, NSColor* c) {
 }
 @end
 
+/* 회전 노브: 위에 이름(소문자), 가운데 원과 얇은 지시선, 값 호(강조색), 아래 값.
+   위아래로 끌기(shift = 미세), 더블클릭 = 기본값, 스크롤 휠. 곡선: 0 직선, 1 지수(로그 눈금), 2 제곱 */
+@interface CapsKnob : NSView
+@property double mn, mx, val, def; @property BOOL isInt; @property int curve;
+@property (copy) NSString* name;
+@property (copy) NSString* (^fmt)(double);
+@property (copy) void (^onChange)(double);
+@end
+@implementation CapsKnob { double dragT; CGFloat dragY; }
+- (BOOL)isFlipped { return YES; }
+- (BOOL)acceptsFirstMouse:(NSEvent*)e { return YES; }
+- (double)toT:(double)v {
+  double t;
+  if (self.curve == 1 && self.mn > 0) t = std::log(v / self.mn) / std::log(self.mx / self.mn);
+  else { t = (v - self.mn) / (self.mx - self.mn); if (self.curve == 2) t = std::sqrt(std::max(0.0, t)); }
+  return std::max(0.0, std::min(1.0, t));
+}
+- (double)fromT:(double)t {
+  t = std::max(0.0, std::min(1.0, t)); double v;
+  if (self.curve == 1 && self.mn > 0) v = self.mn * std::pow(self.mx / self.mn, t);
+  else v = self.mn + (self.curve == 2 ? t * t : t) * (self.mx - self.mn);
+  if (self.isInt) v = std::round(v);
+  return std::max(self.mn, std::min(self.mx, v));
+}
+- (void)setV:(double)v { if (v != self.val) { self.val = v; self.needsDisplay = YES; if (self.onChange) self.onChange(v); } }
+- (CGFloat)radius { return std::max(10.0, std::min((double)self.bounds.size.width * .5 - 8, (double)self.bounds.size.height * .5 - 20)); }
+- (void)drawRect:(NSRect)r {
+  const CGFloat w = self.bounds.size.width, h = self.bounds.size.height, rad = [self radius];
+  const NSPoint c = NSMakePoint(w / 2, 16 + (h - 32) / 2);
+  NSDictionary* la = @{NSFontAttributeName : thin(10), NSForegroundColorAttributeName : DIM};
+  NSString* nm = self.name.lowercaseString ?: @""; NSSize ns0 = [nm sizeWithAttributes:la];
+  if (ns0.width > w) { while (nm.length > 2 && [[nm stringByAppendingString:@"…"] sizeWithAttributes:la].width > w) nm = [nm substringToIndex:nm.length - 1]; nm = [nm stringByAppendingString:@"…"]; ns0 = [nm sizeWithAttributes:la]; }
+  [nm drawAtPoint:NSMakePoint((w - ns0.width) / 2, 0) withAttributes:la];
+  /* 바늘 각도: 225도(왼쪽 아래)에서 시계 방향으로 270도. 뒤집힌 좌표라 y를 반대로 */
+  auto pt = [&](double t, CGFloat rr) { const double a = (225 - 270 * t) * M_PI / 180; return NSMakePoint(c.x + rr * std::cos(a), c.y - rr * std::sin(a)); };
+  /* 뒤집힌 뷰라 호는 점으로 그린다 */
+  NSBezierPath* track = [NSBezierPath bezierPath]; for (int i = 0; i <= 60; i++) { NSPoint p = pt(i / 60.0, rad); if (i) [track lineToPoint:p]; else [track moveToPoint:p]; }
+  track.lineWidth = 1.5; [LINE setStroke]; [track stroke];
+  const double t = [self toT:self.val];
+  const double t0 = (self.mn < 0 && self.mx > 0 && self.curve == 0) ? [self toT:0] : 0; /* 양극 노브는 0에서부터 */
+  const double a0 = std::min(t0, t), a1 = std::max(t0, t);
+  if (a1 - a0 > 1e-4) {
+    NSBezierPath* arc = [NSBezierPath bezierPath]; const int n = std::max(2, (int)((a1 - a0) * 60));
+    for (int i = 0; i <= n; i++) { NSPoint p = pt(a0 + (a1 - a0) * i / n, rad); if (i) [arc lineToPoint:p]; else [arc moveToPoint:p]; }
+    arc.lineWidth = 3; arc.lineCapStyle = NSLineCapStyleRound; [ACC setStroke]; [arc stroke];
+  }
+  NSBezierPath* body = [NSBezierPath bezierPathWithOvalInRect:NSMakeRect(c.x - rad + 5, c.y - rad + 5, 2 * rad - 10, 2 * rad - 10)];
+  [KEYW setFill]; [body fill]; body.lineWidth = 1; [LINE setStroke]; [body stroke];
+  NSBezierPath* ind = [NSBezierPath bezierPath]; [ind moveToPoint:pt(t, rad * .18)]; [ind lineToPoint:pt(t, rad - 6)];
+  ind.lineWidth = 1.5; ind.lineCapStyle = NSLineCapStyleRound; [FG setStroke]; [ind stroke];
+  NSDictionary* va = @{NSFontAttributeName : thin(10), NSForegroundColorAttributeName : FG};
+  NSString* vs = self.fmt ? self.fmt(self.val) : [NSString stringWithFormat:@"%.2f", self.val]; NSSize vz = [vs sizeWithAttributes:va];
+  [vs drawAtPoint:NSMakePoint((w - vz.width) / 2, h - 14) withAttributes:va];
+}
+- (void)mouseDown:(NSEvent*)e {
+  if (e.clickCount == 2) { [self setV:self.def]; return; }
+  dragT = [self toT:self.val]; dragY = [self convertPoint:e.locationInWindow fromView:nil].y;
+}
+- (void)mouseDragged:(NSEvent*)e {
+  const CGFloat y = [self convertPoint:e.locationInWindow fromView:nil].y;
+  const double k = (e.modifierFlags & NSEventModifierFlagShift) ? 1.0 / 1500 : 1.0 / 160;
+  dragT = std::max(0.0, std::min(1.0, dragT + (dragY - y) * k)); dragY = y;
+  [self setV:[self fromT:dragT]];
+}
+- (void)scrollWheel:(NSEvent*)e {
+  const double d = e.scrollingDeltaY; if (d == 0) return;
+  if (self.isInt && self.mx - self.mn <= 64) { [self setV:std::max(self.mn, std::min(self.mx, self.val + (d > 0 ? 1 : -1)))]; return; }
+  const double k = (e.modifierFlags & NSEventModifierFlagShift) ? 1.0 / 1000 : 1.0 / 100;
+  [self setV:[self fromT:[self toT:self.val] + (e.hasPreciseScrollingDeltas ? d * .1 : (d > 0 ? 1 : -1)) * k * 2]];
+}
+@end
+
 /* 선택 칸: 글자와 밑줄. 클릭하면 메뉴 */
 @interface CapsSel : NSView
 @property (strong) NSArray<NSString*>* items; @property NSInteger index; @property CGFloat fontSize;
@@ -252,7 +324,7 @@ static NSString* ns(const std::string& s) { return [NSString stringWithUTF8Strin
 @implementation AppDelegate
 - (void)applicationDidFinishLaunching:(NSNotification*)n {
   gApp = self; self.cells = [NSMutableArray array]; self.down = [NSMutableDictionary dictionary]; self.octave = 4;
-  BG = rgb(0xe9e9e6); FG = rgb(0x1c1c1c); DIM = rgb(0x8a8a86); ACC = rgb(0xef5a22); LINE = rgb(0xbdbdb8); KEYW = rgb(0xf7f7f4); KEYB = rgb(0x2a2a2a);
+  BG = rgb(0xe9e9e6); FG = rgb(0x1c1c1c); DIM = rgb(0x8a8a86); ACC = rgb(0xff6c30); LINE = rgb(0xbdbdb8); KEYW = rgb(0xf7f7f4); KEYB = rgb(0x2a2a2a);
   /* 출력 장치 표본율을 먼저 알아야 Core를 만든다 */
   {
     AudioComponentDescription d = {kAudioUnitType_Output, kAudioUnitSubType_DefaultOutput, kAudioUnitManufacturer_Apple, 0, 0};
@@ -342,48 +414,65 @@ static NSString* ns(const std::string& s) { return [NSString stringWithUTF8Strin
   for (size_t pg = 0; pg < d.pages.size(); pg++) {
     /* 쪽 머리글. 처음 8쪽은 AU의 p1..p32 */
     NSString* h = pg < 8 ? [NSString stringWithFormat:@"%@   p%zu–p%zu", ns(d.pages[pg].name), pg * 4 + 1, pg * 4 + 4] : ns(d.pages[pg].name);
-    NSTextField* t = label(h, 11, pg < 8 ? FG : DIM); [self.doc addSubview:t]; [self.cells addObject:t];
+    NSTextField* t = label(h, 11, pg < 8 ? FG : DIM); t.lineBreakMode = NSLineBreakByTruncatingTail; [self.doc addSubview:t]; [self.cells addObject:t];
     for (int s = 0; s < 4; s++) {
       const int k = d.pages[pg].k[s];
-      NSView* cell = [[FlipView alloc] initWithFrame:NSMakeRect(0, 0, 180, 40)];
-      if (k < 0) { [self.doc addSubview:cell]; [self.cells addObject:cell]; continue; }
+      if (k < 0) { NSView* e = [[FlipView alloc] initWithFrame:NSZeroRect]; [self.doc addSubview:e]; [self.cells addObject:e]; continue; }
       const KSpec& sp = d.spec[k];
-      NSTextField* lb = label(ns(sp.label), 10, DIM); lb.frame = NSMakeRect(0, 0, 180, 14); [cell addSubview:lb];
       const double cur = sp.clamp(G.patch.get(d, k));
       if (sp.isSel()) {
-        CapsSel* sel = [[CapsSel alloc] initWithFrame:NSMakeRect(0, 16, 160, 20)];
+        /* 선택 칸은 지금처럼 메뉴: 위에 이름, 가운데 선택 칸 */
+        NSView* cell = [[FlipView alloc] initWithFrame:NSMakeRect(0, 0, 80, 90)];
+        NSTextField* lb = label(ns(sp.label), 10, DIM); lb.alignment = NSTextAlignmentCenter; lb.lineBreakMode = NSLineBreakByTruncatingTail; [cell addSubview:lb];
+        CapsSel* sel = [[CapsSel alloc] initWithFrame:NSZeroRect]; sel.fontSize = 11;
         NSMutableArray* items = [NSMutableArray array];
         for (int v = (int)sp.mn; v <= (int)sp.mx; v++) [items addObject:ns(sp.fmt(v))];
         sel.items = items; sel.index = (NSInteger)std::lround(cur - sp.mn);
         const double mn = sp.mn; sel.onChange = ^(NSInteger i) { setKey(k, mn + i); };
         [cell addSubview:sel];
+        [self.doc addSubview:cell]; [self.cells addObject:cell];
       } else {
-        CapsSlider* sl = [[CapsSlider alloc] initWithFrame:NSMakeRect(0, 16, 110, 20)];
+        CapsKnob* kn = [[CapsKnob alloc] initWithFrame:NSMakeRect(0, 0, 80, 90)];
         const double d0 = d.pre[0].v[k];
-        sl.mn = sp.mn; sl.mx = sp.mx; sl.val = cur; sl.def = sp.clamp(d0 == d0 ? d0 : sp.d); sl.isInt = sp.isInt(); sl.squared = sp.curve == "pow" || (sp.curve == "exp" && sp.mn > 0);
-        NSTextField* vt = label(ns(sp.fmt(cur)), 10, FG); vt.frame = NSMakeRect(114, 18, 66, 14); [cell addSubview:vt];
-        const KSpec* spp = &sp; sl.onChange = ^(double v) { setKey(k, v); vt.stringValue = ns(spp->fmt(v)); };
-        [cell addSubview:sl];
+        kn.name = ns(sp.label); kn.mn = sp.mn; kn.mx = sp.mx; kn.val = cur; kn.def = sp.clamp(d0 == d0 ? d0 : sp.d); kn.isInt = sp.isInt();
+        kn.curve = sp.curve == "exp" ? 1 : sp.curve == "pow" ? 2 : 0;
+        const KSpec* spp = &sp; kn.fmt = ^NSString*(double v) { return ns(spp->fmt(v)); };
+        kn.onChange = ^(double v) { setKey(k, v); };
+        [self.doc addSubview:kn]; [self.cells addObject:kn];
       }
-      [self.doc addSubview:cell]; [self.cells addObject:cell];
     }
   }
   [self layoutCells];
 }
-/* 쪽 하나 = 머리글 + 칸 4개. 창 폭에 맞춰 한 줄에 쪽 1~2개 */
+/* 쪽 하나 = 머리글 + 노브 4개. 쪽을 줄로 감싸고, 창 안에 다 들어가도록 노브 크기를 고른다(안 되면 가장 작은 크기로 두고 스크롤) */
 - (void)layoutCells {
-  const CGFloat W = self.scroll.frame.size.width - 16, cw = 190, rowH = 62; const int perRow = std::max(1, (int)(W / (cw * 4)));
-  CGFloat y = 4; int col = 0; int pageSlot = 0; CGFloat x0 = 0;
+  const CGFloat W = self.scroll.frame.size.width - 12, H = self.scroll.contentSize.height - 4, gap = 22, head = 16;
+  int npg = 0; for (NSView* v in self.cells) if ([v isKindOfClass:[NSTextField class]]) npg++;
+  CGFloat cw = 64; int perRow = 1;
+  for (CGFloat t = 92; t >= 64; t -= 2) {
+    const int pr = std::max(1, (int)((W + gap) / (4 * t + gap)));
+    const int rows = (npg + pr - 1) / pr;
+    if (rows * (head + t * 1.12 + 10) <= H || t <= 64) { cw = t; perRow = pr; break; }
+  }
+  const CGFloat ch = std::round(cw * 1.12), rowH = head + ch + 10;
+  CGFloat y = 2; int col = -1, slot = 0; CGFloat x0 = 0;
   for (NSView* v in self.cells) {
     if ([v isKindOfClass:[NSTextField class]]) {
-      if (col >= perRow) { col = 0; y += rowH; }
-      x0 = col * cw * 4 + (col ? 12 : 0); col++; pageSlot = 0;
-      v.frame = NSMakeRect(x0, y, cw * 4 - 10, 16); continue;
+      if (++col >= perRow) { col = 0; y += rowH; }
+      x0 = col * (4 * cw + gap); slot = 0;
+      v.frame = NSMakeRect(x0 + 2, y, 4 * cw - 4, head); continue;
     }
-    v.frame = NSMakeRect(x0 + pageSlot * cw, y + 18, cw - 10, 40); pageSlot++;
+    const NSRect f = NSMakeRect(x0 + slot * cw, y + head, cw - 2, ch); slot++;
+    v.frame = f;
+    if (![v isKindOfClass:[CapsKnob class]]) {
+      for (NSView* s in v.subviews) {
+        if ([s isKindOfClass:[NSTextField class]]) s.frame = NSMakeRect(0, 0, f.size.width, 14);
+        else if ([s isKindOfClass:[CapsSel class]]) s.frame = NSMakeRect(4, f.size.height / 2 - 8, f.size.width - 8, 20);
+      }
+    }
   }
-  y += rowH;
-  [self.doc setFrameSize:NSMakeSize(W, std::max(y + 8, self.scroll.contentSize.height))];
+  if (col >= 0) y += rowH;
+  [self.doc setFrameSize:NSMakeSize(W, std::max(y + 4, self.scroll.contentSize.height))];
 }
 static int keyNote(NSString* k) {
   static NSDictionary<NSString*, NSNumber*>* M = @{@"a" : @0, @"w" : @1, @"s" : @2, @"e" : @3, @"d" : @4, @"f" : @5, @"t" : @6, @"g" : @7, @"y" : @8, @"h" : @9,
