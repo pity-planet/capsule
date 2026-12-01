@@ -126,7 +126,7 @@ function chopBtns(m){const ok=m&&m.model.samp,ch=ok&&m.chop,dr=ok&&m.model.samp=
  return[['eq','÷ '+CH.div+' even','똑같이 '+CH.div+'조각, 패드 1–'+CH.div],['tr','onset','어택을 찾아 자름 (감도 '+Math.round(CH.sens*100)+')'],['pat','→ pattern',ch?'조각을 차례로 치는 패턴 '+(m.cur+1):'자른 뒤에 씀'],
   ['rs',CH.rs?'■ stop':'● resample',CH.rs?'담는 중 · 누르면 멈춤':rsSrcName(CH.src)+' '+CH.bars+'마디 → '+tgt,!!CH.rs],['unchop','unchop',ch?'조각을 풀고 원본 하나로':'자른 샘플이 없음'],['undo','undo',CH.undo?(CH.undo.redo?'다시: ':'되돌리기: ')+CH.undo.what:'되돌릴 작업 없음'],
   ['trim','trim','시작·끝 표식 또는 앞뒤 무음을 잘라냄'],['norm','normalize','최고 레벨을 0dB 가까이로'],['rev','reverse','거꾸로'],['fin','fade in','앞 1/4을 서서히 키움'],['fout','fade out','뒤 1/4을 서서히 줄임'],['load','load file','오디오 파일을 '+tgt+'에']];}
-function chopBuild(add,W,H,m){const gap=Math.max(4,W*.005),cols=6,rows=2,bw=(W-gap*(cols-1))/cols,bh=(H-gap*(rows-1))/rows;
- chopBtns(m).forEach(([k,t,dsc,on],i)=>{const e=add('ab'+(on?' on':''),(i%cols)*(bw+gap),Math.floor(i/cols)*(bh+gap),bw,bh,`<b>${t}</b><span>${dsc}</span>`,{chb:k});});}
+function chopBuild(add,W,H,m){/* 좁은 화면(휴대폰 세로): 4칸 3줄, 설명 글은 뺀다 */const nar=W<600;const gap=Math.max(4,W*.005),cols=nar?4:6,rows=nar?3:2,bw=(W-gap*(cols-1))/cols,bh=(H-gap*(rows-1))/rows;
+ chopBtns(m).forEach(([k,t,dsc,on],i)=>{const e=add('ab'+(on?' on':''),(i%cols)*(bw+gap),Math.floor(i/cols)*(bh+gap),bw,bh,nar?`<b>${t}</b>`:`<b>${t}</b><span>${dsc}</span>`,{chb:k});});}
 function chopBtn(k){const m=App.rack[App.sel];switch(k){case 'eq':chopDo(m,'eq');break;case 'tr':chopDo(m,'tr');break;case 'pat':chopPattern(m);break;case 'rs':resample();break;case 'unchop':chopUndo(m);break;case 'undo':smpUndo();break;
  case 'load':if(smpOk(m))pickFile('audio/*,.wav,.aif,.aiff',false,async fs=>{try{await loadSamplerFiles(m,fs);renderPerf();}catch(e){toast('샘플을 읽을 수 없음');}});break;default:smpEdit(m,k);}renderPerf();}
