@@ -1,7 +1,7 @@
 import os
 import asyncio
 from playwright.async_api import async_playwright
-BASE=os.environ.get('BASE','http://localhost:8765')
+BASE=os.environ.get('BASE','http://localhost:'+os.environ.get('PORT','8765'))
 async def main():
     async with async_playwright() as p:
         b=await p.chromium.launch(executable_path=os.environ.get('CHROME') or None)

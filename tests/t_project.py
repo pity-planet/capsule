@@ -1,7 +1,7 @@
 # 프로젝트 파일 왕복, 자동 저장, 마스터 녹음, 모델 바꿀 때 패턴 유지. 서버 8765
 import os,asyncio,json
 from playwright.async_api import async_playwright
-BASE=os.environ.get('BASE','http://localhost:8765')
+BASE=os.environ.get('BASE','http://localhost:'+os.environ.get('PORT','8765'))
 JS=r"""
 async()=>{const sleep=ms=>new Promise(r=>setTimeout(r,ms));const out={};if(typeof CFG!=='undefined')CFG.cin=0;
  const A=App.rack;

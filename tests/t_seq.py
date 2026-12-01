@@ -2,7 +2,7 @@
 # BASE 환경 변수로 서버 주소(기본 http://localhost:8765)
 import os, asyncio, json
 from playwright.async_api import async_playwright
-BASE=os.environ.get('BASE','http://localhost:8765')
+BASE=os.environ.get('BASE','http://localhost:'+os.environ.get('PORT','8765'))
 JS=r"""
 async()=>{const m=App.rack[2];App.sel=2;m.setModel('dsynth',true);m.seqType=0;m.seqOn=true;m.cur=0;App.swing=0;
  const log=[];const pa=[];const op=m.play.bind(m);m.play=(n,v,t,d,o)=>{log.push({n,v:+v.toFixed(2),t:+t.toFixed(4),d:+d.toFixed(4),sl:!!(o&&o.sl)});};
