@@ -109,7 +109,8 @@ async function audioInit(){X=new (window.AudioContext||window.webkitAudioContext
  const np=Math.ceil(App.tapeSec*X.sampleRate/4096);T.peaks=[...Array(8)].map(()=>new Float32Array(np*8));T.len=Math.floor(X.sampleRate*App.tapeSec);
  App.tape.port.onmessage=e=>tapeMsg(e.data);
  App.click=G(App.mvol);App.click.connect(X.destination);
- App.cap=WK('cap');App.capSink=G(0);App.cap.connect(App.capSink);App.capSink.connect(X.destination);App.cap.port.onmessage=e=>{if(e.data.t==='cap')App.onCap&&App.onCap(e.data.d);if(e.data.t==='lvl')App.capLvl=e.data.v;};
+ App.cap=WK('cap');App.capSink=G(0);App.cap.connect(App.capSink);App.capSink.connect(X.destination);
+ /* 마스터 녹음: 마스터 처리와 안전 리미터 뒤, 스피커로 나가는 소리 그대로 */App.mcap=WK('cap');App.safe.connect(App.mcap);App.mcap.connect(App.capSink);App.mcap.port.onmessage=e=>{if(e.data.t==='cap'&&e.data.r)App.onMCap&&App.onMCap(e.data.d,e.data.r);};App.cap.port.onmessage=e=>{if(e.data.t==='cap')App.onCap&&App.onCap(e.data.d);if(e.data.t==='lvl')App.capLvl=e.data.v;};
  const init=['dbox','gwangju','mokpo','damyang','juno','gokseong','sinan','dx7'];init.forEach((id,i)=>App.rack[i]=new Machine(i,id));
  App.rack[0].pats[0]=demoBeat();App.rack[1].pats[0]=demoBass();
  routeRec();setInterval(sched,25);setInterval(modTick,33);
@@ -241,21 +242,45 @@ function parseMod(ab){const u=new Uint8Array(ab);const str=(o,n)=>String.fromCha
 /* ---------- save / load / export ---------- */
 function idb(){return new Promise((res,rej)=>{try{const r=indexedDB.open('or4',1);r.onupgradeneeded=()=>r.result.createObjectStore('p');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);}catch(e){rej(e);}});}
 function getTracks(){return new Promise(res=>{const id=Math.random();App.onTracks=m=>{if(m.id===id)res(m.tr);};App.tape.port.postMessage({t:'get',id});});}
-async function saveProject(slot){const tr=await getTracks();const o={v:1,bpm:App.bpm,swing:App.swing,key:App.key,scale:App.scale,T:{loop:T.loop,track:T.track,rmode:T.rmode,src:T.src,tr:T.tr,style:T.style,snap:T.snap,lat:T.lat},rack:App.rack.map(m=>m?m.save():null),sa:App.sendA.save(),sb:App.sendB.save(),ms:App.master.save(),mvol:App.mVol.gain.value,song:{on:SONG.on,cells:SONG.cells,len:SONG.len},tape:tr,date:Date.now()};
+async function projectObj(){const tr=await getTracks();return{v:1,bpm:App.bpm,swing:App.swing,key:App.key,scale:App.scale,T:{loop:T.loop,track:T.track,rmode:T.rmode,src:T.src,tr:T.tr,style:T.style,snap:T.snap,lat:T.lat},rack:App.rack.map(m=>m?m.save():null),sa:App.sendA.save(),sb:App.sendB.save(),ms:App.master.save(),mvol:App.mVol.gain.value,song:{on:SONG.on,cells:SONG.cells,len:SONG.len},tape:tr,date:Date.now()};}
+async function saveProject(slot){const o=await projectObj();
  const db=await idb();return new Promise((res,rej)=>{const tx=db.transaction('p','readwrite');tx.objectStore('p').put(o,'slot'+slot);tx.oncomplete=()=>res(true);tx.onerror=()=>rej(tx.error);});}
-async function listSlots(){try{const db=await idb();return await Promise.all([1,2,3,4].map(s=>new Promise(res=>{const r=db.transaction('p').objectStore('p').get('slot'+s);r.onsuccess=()=>res(r.result?{s,date:r.result.date,bpm:r.result.bpm}:{s});r.onerror=()=>res({s});})));}catch(e){return[1,2,3,4].map(s=>({s}));}}
-async function loadProject(slot){const db=await idb();const o=await new Promise(res=>{const r=db.transaction('p').objectStore('p').get('slot'+slot);r.onsuccess=()=>res(r.result);r.onerror=()=>res(null);});if(!o)return false;stop();
+async function listSlots(){try{const db=await idb();return await Promise.all([1,2,3,4,'auto'].map(s=>new Promise(res=>{const r=db.transaction('p').objectStore('p').get('slot'+s);r.onsuccess=()=>res(r.result?{s,date:r.result.date,bpm:r.result.bpm}:{s});r.onerror=()=>res({s});})));}catch(e){return[1,2,3,4,'auto'].map(s=>({s}));}}
+async function loadProject(slot){const db=await idb();const o=await new Promise(res=>{const r=db.transaction('p').objectStore('p').get('slot'+slot);r.onsuccess=()=>res(r.result);r.onerror=()=>res(null);});if(!o)return false;return applyProject(o);}
+function applyProject(o){stop();
  App.bpm=o.bpm;App.swing=o.swing;App.key=o.key;App.scale=o.scale;Object.assign(T,{loop:o.T.loop,track:o.T.track,rmode:o.T.rmode,snap:o.T.snap,lat:o.T.lat||0});T.arm.fill(0);if(o.T.src)T.src=o.T.src.slice();o.T.tr.forEach((t,i)=>{T.tr[i]=t;sp(App.tg[i].gain,t.vol);sp(App.tp[i].pan,t.pan);});setStyle(o.T.style||0);updateSolo();
  o.rack.forEach((q,i)=>{if(!q)return;if(App.rack[i])App.rack[i].dispose();App.rack[i]=new Machine(i,q.id);App.rack[i].load(q);});App.sendA.load(o.sa);App.sendB.load(o.sb);App.master.load(o.ms);App.mVol.gain.value=o.mvol??.9;Object.assign(SONG,o.song||{});
  App.tape.port.postMessage({t:'set',tr:o.tape});sendLoop();sendRec();bpmChanged();return true;}
 function bpmChanged(){App.rack.forEach(m=>{if(!m)return;m.syncLfo();if(m.model.e!=='rom')m.node.port.postMessage({t:'p',k:'bpm',v:App.bpm});m.chain.fx.forEach(f=>f.bpm());m.midi.forEach(f=>{if(f.obj.apply)f.obj.apply(m);});});[App.master,App.sendA,App.sendB].forEach(c=>c.fx.forEach(f=>f.bpm()));}
+/* 16비트 스테레오 wav. 넘치면 0.98에 맞춰 줄인다 */
+function wavBlob(L,R,sr){const last=L.length;let pk=0;for(let i=0;i<last;i++)pk=Math.max(pk,Math.abs(L[i]),Math.abs(R[i]));const g=pk>0.98?0.98/pk:1;const buf=new ArrayBuffer(44+last*4),v=new DataView(buf);const ws=(o,s)=>{for(let i=0;i<s.length;i++)v.setUint8(o+i,s.charCodeAt(i));};
+ ws(0,'RIFF');v.setUint32(4,36+last*4,true);ws(8,'WAVE');ws(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,2,true);v.setUint32(24,sr,true);v.setUint32(28,sr*4,true);v.setUint16(32,4,true);v.setUint16(34,16,true);ws(36,'data');v.setUint32(40,last*4,true);
+ let o=44;for(let i=0;i<last;i++){v.setInt16(o,Math.max(-1,Math.min(1,L[i]*g))*32767,true);v.setInt16(o+2,Math.max(-1,Math.min(1,R[i]*g))*32767,true);o+=4;}return new Blob([buf],{type:'audio/wav'});}
+/* 마스터 녹음: 처음부터 재생하면서 마스터 출력(이펙트, 마스터 체인, 랙과 테이프 모두)을 실시간으로 담는다.
+   다시 부르면 멈추고 wav를 돌려준다. 테이프에 녹음된 것이 있으면 그 끝에서 2초 뒤 저절로 멈춘다 */
+const MREC={on:false,t:null};
+async function masterRec(done){if(MREC.on){clearTimeout(MREC.t);MREC.on=false;stop();App.mcap.port.postMessage({t:'cap',on:false});return;}
+ const tr=await getTracks();let last=0;tr.forEach(list=>list.forEach(([i])=>last=Math.max(last,(i+1)*4096)));
+ MREC.on=true;App.onMCap=(l,r)=>{App.onMCap=null;let e=l.length;while(e>0&&Math.abs(l[e-1])<1e-5&&Math.abs(r[e-1])<1e-5)e--;done(e?wavBlob(l.subarray(0,e),r.subarray(0,e),X.sampleRate):null);};
+ stop();locate(0);App.mcap.port.postMessage({t:'cap',on:true,st:true,max:1800});setTimeout(()=>play(),80);
+ if(last)MREC.t=setTimeout(()=>{if(MREC.on)masterRec(done);},(last/X.sampleRate/Math.max(.1,T.tspd||1)+2.2)*1000);}
+/* 프로젝트 파일(.capsule): JSON과 Float32 등 숫자 배열을 한 파일에. 앞 8바이트 'CAPSULE1', 4바이트 JSON 길이, JSON, 4바이트 정렬, 배열 데이터 */
+async function projectBlob(){const o=await projectObj();const bins=[];let off=0;
+ const json=JSON.stringify(o,(k,v)=>{if(ArrayBuffer.isView(v)&&!(v instanceof DataView)){const b=new Uint8Array(v.buffer,v.byteOffset,v.byteLength).slice();const r={__ta:v.constructor.name,o:off,n:b.byteLength};bins.push(b);off+=b.byteLength;off=(off+3)&~3;if(b.byteLength%4)bins.push(new Uint8Array(4-b.byteLength%4));return r;}if(v instanceof Set)return[...v];return v;});
+ const jb=new TextEncoder().encode(json);const hd=new Uint8Array(12);hd.set(new TextEncoder().encode('CAPSULE1'));new DataView(hd.buffer).setUint32(8,jb.length,true);const pad=new Uint8Array((4-(12+jb.length)%4)%4);
+ return new Blob([hd,jb,pad,...bins],{type:'application/octet-stream'});}
+async function projectFromBlob(blob){const a=new Uint8Array(await blob.arrayBuffer());if(new TextDecoder().decode(a.subarray(0,8))!=='CAPSULE1')throw new Error('not a capsule file');const n=new DataView(a.buffer).getUint32(8,true);const j0=12,b0=j0+n+((4-(12+n)%4)%4);
+ const o=JSON.parse(new TextDecoder().decode(a.subarray(j0,j0+n)),(k,v)=>{if(v&&v.__ta){const C=self[v.__ta]||Float32Array;const b=a.slice(b0+v.o,b0+v.o+v.n);return new C(b.buffer);}return v;});return applyProject(o);}
+/* 자동 저장: 2분마다, 그리고 창을 떠날 때 'auto' 칸에. 브라우저가 저장소를 지우지 않도록 persist 요청 */
+App.dirty=false;function markDirty(){App.dirty=true;}
+async function autoSave(){if(!App.started||!App.dirty||MREC.on)return;App.dirty=false;try{await saveProject('auto');}catch(e){App.dirty=true;}}
+setInterval(autoSave,120000);document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')autoSave();});
+try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist();}catch(e){}
 async function exportWav(){const tr=await getTracks();const sr=X.sampleRate;let last=0;tr.forEach(list=>list.forEach(([i])=>last=Math.max(last,(i+1)*4096)));if(!last)return null;const L=new Float32Array(last),R=new Float32Array(last);const any=T.tr.some(t=>t.solo);
  /* 스테레오 페이지(L R 번갈아). 팬은 StereoPannerNode의 스테레오 입력 식과 같게(가운데에서 그대로) */
  tr.forEach((list,t)=>{const st=T.tr[t];if(st.mute||(any&&!st.solo))return;const pn=st.pan,x=(pn<=0?pn+1:pn)*Math.PI/2,gl=Math.cos(x),gr=Math.sin(x),v=st.vol;
   list.forEach(([i,d])=>{const o=i*4096,st2=d.length>=8192;for(let k=0;k<4096;k++){const l=st2?d[2*k]:d[k],r=st2?d[2*k+1]:d[k];if(pn<=0){L[o+k]+=(l+r*gl)*v;R[o+k]+=r*gr*v;}else{L[o+k]+=l*gl*v;R[o+k]+=(r+l*gr)*v;}}});});
- let pk=0;for(let i=0;i<last;i++)pk=Math.max(pk,Math.abs(L[i]),Math.abs(R[i]));const g=pk>0.98?0.98/pk:1;const buf=new ArrayBuffer(44+last*4),v=new DataView(buf);const ws=(o,s)=>{for(let i=0;i<s.length;i++)v.setUint8(o+i,s.charCodeAt(i));};
- ws(0,'RIFF');v.setUint32(4,36+last*4,true);ws(8,'WAVE');ws(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,2,true);v.setUint32(24,sr,true);v.setUint32(28,sr*4,true);v.setUint16(32,4,true);v.setUint16(34,16,true);ws(36,'data');v.setUint32(40,last*4,true);
- let o=44;for(let i=0;i<last;i++){v.setInt16(o,Math.max(-1,Math.min(1,L[i]*g))*32767,true);v.setInt16(o+2,Math.max(-1,Math.min(1,R[i]*g))*32767,true);o+=4;}return new Blob([buf],{type:'audio/wav'});}
+ return wavBlob(L,R,sr);}
 function crc32(u){let c,t=crc32.t;if(!t){t=crc32.t=new Uint32Array(256);for(let n=0;n<256;n++){c=n;for(let k=0;k<8;k++)c=c&1?0xedb88320^(c>>>1):c>>>1;t[n]=c>>>0;}}let crc=0xffffffff;for(let i=0;i<u.length;i++)crc=t[(crc^u[i])&255]^(crc>>>8);return(crc^0xffffffff)>>>0;}
 async function zipOne(name,blob){const d=new Uint8Array(await blob.arrayBuffer());const nm=new TextEncoder().encode(name);const crc=crc32(d);const lh=new DataView(new ArrayBuffer(30));lh.setUint32(0,0x04034b50,true);lh.setUint16(4,20,true);lh.setUint32(14,crc,true);lh.setUint32(18,d.length,true);lh.setUint32(22,d.length,true);lh.setUint16(26,nm.length,true);
  const ch=new DataView(new ArrayBuffer(46));ch.setUint32(0,0x02014b50,true);ch.setUint16(4,20,true);ch.setUint16(6,20,true);ch.setUint32(16,crc,true);ch.setUint32(20,d.length,true);ch.setUint32(24,d.length,true);ch.setUint16(28,nm.length,true);ch.setUint32(42,0,true);

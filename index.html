@@ -364,7 +364,7 @@ class TapeP extends AudioWorkletProcessor{
   case 'play':this.pend={at:m.at,pos:m.pos|0};this.brk=0;this.spd=this.tspd;break;
   case 'stop':this.endOp();if(m.brake&&this.play){this.brk=1;}else{this.play=false;this.pend=null;}this.report(currentTime);break;
   case 'loc':this.endOp();this.pos=cl(m.pos|0,0,this.len-1);this.fp=this.pos;this.report(currentTime);break;
-  case 'rec':{const a=m.arm||[];let ch=m.mode!==this.rm;for(let t=0;t<this.TN;t++){const v=!!a[t];if(v!==this.ra[t])ch=true;this.ra[t]=v;this.ro[t]=(m.off&&m.off[t])|0;}if(ch)this.endOp();this.rm=m.mode|0;break;}
+  case 'rec':{const a=m.arm||[];let ch=m.mode!==this.rm;for(let t=0;t<this.TN;t++){const v=!!a[t];if(v!==this.ra[t])ch=true;this.ra[t]=v;this.ro[t]=(m.off&&m.off[t])|0;}if(ch)this.endOp();this.rm=m.mode|0;this.ar=this.ra.some(Boolean);break;}
   case 'loop':this.lo=m.on;this.li=m.i|0;this.lout=m.o|0;break;
   case 'spd':this.tspd=m.v;this.wow=m.wow||0;break;
   case 'undo':this.endOp();this.doU(this.undo,this.redo);break;
@@ -403,13 +403,15 @@ class TapeP extends AudioWorkletProcessor{
    if(this.brk){this.spd*=0.99985;if(Math.abs(this.spd)<0.02){this.play=false;this.brk=0;this.spd=this.tspd;for(let t=0;t<TN;t++){const O=outs[t];O[0][i]=0;if(O[1])O[1][i]=0;}continue;}}
    else this.spd+=(this.tspd-this.spd)*0.0006;
    let sp=this.spd;if(this.wow>0){this.wph+=0.55*ISR;this.fph+=6.3*ISR;sp*=1+this.wow*(0.004*Math.sin(this.wph*6.2832)+0.0012*Math.sin(this.fph*6.2832));}
-   const fp=this.fp;const unity=Math.abs(sp-1)<1e-3&&!this.brk;
+   const fp=this.fp;/* 녹음 중에는 wow를 테이프 진행에 걸지 않는다(1배속이면 그대로 기록) */const unity=(Math.abs(sp-1)<1e-3||(this.ar&&Math.abs(this.spd-1)<1e-3))&&!this.brk;
    if(unity){const p=Math.round(fp),pg=p>>>PGS,j=(p&PGM)<<1;
     for(let t=0;t<TN;t++){const pa=this.tr[t][pg];let l=pa?pa[j]:0,r=pa?pa[j+1]:0;
      if(this.ra[t]){const a=ins[t];const xl=a&&a[0]?a[0][i]:0,xr=a&&a[1]?a[1][i]:xl;if(this.rm===0){l=0;r=0;}this.w(t,p-this.ro[t],xl,xr,this.rm);}
      const O=outs[t];O[0][i]=l;if(O[1])O[1][i]=r;}
    }else{const p0=Math.floor(fp),fr=fp-p0,p1=Math.min(this.len-1,p0+1);
-    for(let t=0;t<TN;t++){const a0=this.rd(t,p0,0),b0=this.rd(t,p1,0),a1=this.rd(t,p0,1),b1=this.rd(t,p1,1);const O=outs[t];O[0][i]=a0+(b0-a0)*fr;if(O[1])O[1][i]=a1+(b1-a1)*fr;}}
+    for(let t=0;t<TN;t++){const a0=this.rd(t,p0,0),b0=this.rd(t,p1,0),a1=this.rd(t,p0,1),b1=this.rd(t,p1,1);const O=outs[t];O[0][i]=a0+(b0-a0)*fr;if(O[1])O[1][i]=a1+(b1-a1)*fr;}
+    /* 배속 녹음: 이번 표본 동안 테이프가 지나간 정수 위치마다 기록(빠르면 같은 값으로 채우고, 느리면 건너뜀) */
+    if(this.ar&&sp>0&&!this.brk){const q0=Math.ceil(fp),q1=Math.ceil(fp+sp);for(let t=0;t<TN;t++)if(this.ra[t]){const a=ins[t];const xl=a&&a[0]?a[0][i]:0,xr=a&&a[1]?a[1][i]:xl;for(let q=q0;q<q1;q++)this.w(t,q-this.ro[t],xl,xr,this.rm);}}}
    let np=fp+(unity?1:sp);if(unity)np=Math.round(np);
    if(this.lo&&this.lout>this.li){if(sp>0&&fp<this.lout&&np>=this.lout)np=this.li+(np-this.lout);else if(sp<0&&fp>=this.li&&np<this.li)np=this.lout-(this.li-np);}
    if(np>=this.len-1||np<0){this.play=false;this.endOp();this.port.postMessage({t:'end'});np=cl(np,0,this.len-1);}
@@ -1196,8 +1198,9 @@ const FXM={
    let fv=p.filt;if(p.wob>0){this.wph+=(p.bpm/60)*2*ISR;fv=cl(fv+Math.sin(this.wph*6.2832)*p.wob*0.6,-1,1);}
    if(Math.abs(fv)>0.02){const hp=fv<0;const fc=hp?20*Math.pow(400,-fv):18000*Math.pow(0.012,fv);const g=gtan(fc),k=2-2*p.res*0.95;this.fl.run(a,g,k);this.fr.run(b,g,k);a=hp?this.fl.hp:this.fl.lp;b=hp?this.fr.hp:this.fr.lp;}
    if(p.crush>0){const dn=1+p.crush*30;if(++this.hc>=dn){this.hc=0;this.hl=a;this.hr=b;}a=this.hl;b=this.hr;}L[i]=a;R[i]=b;}}},
- cap:class{constructor(){this.p={};this.on=false;this.buf=[];this.n=0;this.max=SR*30;this.pk=0;this.pc=0;}msg(m,port){if(m.t==='cap'){if(m.on){this.on=true;this.buf=[];this.n=0;this.max=(m.max||30)*SR;}else{this.on=false;const o=new Float32Array(this.n);let off=0;for(const c of this.buf){o.set(c,off);off+=c.length;}this.port.postMessage({t:'cap',d:o,id:m.id},[o.buffer]);this.buf=[];}}}
-  run(iL,iR,L,R,n){let pk=0;for(let i=0;i<n;i++){L[i]=iL[i];R[i]=iR[i];const a=Math.abs(iL[i]);if(a>pk)pk=a;}if(this.on&&this.n<this.max){const c=new Float32Array(n);for(let i=0;i<n;i++)c[i]=(iL[i]+iR[i])*0.5;this.buf.push(c);this.n+=n;}
+ cap:class{constructor(){this.p={};this.on=false;this.buf=[];this.n=0;this.max=SR*30;this.pk=0;this.pc=0;}msg(m,port){if(m.t==='cap'){if(m.on){this.on=true;this.buf=[];this.bufR=[];this.st=!!m.st;this.n=0;this.max=(m.max||30)*SR;}else{this.on=false;const o=new Float32Array(this.n);let off=0;for(const c of this.buf){o.set(c,off);off+=c.length;}
+   if(this.st){const r=new Float32Array(this.n);off=0;for(const c of this.bufR){r.set(c,off);off+=c.length;}this.port.postMessage({t:'cap',d:o,r,id:m.id},[o.buffer,r.buffer]);}else this.port.postMessage({t:'cap',d:o,id:m.id},[o.buffer]);this.buf=[];this.bufR=[];}}}
+  run(iL,iR,L,R,n){let pk=0;for(let i=0;i<n;i++){L[i]=iL[i];R[i]=iR[i];const a=Math.abs(iL[i]);if(a>pk)pk=a;}if(this.on&&this.n<this.max){if(this.st){this.buf.push(Float32Array.from(iL.subarray(0,n)));this.bufR.push(Float32Array.from(iR.subarray(0,n)));}else{const c=new Float32Array(n);for(let i=0;i<n;i++)c[i]=(iL[i]+iR[i])*0.5;this.buf.push(c);}this.n+=n;}
    this.pk=Math.max(pk,this.pk*0.9);if(++this.pc%10===0&&this.port)this.port.postMessage({t:'lvl',v:this.pk});}},
 };
 class FxP extends AudioWorkletProcessor{constructor(o){super();const m=(o.processorOptions||{}).mode;const C=FXM[m]||FXM.crush;this.d=new C();this.d.port=this.port;this.d.pc=0;
@@ -5171,7 +5174,7 @@ class TapeP extends AudioWorkletProcessor{
   case 'play':this.pend={at:m.at,pos:m.pos|0};this.brk=0;this.spd=this.tspd;break;
   case 'stop':this.endOp();if(m.brake&&this.play){this.brk=1;}else{this.play=false;this.pend=null;}this.report(currentTime);break;
   case 'loc':this.endOp();this.pos=cl(m.pos|0,0,this.len-1);this.fp=this.pos;this.report(currentTime);break;
-  case 'rec':{const a=m.arm||[];let ch=m.mode!==this.rm;for(let t=0;t<this.TN;t++){const v=!!a[t];if(v!==this.ra[t])ch=true;this.ra[t]=v;this.ro[t]=(m.off&&m.off[t])|0;}if(ch)this.endOp();this.rm=m.mode|0;break;}
+  case 'rec':{const a=m.arm||[];let ch=m.mode!==this.rm;for(let t=0;t<this.TN;t++){const v=!!a[t];if(v!==this.ra[t])ch=true;this.ra[t]=v;this.ro[t]=(m.off&&m.off[t])|0;}if(ch)this.endOp();this.rm=m.mode|0;this.ar=this.ra.some(Boolean);break;}
   case 'loop':this.lo=m.on;this.li=m.i|0;this.lout=m.o|0;break;
   case 'spd':this.tspd=m.v;this.wow=m.wow||0;break;
   case 'undo':this.endOp();this.doU(this.undo,this.redo);break;
@@ -5210,13 +5213,15 @@ class TapeP extends AudioWorkletProcessor{
    if(this.brk){this.spd*=0.99985;if(Math.abs(this.spd)<0.02){this.play=false;this.brk=0;this.spd=this.tspd;for(let t=0;t<TN;t++){const O=outs[t];O[0][i]=0;if(O[1])O[1][i]=0;}continue;}}
    else this.spd+=(this.tspd-this.spd)*0.0006;
    let sp=this.spd;if(this.wow>0){this.wph+=0.55*ISR;this.fph+=6.3*ISR;sp*=1+this.wow*(0.004*Math.sin(this.wph*6.2832)+0.0012*Math.sin(this.fph*6.2832));}
-   const fp=this.fp;const unity=Math.abs(sp-1)<1e-3&&!this.brk;
+   const fp=this.fp;/* 녹음 중에는 wow를 테이프 진행에 걸지 않는다(1배속이면 그대로 기록) */const unity=(Math.abs(sp-1)<1e-3||(this.ar&&Math.abs(this.spd-1)<1e-3))&&!this.brk;
    if(unity){const p=Math.round(fp),pg=p>>>PGS,j=(p&PGM)<<1;
     for(let t=0;t<TN;t++){const pa=this.tr[t][pg];let l=pa?pa[j]:0,r=pa?pa[j+1]:0;
      if(this.ra[t]){const a=ins[t];const xl=a&&a[0]?a[0][i]:0,xr=a&&a[1]?a[1][i]:xl;if(this.rm===0){l=0;r=0;}this.w(t,p-this.ro[t],xl,xr,this.rm);}
      const O=outs[t];O[0][i]=l;if(O[1])O[1][i]=r;}
    }else{const p0=Math.floor(fp),fr=fp-p0,p1=Math.min(this.len-1,p0+1);
-    for(let t=0;t<TN;t++){const a0=this.rd(t,p0,0),b0=this.rd(t,p1,0),a1=this.rd(t,p0,1),b1=this.rd(t,p1,1);const O=outs[t];O[0][i]=a0+(b0-a0)*fr;if(O[1])O[1][i]=a1+(b1-a1)*fr;}}
+    for(let t=0;t<TN;t++){const a0=this.rd(t,p0,0),b0=this.rd(t,p1,0),a1=this.rd(t,p0,1),b1=this.rd(t,p1,1);const O=outs[t];O[0][i]=a0+(b0-a0)*fr;if(O[1])O[1][i]=a1+(b1-a1)*fr;}
+    /* 배속 녹음: 이번 표본 동안 테이프가 지나간 정수 위치마다 기록(빠르면 같은 값으로 채우고, 느리면 건너뜀) */
+    if(this.ar&&sp>0&&!this.brk){const q0=Math.ceil(fp),q1=Math.ceil(fp+sp);for(let t=0;t<TN;t++)if(this.ra[t]){const a=ins[t];const xl=a&&a[0]?a[0][i]:0,xr=a&&a[1]?a[1][i]:xl;for(let q=q0;q<q1;q++)this.w(t,q-this.ro[t],xl,xr,this.rm);}}}
    let np=fp+(unity?1:sp);if(unity)np=Math.round(np);
    if(this.lo&&this.lout>this.li){if(sp>0&&fp<this.lout&&np>=this.lout)np=this.li+(np-this.lout);else if(sp<0&&fp>=this.li&&np<this.li)np=this.lout-(this.li-np);}
    if(np>=this.len-1||np<0){this.play=false;this.endOp();this.port.postMessage({t:'end'});np=cl(np,0,this.len-1);}
@@ -6003,8 +6008,9 @@ const FXM={
    let fv=p.filt;if(p.wob>0){this.wph+=(p.bpm/60)*2*ISR;fv=cl(fv+Math.sin(this.wph*6.2832)*p.wob*0.6,-1,1);}
    if(Math.abs(fv)>0.02){const hp=fv<0;const fc=hp?20*Math.pow(400,-fv):18000*Math.pow(0.012,fv);const g=gtan(fc),k=2-2*p.res*0.95;this.fl.run(a,g,k);this.fr.run(b,g,k);a=hp?this.fl.hp:this.fl.lp;b=hp?this.fr.hp:this.fr.lp;}
    if(p.crush>0){const dn=1+p.crush*30;if(++this.hc>=dn){this.hc=0;this.hl=a;this.hr=b;}a=this.hl;b=this.hr;}L[i]=a;R[i]=b;}}},
- cap:class{constructor(){this.p={};this.on=false;this.buf=[];this.n=0;this.max=SR*30;this.pk=0;this.pc=0;}msg(m,port){if(m.t==='cap'){if(m.on){this.on=true;this.buf=[];this.n=0;this.max=(m.max||30)*SR;}else{this.on=false;const o=new Float32Array(this.n);let off=0;for(const c of this.buf){o.set(c,off);off+=c.length;}this.port.postMessage({t:'cap',d:o,id:m.id},[o.buffer]);this.buf=[];}}}
-  run(iL,iR,L,R,n){let pk=0;for(let i=0;i<n;i++){L[i]=iL[i];R[i]=iR[i];const a=Math.abs(iL[i]);if(a>pk)pk=a;}if(this.on&&this.n<this.max){const c=new Float32Array(n);for(let i=0;i<n;i++)c[i]=(iL[i]+iR[i])*0.5;this.buf.push(c);this.n+=n;}
+ cap:class{constructor(){this.p={};this.on=false;this.buf=[];this.n=0;this.max=SR*30;this.pk=0;this.pc=0;}msg(m,port){if(m.t==='cap'){if(m.on){this.on=true;this.buf=[];this.bufR=[];this.st=!!m.st;this.n=0;this.max=(m.max||30)*SR;}else{this.on=false;const o=new Float32Array(this.n);let off=0;for(const c of this.buf){o.set(c,off);off+=c.length;}
+   if(this.st){const r=new Float32Array(this.n);off=0;for(const c of this.bufR){r.set(c,off);off+=c.length;}this.port.postMessage({t:'cap',d:o,r,id:m.id},[o.buffer,r.buffer]);}else this.port.postMessage({t:'cap',d:o,id:m.id},[o.buffer]);this.buf=[];this.bufR=[];}}}
+  run(iL,iR,L,R,n){let pk=0;for(let i=0;i<n;i++){L[i]=iL[i];R[i]=iR[i];const a=Math.abs(iL[i]);if(a>pk)pk=a;}if(this.on&&this.n<this.max){if(this.st){this.buf.push(Float32Array.from(iL.subarray(0,n)));this.bufR.push(Float32Array.from(iR.subarray(0,n)));}else{const c=new Float32Array(n);for(let i=0;i<n;i++)c[i]=(iL[i]+iR[i])*0.5;this.buf.push(c);}this.n+=n;}
    this.pk=Math.max(pk,this.pk*0.9);if(++this.pc%10===0&&this.port)this.port.postMessage({t:'lvl',v:this.pk});}},
 };
 class FxP extends AudioWorkletProcessor{constructor(o){super();const m=(o.processorOptions||{}).mode;const C=FXM[m]||FXM.crush;this.d=new C();this.d.port=this.port;this.d.pc=0;
@@ -11965,7 +11971,8 @@ async function audioInit(){X=new (window.AudioContext||window.webkitAudioContext
  const np=Math.ceil(App.tapeSec*X.sampleRate/4096);T.peaks=[...Array(8)].map(()=>new Float32Array(np*8));T.len=Math.floor(X.sampleRate*App.tapeSec);
  App.tape.port.onmessage=e=>tapeMsg(e.data);
  App.click=G(App.mvol);App.click.connect(X.destination);
- App.cap=WK('cap');App.capSink=G(0);App.cap.connect(App.capSink);App.capSink.connect(X.destination);App.cap.port.onmessage=e=>{if(e.data.t==='cap')App.onCap&&App.onCap(e.data.d);if(e.data.t==='lvl')App.capLvl=e.data.v;};
+ App.cap=WK('cap');App.capSink=G(0);App.cap.connect(App.capSink);App.capSink.connect(X.destination);
+ /* 마스터 녹음: 마스터 처리와 안전 리미터 뒤, 스피커로 나가는 소리 그대로 */App.mcap=WK('cap');App.safe.connect(App.mcap);App.mcap.connect(App.capSink);App.mcap.port.onmessage=e=>{if(e.data.t==='cap'&&e.data.r)App.onMCap&&App.onMCap(e.data.d,e.data.r);};App.cap.port.onmessage=e=>{if(e.data.t==='cap')App.onCap&&App.onCap(e.data.d);if(e.data.t==='lvl')App.capLvl=e.data.v;};
  const init=['dbox','gwangju','mokpo','damyang','juno','gokseong','sinan','dx7'];init.forEach((id,i)=>App.rack[i]=new Machine(i,id));
  App.rack[0].pats[0]=demoBeat();App.rack[1].pats[0]=demoBass();
  routeRec();setInterval(sched,25);setInterval(modTick,33);
@@ -12097,21 +12104,45 @@ function parseMod(ab){const u=new Uint8Array(ab);const str=(o,n)=>String.fromCha
 /* ---------- save / load / export ---------- */
 function idb(){return new Promise((res,rej)=>{try{const r=indexedDB.open('or4',1);r.onupgradeneeded=()=>r.result.createObjectStore('p');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);}catch(e){rej(e);}});}
 function getTracks(){return new Promise(res=>{const id=Math.random();App.onTracks=m=>{if(m.id===id)res(m.tr);};App.tape.port.postMessage({t:'get',id});});}
-async function saveProject(slot){const tr=await getTracks();const o={v:1,bpm:App.bpm,swing:App.swing,key:App.key,scale:App.scale,T:{loop:T.loop,track:T.track,rmode:T.rmode,src:T.src,tr:T.tr,style:T.style,snap:T.snap,lat:T.lat},rack:App.rack.map(m=>m?m.save():null),sa:App.sendA.save(),sb:App.sendB.save(),ms:App.master.save(),mvol:App.mVol.gain.value,song:{on:SONG.on,cells:SONG.cells,len:SONG.len},tape:tr,date:Date.now()};
+async function projectObj(){const tr=await getTracks();return{v:1,bpm:App.bpm,swing:App.swing,key:App.key,scale:App.scale,T:{loop:T.loop,track:T.track,rmode:T.rmode,src:T.src,tr:T.tr,style:T.style,snap:T.snap,lat:T.lat},rack:App.rack.map(m=>m?m.save():null),sa:App.sendA.save(),sb:App.sendB.save(),ms:App.master.save(),mvol:App.mVol.gain.value,song:{on:SONG.on,cells:SONG.cells,len:SONG.len},tape:tr,date:Date.now()};}
+async function saveProject(slot){const o=await projectObj();
  const db=await idb();return new Promise((res,rej)=>{const tx=db.transaction('p','readwrite');tx.objectStore('p').put(o,'slot'+slot);tx.oncomplete=()=>res(true);tx.onerror=()=>rej(tx.error);});}
-async function listSlots(){try{const db=await idb();return await Promise.all([1,2,3,4].map(s=>new Promise(res=>{const r=db.transaction('p').objectStore('p').get('slot'+s);r.onsuccess=()=>res(r.result?{s,date:r.result.date,bpm:r.result.bpm}:{s});r.onerror=()=>res({s});})));}catch(e){return[1,2,3,4].map(s=>({s}));}}
-async function loadProject(slot){const db=await idb();const o=await new Promise(res=>{const r=db.transaction('p').objectStore('p').get('slot'+slot);r.onsuccess=()=>res(r.result);r.onerror=()=>res(null);});if(!o)return false;stop();
+async function listSlots(){try{const db=await idb();return await Promise.all([1,2,3,4,'auto'].map(s=>new Promise(res=>{const r=db.transaction('p').objectStore('p').get('slot'+s);r.onsuccess=()=>res(r.result?{s,date:r.result.date,bpm:r.result.bpm}:{s});r.onerror=()=>res({s});})));}catch(e){return[1,2,3,4,'auto'].map(s=>({s}));}}
+async function loadProject(slot){const db=await idb();const o=await new Promise(res=>{const r=db.transaction('p').objectStore('p').get('slot'+slot);r.onsuccess=()=>res(r.result);r.onerror=()=>res(null);});if(!o)return false;return applyProject(o);}
+function applyProject(o){stop();
  App.bpm=o.bpm;App.swing=o.swing;App.key=o.key;App.scale=o.scale;Object.assign(T,{loop:o.T.loop,track:o.T.track,rmode:o.T.rmode,snap:o.T.snap,lat:o.T.lat||0});T.arm.fill(0);if(o.T.src)T.src=o.T.src.slice();o.T.tr.forEach((t,i)=>{T.tr[i]=t;sp(App.tg[i].gain,t.vol);sp(App.tp[i].pan,t.pan);});setStyle(o.T.style||0);updateSolo();
  o.rack.forEach((q,i)=>{if(!q)return;if(App.rack[i])App.rack[i].dispose();App.rack[i]=new Machine(i,q.id);App.rack[i].load(q);});App.sendA.load(o.sa);App.sendB.load(o.sb);App.master.load(o.ms);App.mVol.gain.value=o.mvol??.9;Object.assign(SONG,o.song||{});
  App.tape.port.postMessage({t:'set',tr:o.tape});sendLoop();sendRec();bpmChanged();return true;}
 function bpmChanged(){App.rack.forEach(m=>{if(!m)return;m.syncLfo();if(m.model.e!=='rom')m.node.port.postMessage({t:'p',k:'bpm',v:App.bpm});m.chain.fx.forEach(f=>f.bpm());m.midi.forEach(f=>{if(f.obj.apply)f.obj.apply(m);});});[App.master,App.sendA,App.sendB].forEach(c=>c.fx.forEach(f=>f.bpm()));}
+/* 16비트 스테레오 wav. 넘치면 0.98에 맞춰 줄인다 */
+function wavBlob(L,R,sr){const last=L.length;let pk=0;for(let i=0;i<last;i++)pk=Math.max(pk,Math.abs(L[i]),Math.abs(R[i]));const g=pk>0.98?0.98/pk:1;const buf=new ArrayBuffer(44+last*4),v=new DataView(buf);const ws=(o,s)=>{for(let i=0;i<s.length;i++)v.setUint8(o+i,s.charCodeAt(i));};
+ ws(0,'RIFF');v.setUint32(4,36+last*4,true);ws(8,'WAVE');ws(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,2,true);v.setUint32(24,sr,true);v.setUint32(28,sr*4,true);v.setUint16(32,4,true);v.setUint16(34,16,true);ws(36,'data');v.setUint32(40,last*4,true);
+ let o=44;for(let i=0;i<last;i++){v.setInt16(o,Math.max(-1,Math.min(1,L[i]*g))*32767,true);v.setInt16(o+2,Math.max(-1,Math.min(1,R[i]*g))*32767,true);o+=4;}return new Blob([buf],{type:'audio/wav'});}
+/* 마스터 녹음: 처음부터 재생하면서 마스터 출력(이펙트, 마스터 체인, 랙과 테이프 모두)을 실시간으로 담는다.
+   다시 부르면 멈추고 wav를 돌려준다. 테이프에 녹음된 것이 있으면 그 끝에서 2초 뒤 저절로 멈춘다 */
+const MREC={on:false,t:null};
+async function masterRec(done){if(MREC.on){clearTimeout(MREC.t);MREC.on=false;stop();App.mcap.port.postMessage({t:'cap',on:false});return;}
+ const tr=await getTracks();let last=0;tr.forEach(list=>list.forEach(([i])=>last=Math.max(last,(i+1)*4096)));
+ MREC.on=true;App.onMCap=(l,r)=>{App.onMCap=null;let e=l.length;while(e>0&&Math.abs(l[e-1])<1e-5&&Math.abs(r[e-1])<1e-5)e--;done(e?wavBlob(l.subarray(0,e),r.subarray(0,e),X.sampleRate):null);};
+ stop();locate(0);App.mcap.port.postMessage({t:'cap',on:true,st:true,max:1800});setTimeout(()=>play(),80);
+ if(last)MREC.t=setTimeout(()=>{if(MREC.on)masterRec(done);},(last/X.sampleRate/Math.max(.1,T.tspd||1)+2.2)*1000);}
+/* 프로젝트 파일(.capsule): JSON과 Float32 등 숫자 배열을 한 파일에. 앞 8바이트 'CAPSULE1', 4바이트 JSON 길이, JSON, 4바이트 정렬, 배열 데이터 */
+async function projectBlob(){const o=await projectObj();const bins=[];let off=0;
+ const json=JSON.stringify(o,(k,v)=>{if(ArrayBuffer.isView(v)&&!(v instanceof DataView)){const b=new Uint8Array(v.buffer,v.byteOffset,v.byteLength).slice();const r={__ta:v.constructor.name,o:off,n:b.byteLength};bins.push(b);off+=b.byteLength;off=(off+3)&~3;if(b.byteLength%4)bins.push(new Uint8Array(4-b.byteLength%4));return r;}if(v instanceof Set)return[...v];return v;});
+ const jb=new TextEncoder().encode(json);const hd=new Uint8Array(12);hd.set(new TextEncoder().encode('CAPSULE1'));new DataView(hd.buffer).setUint32(8,jb.length,true);const pad=new Uint8Array((4-(12+jb.length)%4)%4);
+ return new Blob([hd,jb,pad,...bins],{type:'application/octet-stream'});}
+async function projectFromBlob(blob){const a=new Uint8Array(await blob.arrayBuffer());if(new TextDecoder().decode(a.subarray(0,8))!=='CAPSULE1')throw new Error('not a capsule file');const n=new DataView(a.buffer).getUint32(8,true);const j0=12,b0=j0+n+((4-(12+n)%4)%4);
+ const o=JSON.parse(new TextDecoder().decode(a.subarray(j0,j0+n)),(k,v)=>{if(v&&v.__ta){const C=self[v.__ta]||Float32Array;const b=a.slice(b0+v.o,b0+v.o+v.n);return new C(b.buffer);}return v;});return applyProject(o);}
+/* 자동 저장: 2분마다, 그리고 창을 떠날 때 'auto' 칸에. 브라우저가 저장소를 지우지 않도록 persist 요청 */
+App.dirty=false;function markDirty(){App.dirty=true;}
+async function autoSave(){if(!App.started||!App.dirty||MREC.on)return;App.dirty=false;try{await saveProject('auto');}catch(e){App.dirty=true;}}
+setInterval(autoSave,120000);document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')autoSave();});
+try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist();}catch(e){}
 async function exportWav(){const tr=await getTracks();const sr=X.sampleRate;let last=0;tr.forEach(list=>list.forEach(([i])=>last=Math.max(last,(i+1)*4096)));if(!last)return null;const L=new Float32Array(last),R=new Float32Array(last);const any=T.tr.some(t=>t.solo);
  /* 스테레오 페이지(L R 번갈아). 팬은 StereoPannerNode의 스테레오 입력 식과 같게(가운데에서 그대로) */
  tr.forEach((list,t)=>{const st=T.tr[t];if(st.mute||(any&&!st.solo))return;const pn=st.pan,x=(pn<=0?pn+1:pn)*Math.PI/2,gl=Math.cos(x),gr=Math.sin(x),v=st.vol;
   list.forEach(([i,d])=>{const o=i*4096,st2=d.length>=8192;for(let k=0;k<4096;k++){const l=st2?d[2*k]:d[k],r=st2?d[2*k+1]:d[k];if(pn<=0){L[o+k]+=(l+r*gl)*v;R[o+k]+=r*gr*v;}else{L[o+k]+=l*gl*v;R[o+k]+=(r+l*gr)*v;}}});});
- let pk=0;for(let i=0;i<last;i++)pk=Math.max(pk,Math.abs(L[i]),Math.abs(R[i]));const g=pk>0.98?0.98/pk:1;const buf=new ArrayBuffer(44+last*4),v=new DataView(buf);const ws=(o,s)=>{for(let i=0;i<s.length;i++)v.setUint8(o+i,s.charCodeAt(i));};
- ws(0,'RIFF');v.setUint32(4,36+last*4,true);ws(8,'WAVE');ws(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,2,true);v.setUint32(24,sr,true);v.setUint32(28,sr*4,true);v.setUint16(32,4,true);v.setUint16(34,16,true);ws(36,'data');v.setUint32(40,last*4,true);
- let o=44;for(let i=0;i<last;i++){v.setInt16(o,Math.max(-1,Math.min(1,L[i]*g))*32767,true);v.setInt16(o+2,Math.max(-1,Math.min(1,R[i]*g))*32767,true);o+=4;}return new Blob([buf],{type:'audio/wav'});}
+ return wavBlob(L,R,sr);}
 function crc32(u){let c,t=crc32.t;if(!t){t=crc32.t=new Uint32Array(256);for(let n=0;n<256;n++){c=n;for(let k=0;k<8;k++)c=c&1?0xedb88320^(c>>>1):c>>>1;t[n]=c>>>0;}}let crc=0xffffffff;for(let i=0;i<u.length;i++)crc=t[(crc^u[i])&255]^(crc>>>8);return(crc^0xffffffff)>>>0;}
 async function zipOne(name,blob){const d=new Uint8Array(await blob.arrayBuffer());const nm=new TextEncoder().encode(name);const crc=crc32(d);const lh=new DataView(new ArrayBuffer(30));lh.setUint32(0,0x04034b50,true);lh.setUint16(4,20,true);lh.setUint32(14,crc,true);lh.setUint32(18,d.length,true);lh.setUint32(22,d.length,true);lh.setUint16(26,nm.length,true);
  const ch=new DataView(new ArrayBuffer(46));ch.setUint32(0,0x02014b50,true);ch.setUint16(4,20,true);ch.setUint16(6,20,true);ch.setUint32(16,crc,true);ch.setUint32(20,d.length,true);ch.setUint32(24,d.length,true);ch.setUint16(28,nm.length,true);ch.setUint32(42,0,true);
@@ -12250,7 +12281,9 @@ function closeOv(){const o=$('ov');o.classList.remove('on');o.innerHTML='';}
 function listOv(cats,ci,onPick){const o=$('ov');o.classList.add('on');let cur=ci||0;const draw=()=>{o.innerHTML=`<span class="ovx" data-x="1">close</span><div class="ovc"><div class="ovl">${cats.map((c,i)=>`<div data-c="${i}" class="${i===cur?'on':''}">${c.n}</div>`).join('')}</div><div class="ovr">${cats[cur].items.map((q,i)=>`<div data-i="${i}" class="${q.on?'on':''}">${q.n}${q.sub?`<small>${q.sub}</small>`:''}</div>`).join('')}</div></div>`;};draw();
  o.onclick=e=>{if(e.target.closest('[data-x]')){closeOv();return;}const c=e.target.closest('[data-c]');if(c){cur=+c.dataset.c;draw();return;}const q=e.target.closest('[data-i]');if(q)onPick(cats[cur].items[+q.dataset.i],cur);};}
 /* 모델 바꾸기: 사용자가 넣은 이펙트와 미디 이펙트, 시퀀스는 그대로 두고 소리만 바꾼다(모델 기본 이펙트만 갈아 끼움) */
-function swapModel(slot,id){const m=App.rack[slot];if(!m)return;m.panic();m.chain.load([]);m.setModel(id,true);/* 모델을 바꾸면 이펙트(새 모델 기본값으로)와 시퀀스를 비운다 */m.pats=[...Array(8)].map(()=>newPat());m.cur=0;if(m.sq){m.sq.chain=[];m.sq.undo=[];}m.seqOn=false;m.preset=-1;m.sc=null;UI.page.rack=0;if(UI.mode!=='rack')setMode('rack');renderPerf();}
+function swapModel(slot,id){const m=App.rack[slot];if(!m)return;m.panic();
+ /* 모델 기본 MIDI 이펙트를 그대로 쓰고 있었으면 새 모델 것으로, 사용자가 바꿨으면 그대로 */const om=m.model.midi,auto=!m.midi.length||(om&&m.midi.map(f=>f.id).join()===om.map(q=>q[0]).join());
+ m.setModel(id,false);if(auto)m.midi=(m.model.midi||[]).map(([q,P])=>makeMfx(q,P)).filter(Boolean);m.sendMods&&m.sendMods();m.preset=-1;m.sc=null;toast(m.model.code+' · 패턴과 이펙트는 그대로');UI.page.rack=0;if(UI.mode!=='rack')setMode('rack');renderPerf();}
 function modelStep(d){const m=App.rack[App.sel];if(!m)return;const L=M.filter(x=>x.cat===m.model.cat);const i=L.findIndex(x=>x.id===m.id);const q=L[((i+d)%L.length+L.length)%L.length];swapModel(App.sel,q.id);UI.kt={i:5,t:performance.now(),model:1};}
 function modelBrowser(slot){const m=App.rack[slot];const cats=CATS.map(c=>({n:c,items:M.filter(x=>x.cat===c).map(x=>({n:x.region?x.code+'  '+x.name.split(' · ')[1]:x.code+'  '+x.name,id:x.id,on:m&&m.id===x.id,sub:x.ded?'회로 재현'+(x.approx?' · 근사: '+x.approx:''):''}))}));const ci=Math.max(0,CATS.indexOf(m?m.model.cat:CATS[0]));
  listOv(cats,ci,q=>{closeOv();swapModel(slot,q.id);});}
@@ -12270,15 +12303,18 @@ function targetBrowser(){listOv([{n:'chains',items:fxTargets().map(q=>{const C=c
 /* ---------- modal ---------- */
 function modal(html){$('mbox').innerHTML='<span class="x" data-close="1">✕</span>'+html;$('modal').classList.add('on');}
 function closeModal(){$('modal').classList.remove('on');}
-async function fileMenu(){const sl=await listSlots();modal(`<h2>project</h2><h3>settings</h3><div class="row2"><span class="bt" data-setup="1">tempo · count-in · audio and midi devices</span></div><h3>save</h3><div class="row2">${sl.map(s=>`<span class="bt" data-sv="${s.s}">slot ${s.s}${s.date?' · '+new Date(s.date).toLocaleString():''}</span>`).join('')}</div><h3>load</h3><div class="row2">${sl.map(s=>`<span class="bt l" data-ld="${s.s}">${s.date?'slot '+s.s:'slot '+s.s+' (empty)'}</span>`).join('')}</div>
- <h3>export</h3><div class="row2"><span class="bt" data-ex="1">render tape mix to wav</span><span id="dl"></span></div><h3>new</h3><div class="row2"><span class="bt l" data-new="1">new project</span></div>${DED.dx7||DED.juno?`<h3>patch</h3><div class="row2"><span class="bt l" data-syx="1">load syx (dx7 32 voice · juno-106) to machine ${App.sel+1}</span></div>`:''}<h3>tape</h3><div class="row2"><span class="bt l" data-imp="1">import audio to track ${T.track+1}</span><span class="bt l" data-clr="1">erase track ${T.track+1}</span></div><p style="color:#8d8b86">저장 슬롯은 이 브라우저 안(IndexedDB)에만 있습니다. 오래 둘 곡은 wav로 내보내 두세요.</p><p style="color:#8d8b86;margin-top:14px">capsule · @yhk</p>`);}
+async function fileMenu(){const sl=await listSlots();modal(`<h2>project</h2><h3>settings</h3><div class="row2"><span class="bt" data-setup="1">tempo · count-in · audio and midi devices</span></div><h3>save</h3><div class="row2">${sl.filter(s=>s.s!=='auto').map(s=>`<span class="bt" data-sv="${s.s}">slot ${s.s}${s.date?' · '+new Date(s.date).toLocaleString():''}</span>`).join('')}</div><h3>load</h3><div class="row2">${sl.map(s=>`<span class="bt l" data-ld="${s.s}">${s.s==='auto'?(s.date?'auto · '+new Date(s.date).toLocaleTimeString():'auto (empty)'):s.date?'slot '+s.s:'slot '+s.s+' (empty)'}</span>`).join('')}</div><h3>file</h3><div class="row2"><span class="bt" data-pe="1">export project file</span><span class="bt l" data-pi="1">import project file</span><span id="dlp"></span></div>
+ <h3>export</h3><div class="row2"><span class="bt" data-mr="1">${MREC.on?'■ stop master recording':'record master to wav'}</span><span class="bt l" data-ex="1">render tape mix to wav</span><span id="dl"></span></div><h3>new</h3><div class="row2"><span class="bt l" data-new="1">new project</span></div>${DED.dx7||DED.juno?`<h3>patch</h3><div class="row2"><span class="bt l" data-syx="1">load syx (dx7 32 voice · juno-106) to machine ${App.sel+1}</span></div>`:''}<h3>tape</h3><div class="row2"><span class="bt l" data-imp="1">import audio to track ${T.track+1}</span><span class="bt l" data-clr="1">erase track ${T.track+1}</span></div><p style="color:#8d8b86">저장 슬롯은 이 브라우저 안에만 있고, 2분마다 auto 칸에 저절로 저장됩니다. 다른 기기로 옮기거나 오래 둘 곡은 project file로 내보내 두세요. record master는 처음부터 재생하면서 마스터 출력을 그대로 담습니다.</p><p style="color:#8d8b86;margin-top:14px">capsule · @yhk</p>`);}
 document.addEventListener('DOMContentLoaded',()=>{$('modal').addEventListener('click',async e=>{const t=e.target;if(t.dataset.close||t.id==='modal'){closeModal();return;}
  if(t.dataset.new){wfNew(t);return;}if(t.dataset.setup){closeModal();openSetup();return;}
  if(t.dataset.syx){closeModal();syxImport(App.rack[App.sel]);return;}
  if(t.dataset.sv){t.textContent='saving…';try{await saveProject(+t.dataset.sv);t.textContent='saved';}catch(err){t.textContent='save failed';}}
- if(t.dataset.ld){const ok=await loadProject(+t.dataset.ld).catch(()=>false);if(ok){closeModal();renderPerf();toast('loaded slot '+t.dataset.ld);}else t.textContent='empty';}
+ if(t.dataset.ld){const ok=await loadProject(isNaN(+t.dataset.ld)?t.dataset.ld:+t.dataset.ld).catch(()=>false);if(ok){closeModal();renderPerf();toast('loaded slot '+t.dataset.ld);}else t.textContent='empty';}
  if(t.dataset.ex){t.textContent='rendering…';const b=await exportWav();if(!b){t.textContent='tape is empty';return;}const z=await zipOne('capsule-mix.wav',b);UI.pendingZip=z;t.textContent='render tape mix to wav';$('dl').innerHTML=`<span class="bt" data-sz="1">↓ save capsule-mix.zip (${(z.size/1e6).toFixed(1)} mb, wav inside)</span>`;}
  if(t.dataset.sz){const z=UI.pendingZip;if(!z)return;let dl=null;try{dl=window.claude&&await window.claude.use('downloads');}catch(e){}if(dl){try{await dl.save({filename:'capsule-mix.zip',data:z});t.textContent='saved';}catch(e){t.textContent=e&&e.code==='declined'?'cancelled':'save unavailable here';}}else{const a=document.createElement('a');a.href=URL.createObjectURL(z);a.download='capsule-mix.zip';document.body.appendChild(a);a.click();a.remove();}}
+ if(t.dataset.mr){if(MREC.on){masterRec();closeModal();return;}closeModal();toast('master rec · 다시 누르면 멈춤');masterRec(async b=>{if(!b){toast('녹음된 소리가 없음');return;}const z=await zipOne('capsule-master.wav',b);saveBlob('capsule-master.zip',z);});return;}
+ if(t.dataset.pe){t.textContent='packing…';try{const b=await projectBlob();t.textContent='export project file';saveBlob('capsule-'+new Date().toISOString().slice(0,16).replace(/[:T]/g,'-')+'.capsule',b,t);}catch(err){t.textContent='export failed';}return;}
+ if(t.dataset.pi){pickFile('.capsule,application/octet-stream',false,async f=>{try{await projectFromBlob(f[0]);closeModal();renderPerf();toast('loaded '+f[0].name);}catch(err){toast('불러올 수 없는 파일');}});return;}
  if(t.dataset.imp){closeModal();pickFile('audio/*',false,f=>importToTape(f[0]));}
  if(t.dataset.clr){App.tape.port.postMessage({t:'erase',tr:T.track,i:0,o:T.len});closeModal();}
  if(t.dataset.sc){const{f}=curFx();if(f){f.code=$('sced').value;f.P._code=f.code;f.recompile();}closeModal();}});});
@@ -12337,6 +12373,10 @@ function kbd(e){if(e.target.tagName==='TEXTAREA'||e.target.tagName==='INPUT')ret
 window.addEventListener('blur',()=>{const m=App.rack[App.sel];for(const k in KHELD){if(m)m.live(KHELD[k],0,false);delete KHELD[k];}});
 UI.flashNote=(m,n,d)=>{if(m.slot!==App.sel)return;setTimeout(()=>{UI.flash[n]=performance.now();},d);};
 UI.noteEv=(m,n,v,d)=>{const at=performance.now()+d;(m.evq||(m.evq=[])).push({n,v,at,id:Math.random()});if(m.evq.length>64)m.evq.splice(0,m.evq.length-64);};
+
+/* 파일 내려받기: claude.ai 안이면 downloads 기능, 아니면 링크 */
+async function saveBlob(name,blob,t){let dl=null;try{dl=window.claude&&await window.claude.use('downloads');}catch(e){}if(dl){try{await dl.save({filename:name,data:blob});if(t)t.textContent='saved';}catch(e){if(t)t.textContent=e&&e.code==='declined'?'cancelled':'save unavailable here';}return;}const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000);}
+document.addEventListener('pointerdown',()=>{if(App.started)markDirty();},true);document.addEventListener('keydown',()=>{if(App.started)markDirty();},true);
 
 /* ===== OR–4 lcd, scenes, panels, perf surface ===== */
 const W_=()=>$('cv').width,H_=()=>$('cv').height;

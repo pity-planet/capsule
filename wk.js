@@ -95,7 +95,7 @@ class TapeP extends AudioWorkletProcessor{
   case 'play':this.pend={at:m.at,pos:m.pos|0};this.brk=0;this.spd=this.tspd;break;
   case 'stop':this.endOp();if(m.brake&&this.play){this.brk=1;}else{this.play=false;this.pend=null;}this.report(currentTime);break;
   case 'loc':this.endOp();this.pos=cl(m.pos|0,0,this.len-1);this.fp=this.pos;this.report(currentTime);break;
-  case 'rec':{const a=m.arm||[];let ch=m.mode!==this.rm;for(let t=0;t<this.TN;t++){const v=!!a[t];if(v!==this.ra[t])ch=true;this.ra[t]=v;this.ro[t]=(m.off&&m.off[t])|0;}if(ch)this.endOp();this.rm=m.mode|0;break;}
+  case 'rec':{const a=m.arm||[];let ch=m.mode!==this.rm;for(let t=0;t<this.TN;t++){const v=!!a[t];if(v!==this.ra[t])ch=true;this.ra[t]=v;this.ro[t]=(m.off&&m.off[t])|0;}if(ch)this.endOp();this.rm=m.mode|0;this.ar=this.ra.some(Boolean);break;}
   case 'loop':this.lo=m.on;this.li=m.i|0;this.lout=m.o|0;break;
   case 'spd':this.tspd=m.v;this.wow=m.wow||0;break;
   case 'undo':this.endOp();this.doU(this.undo,this.redo);break;
@@ -134,13 +134,15 @@ class TapeP extends AudioWorkletProcessor{
    if(this.brk){this.spd*=0.99985;if(Math.abs(this.spd)<0.02){this.play=false;this.brk=0;this.spd=this.tspd;for(let t=0;t<TN;t++){const O=outs[t];O[0][i]=0;if(O[1])O[1][i]=0;}continue;}}
    else this.spd+=(this.tspd-this.spd)*0.0006;
    let sp=this.spd;if(this.wow>0){this.wph+=0.55*ISR;this.fph+=6.3*ISR;sp*=1+this.wow*(0.004*Math.sin(this.wph*6.2832)+0.0012*Math.sin(this.fph*6.2832));}
-   const fp=this.fp;const unity=Math.abs(sp-1)<1e-3&&!this.brk;
+   const fp=this.fp;/* 녹음 중에는 wow를 테이프 진행에 걸지 않는다(1배속이면 그대로 기록) */const unity=(Math.abs(sp-1)<1e-3||(this.ar&&Math.abs(this.spd-1)<1e-3))&&!this.brk;
    if(unity){const p=Math.round(fp),pg=p>>>PGS,j=(p&PGM)<<1;
     for(let t=0;t<TN;t++){const pa=this.tr[t][pg];let l=pa?pa[j]:0,r=pa?pa[j+1]:0;
      if(this.ra[t]){const a=ins[t];const xl=a&&a[0]?a[0][i]:0,xr=a&&a[1]?a[1][i]:xl;if(this.rm===0){l=0;r=0;}this.w(t,p-this.ro[t],xl,xr,this.rm);}
      const O=outs[t];O[0][i]=l;if(O[1])O[1][i]=r;}
    }else{const p0=Math.floor(fp),fr=fp-p0,p1=Math.min(this.len-1,p0+1);
-    for(let t=0;t<TN;t++){const a0=this.rd(t,p0,0),b0=this.rd(t,p1,0),a1=this.rd(t,p0,1),b1=this.rd(t,p1,1);const O=outs[t];O[0][i]=a0+(b0-a0)*fr;if(O[1])O[1][i]=a1+(b1-a1)*fr;}}
+    for(let t=0;t<TN;t++){const a0=this.rd(t,p0,0),b0=this.rd(t,p1,0),a1=this.rd(t,p0,1),b1=this.rd(t,p1,1);const O=outs[t];O[0][i]=a0+(b0-a0)*fr;if(O[1])O[1][i]=a1+(b1-a1)*fr;}
+    /* 배속 녹음: 이번 표본 동안 테이프가 지나간 정수 위치마다 기록(빠르면 같은 값으로 채우고, 느리면 건너뜀) */
+    if(this.ar&&sp>0&&!this.brk){const q0=Math.ceil(fp),q1=Math.ceil(fp+sp);for(let t=0;t<TN;t++)if(this.ra[t]){const a=ins[t];const xl=a&&a[0]?a[0][i]:0,xr=a&&a[1]?a[1][i]:xl;for(let q=q0;q<q1;q++)this.w(t,q-this.ro[t],xl,xr,this.rm);}}}
    let np=fp+(unity?1:sp);if(unity)np=Math.round(np);
    if(this.lo&&this.lout>this.li){if(sp>0&&fp<this.lout&&np>=this.lout)np=this.li+(np-this.lout);else if(sp<0&&fp>=this.li&&np<this.li)np=this.lout-(this.li-np);}
    if(np>=this.len-1||np<0){this.play=false;this.endOp();this.port.postMessage({t:'end'});np=cl(np,0,this.len-1);}
@@ -927,8 +929,9 @@ const FXM={
    let fv=p.filt;if(p.wob>0){this.wph+=(p.bpm/60)*2*ISR;fv=cl(fv+Math.sin(this.wph*6.2832)*p.wob*0.6,-1,1);}
    if(Math.abs(fv)>0.02){const hp=fv<0;const fc=hp?20*Math.pow(400,-fv):18000*Math.pow(0.012,fv);const g=gtan(fc),k=2-2*p.res*0.95;this.fl.run(a,g,k);this.fr.run(b,g,k);a=hp?this.fl.hp:this.fl.lp;b=hp?this.fr.hp:this.fr.lp;}
    if(p.crush>0){const dn=1+p.crush*30;if(++this.hc>=dn){this.hc=0;this.hl=a;this.hr=b;}a=this.hl;b=this.hr;}L[i]=a;R[i]=b;}}},
- cap:class{constructor(){this.p={};this.on=false;this.buf=[];this.n=0;this.max=SR*30;this.pk=0;this.pc=0;}msg(m,port){if(m.t==='cap'){if(m.on){this.on=true;this.buf=[];this.n=0;this.max=(m.max||30)*SR;}else{this.on=false;const o=new Float32Array(this.n);let off=0;for(const c of this.buf){o.set(c,off);off+=c.length;}this.port.postMessage({t:'cap',d:o,id:m.id},[o.buffer]);this.buf=[];}}}
-  run(iL,iR,L,R,n){let pk=0;for(let i=0;i<n;i++){L[i]=iL[i];R[i]=iR[i];const a=Math.abs(iL[i]);if(a>pk)pk=a;}if(this.on&&this.n<this.max){const c=new Float32Array(n);for(let i=0;i<n;i++)c[i]=(iL[i]+iR[i])*0.5;this.buf.push(c);this.n+=n;}
+ cap:class{constructor(){this.p={};this.on=false;this.buf=[];this.n=0;this.max=SR*30;this.pk=0;this.pc=0;}msg(m,port){if(m.t==='cap'){if(m.on){this.on=true;this.buf=[];this.bufR=[];this.st=!!m.st;this.n=0;this.max=(m.max||30)*SR;}else{this.on=false;const o=new Float32Array(this.n);let off=0;for(const c of this.buf){o.set(c,off);off+=c.length;}
+   if(this.st){const r=new Float32Array(this.n);off=0;for(const c of this.bufR){r.set(c,off);off+=c.length;}this.port.postMessage({t:'cap',d:o,r,id:m.id},[o.buffer,r.buffer]);}else this.port.postMessage({t:'cap',d:o,id:m.id},[o.buffer]);this.buf=[];this.bufR=[];}}}
+  run(iL,iR,L,R,n){let pk=0;for(let i=0;i<n;i++){L[i]=iL[i];R[i]=iR[i];const a=Math.abs(iL[i]);if(a>pk)pk=a;}if(this.on&&this.n<this.max){if(this.st){this.buf.push(Float32Array.from(iL.subarray(0,n)));this.bufR.push(Float32Array.from(iR.subarray(0,n)));}else{const c=new Float32Array(n);for(let i=0;i<n;i++)c[i]=(iL[i]+iR[i])*0.5;this.buf.push(c);}this.n+=n;}
    this.pk=Math.max(pk,this.pk*0.9);if(++this.pc%10===0&&this.port)this.port.postMessage({t:'lvl',v:this.pk});}},
 };
 class FxP extends AudioWorkletProcessor{constructor(o){super();const m=(o.processorOptions||{}).mode;const C=FXM[m]||FXM.crush;this.d=new C();this.d.port=this.port;this.d.pc=0;

@@ -25,6 +25,10 @@ async()=>{const sleep=ms=>new Promise(r=>setTimeout(r,ms));const out={};
  T.arm.fill(0);T.arm[7]=1;T.src[7]=10;routeRec();locate(0);await sleep(100);play();await sleep(150);A[4].raw({k:'on',n:60,v:.8,at:0});
  let mst=0;for(let i=0;i<8;i++){await sleep(80);mst=Math.max(mst,rms(App.mAn));}A[4].raw({k:'off',n:60,at:0});await sleep(300);stop();await sleep(200);T.arm.fill(0);routeRec();
  const tr2=await getTracks();out.bouncePages=tr2[7].length;out.masterDuringBounce=+mst.toFixed(4);
+ // vintage(wow)와 1.5배속에서도 빈틈 없이 녹음되는지: 기록된 구간 안에 정확히 0인 표본 개수
+ const gapTest=async(style,spd,tk)=>{setStyle(style);setSpeed(spd);T.arm.fill(0);T.arm[tk]=1;T.src[tk]=4;T.rmode=0;routeRec();locate(0);await sleep(150);play();await sleep(120);A[4].raw({k:'on',n:57,v:.8,at:0});await sleep(900);A[4].raw({k:'off',n:57,at:0});await sleep(100);stop();await sleep(250);T.arm.fill(0);routeRec();A[4].panic();
+  const tr=await getTracks();const pg=tr[tk].sort((a,b)=>a[0]-b[0]);if(!pg.length)return 'none';let first=-1,last=-1,z=0,n=0;const all=[];pg.forEach(([i,d])=>{for(let j=0;j<d.length;j+=2)all.push(d[j]);});all.forEach((x,i)=>{if(x!==0){if(first<0)first=i;last=i;}});for(let i=first;i<=last;i++){n++;if(all[i]===0)z++;}return z+'/'+n;};
+ out.gapVintage=await gapTest(1,1,5);out.gapSpd15=await gapTest(0,1.5,6);setSpeed(1);setStyle(0);
  // 예전 프로젝트의 모노 페이지를 불러오면 양쪽 채널로 바뀌는지
  App.tape.port.postMessage({t:'set',tr:[[[0,new Float32Array(4096).fill(.5)]]]});await sleep(150);const tr3=await getTracks();out.monoLoad=tr3[0][0][1].length+' '+tr3[0][0][1][0]+' '+tr3[0][0][1][1];
  return out;}
