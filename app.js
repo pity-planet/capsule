@@ -6,7 +6,7 @@ const T={playing:false,free:false,clock:'tape',aPos:0,aTime:0,stopPos:0,sUp:0,sp
 Object.defineProperty(T,'armed',{get(){return T.arm.some(Boolean);},set(v){if(v)T.arm[T.track]=1;else T.arm.fill(0);}});
 Object.defineProperty(T,'recSrc',{get(){const s=T.src[T.track];return s<8?0:s-7;}});
 const RSRC=['mach 1','mach 2','mach 3','mach 4','mach 5','mach 6','mach 7','mach 8','rack mix','line in','bounce'];
-const SONG={on:false,cells:[...Array(8)].map(()=>Array(64).fill(-1)),len:16,brush:0,view:0};
+const SONG={on:false,cells:[...Array(8)].map(()=>Array(64).fill(-1)),len:16,brush:0,view:0,end:0};
 function sl(){return X.sampleRate*60/App.bpm/4;}
 function slS(){return 60/App.bpm/4;}
 /* ---------- chains ---------- */
@@ -19,7 +19,7 @@ class Chain{constructor(name){this.name=name;this.in=G();this.out=G();this.fx=[]
  save(){return this.fx.map(f=>({id:f.id,P:Object.assign({},f.P),byp:f.byp}));}
  load(a){this.fx.forEach(f=>{try{f.out.disconnect();}catch(e){}});this.fx=[];(a||[]).forEach(q=>{const f=makeFx(q.id,q.P);if(f){f.byp=!!q.byp;this.fx.push(f);}});this.rebuild();}}
 /* ---------- patterns ---------- */
-function newPat(len){return{len:len||16,st:[...Array(64)].map(()=>({n:[],a:0,s:0}))};}
+function newPat(len){return{len:len||spb(),st:[...Array(64)].map(()=>({n:[],a:0,s:0}))};}
 /* ---------- machine ---------- */
 let MID=0;
 class Machine{constructor(slot,id){this.slot=slot;this.uid=++MID;this.node=new AWN(X,'synth',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[2]});this.chain=new Chain('m'+slot);this.node.connect(this.chain.in);
@@ -150,30 +150,34 @@ function stopAll(){App.rack.forEach(m=>{if(!m)return;m.soft();if(m.model.trk)m.n
 function setSeq(m,on){m.seqOn=on;if(on){if(!isRunning())seqFree(true);}else{m.soft();if(T.free&&!App.rack.some(x=>x&&x.seqOn)&&!SONG.on)seqFree(false);}}
 function seqFree(on){if(on===undefined)on=!isRunning();if(on){if(T.playing)return;T.free=true;startClock(X.currentTime+0.05,'free',0);}else{if(T.playing)stop();T.free=false;stopAll();}}
 function locate(p){p=Math.max(0,Math.min(T.len-1,Math.round(p)));T.stopPos=p;App.tape.port.postMessage({t:'loc',pos:p});if(T.playing){T.aPos=p;T.aTime=X.currentTime;T.sUp=X.currentTime;}}
-function barLen(){return sl()*16;}
-function snapPos(p){return T.snap?Math.round(p/barLen())*barLen():p;}
-function tapeOp(op){const L=T.loop,i=L.o>L.i?L.i:Math.floor(tapePos()/barLen())*barLen(),o=L.o>L.i?L.o:i+barLen();const t=T.track;
+/* 한 마디 길이(샘플, 지금 템포). 마디 위치 자체는 timing.js의 템포 맵(barStartPos, snapBar, addBars)으로 */
+function barLen(){return sl()*spb();}
+function snapPos(p){return T.snap?snapBar(p):p;}
+function tapeOp(op){const L=T.loop,i=L.o>L.i?L.i:Math.round(barStartPos(tapePos())),o=L.o>L.i?L.o:Math.round(addBars(i,1));const t=T.track;
  switch(op){case 'lift':App.tape.port.postMessage({t:'lift',tr:t,i,o,cut:true});break;case 'copy':App.tape.port.postMessage({t:'lift',tr:t,i,o,cut:false});break;case 'drop':App.tape.port.postMessage({t:'drop',tr:t,pos:Math.round(snapPos(tapePos()))});break;
   case 'erase':App.tape.port.postMessage({t:'erase',tr:t,i,o});break;case 'rev':App.tape.port.postMessage({t:'rev',tr:t,i,o});break;case 'undo':App.tape.port.postMessage({t:'undo'});break;case 'redo':App.tape.port.postMessage({t:'redo'});break;}}
 function setSpeed(v){T.tspd=v;const wow=T.style===1?1:T.style===2?.4:0;App.tape&&App.tape.port.postMessage({t:'spd',v,wow});}
 function setStyle(v){T.style=v;/* studio는 테이프 색 입히기를 아예 거치지 않는다(예전에는 여기서도 tanh가 걸려 있었음) */try{App.tapeSum.disconnect();}catch(e){}App.tapeSum.connect(v?App.tapeStyle:App.mIn);const S=[[0,20000,0,1],[.35,11000,-14,2.5],[.2,8500,-20,4],[.15,14000,-8,1.5]][v]||[0,20000,0,1];App.tsA.curve=curve('tape',S[0]);App.tsL.frequency.value=S[1];App.tsC.threshold.value=S[2];App.tsC.ratio.value=S[3];setSpeed(T.tspd);}
 /* ---------- scheduler ---------- */
-function sched(){if(!App.started||!isRunning())return;const now=X.currentTime,end=now+0.12;const L=sl();let t=Math.max(T.sUp,now-0.02);
+function sched(){if(!App.started||!isRunning())return;const now=X.currentTime;schedSpan(Math.max(T.sUp,now-0.02),now+0.12);}
+/* t부터 end까지 격자 칸(16분음표)을 찾아 fireStep. 칸 위치는 템포 맵(stepOfPos/posOfStep)으로 계산 */
+function schedSpan(t,end){
  const spd=T.clock==='tape'?T.spd:1;if(T.clock==='tape'&&(spd<=0.05||T.brakeWait)){T.sUp=end;return;}const rate=X.sampleRate*spd;let p=posAt(t);let guard=0;
- while(guard++<64){let nb=(Math.floor(p/L+1e-9)+1)*L;let tb=t+(nb-p)/rate;const lp=T.loop;
-  if(T.clock==='tape'&&lp.on&&lp.o>lp.i&&p<lp.o&&nb>=lp.o){const tw=t+(lp.o-p)/rate;if(tw>end)break;t=tw;p=lp.i;const k=lp.i/L;typeof beatRef==='function'&&beatRef(tw,lp.i/(L*4));if(Math.abs(k-Math.round(k))<1e-6)fireStep(Math.round(k),tw);continue;}
-  if(tb>end)break;fireStep(Math.round(nb/L),tb);t=tb;p=nb;}
+ while(guard++<64){const g1=Math.floor(stepOfPos(p)+1e-7)+1;const nb=posOfStep(g1);const tb=t+(nb-p)/rate;const lp=T.loop;
+  if(T.clock==='tape'&&lp.on&&lp.o>lp.i&&p<lp.o&&nb>=lp.o){const tw=t+(lp.o-p)/rate;if(tw>end)break;t=tw;p=lp.i;const k=stepOfPos(lp.i);typeof beatRef==='function'&&beatRef(tw,k/4);midiRelocate(tw,k);if(Math.abs(k-Math.round(k))<1e-6)fireStep(Math.round(k),tw);continue;}
+  if(tb>end)break;fireStep(g1,tb);t=tb;p=nb;}
  T.sUp=end;}
-function fireStep(g,t){const dur=slS()/(T.clock==='tape'?Math.max(.1,T.spd):1);if(T.metro&&(!(typeof CFG!=='undefined'&&CFG.mRec)||T.armed)&&g%4===0)click(t,g%16===0);App.rack.forEach(m=>{if(m)stepMachine(m,g,t,dur);});UI.step=g;}
+/* 칸 하나: 곡 끝, 템포 맵, 메트로놈(박마다, 마디 첫 박은 높은 음), 기기들 */
+function fireStep(g,t){if(songEnd(g,t))return;tmFollow(g,t);const dur=stepSec(g)/(T.clock==='tape'?Math.max(.1,T.spd):1);const B=spb(),gi=((g%B)+B)%B;
+ if(T.metro&&(!(typeof CFG!=='undefined'&&CFG.mRec)||T.armed)&&gi%bstep()===0)click(t,gi===0);App.rack.forEach(m=>{if(m)stepMachine(m,g,t,dur);});UI.step=g;}
 function click(t,acc){const o=X.createOscillator(),g=X.createGain();o.frequency.value=acc?1800:1100;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.5,t+.001);g.gain.exponentialRampToValueAtTime(.001,t+.04);o.connect(g);g.connect(App.click);o.start(t);o.stop(t+.05);return o;}
-function songPat(m,bar){if(bar<0||bar>=64)return -1;return SONG.cells[m.slot][bar];}
 function stepMachine(m,g,t,dur){let tt=t;if(g%2===1)tt+=App.swing*dur*0.6;
  m.midi.forEach(f=>{if(!f.byp&&f.tick)f.tick(g,tt,dur,m);});
  if(m.seqType===4&&m.seqOn){arpTick(m,g,tt,dur);return;}
- const bar=Math.floor(g/16);
- /* 패턴 재생은 seq.js의 sqTick(속도·방향·조건·확률·래칫·마이크로·락·체인) */
- if(SONG.on&&m.seqType===0&&songPat(m,bar%Math.max(1,SONG.len))>=0){sqTick(m,g,t,dur,m.pats[songPat(m,bar%Math.max(1,SONG.len))],bar*16);return;}
- else if(m.seqType===5){if(m.sq.finger>=0)sqTick(m,g,t,dur,m.pats[m.sq.finger],0);return;}
+ const B=spb(),bar=Math.floor(g/B);
+ /* 패턴 재생은 seq.js의 sqTick(속도·방향·조건·확률·래칫·마이크로·락·체인). 곡 모드: 같은 칸이 이어지면 이어서, 칸 값 8은 체인 */
+ if(SONG.on&&m.seqType===0){const sb=songBar(bar),v=songPat(m,sb);if(v===SCH||(v>=0&&m.pats[v])){const g0=(bar-sb+songRun(m,sb))*B;if(v===SCH)sqTick(m,g,t,dur,null,g0,true);else sqTick(m,g,t,dur,m.pats[v],g0);return;}}
+ if(m.seqType===5){if(m.sq.finger>=0)sqTick(m,g,t,dur,m.pats[m.sq.finger],0);return;}
  else if(m.seqOn){
   if(m.seqType===0){sqTick(m,g,t,dur);return;}
   else if(m.seqType===1){const E=m.sq.endless;const div=[1,2,4][m.sq.erate|0]||1;if(E.length&&g%div===0){const n=E[(m.epos++)%E.length];if(n>=0)m.play(n,.85,tt,dur*div*0.8);}return;}
@@ -202,7 +206,7 @@ function modTick(){if(!App.started)return;App.rack.forEach(m=>{if(!m||!m.modsL)r
 function enableElement(){if(SENS.perm)return;SENS.perm=true;const go=()=>window.addEventListener('deviceorientation',e=>{SENS.tx=Math.max(-1,Math.min(1,(e.gamma||0)/45));SENS.ty=Math.max(-1,Math.min(1,((e.beta||0)-30)/45));});
  if(window.DeviceOrientationEvent&&DeviceOrientationEvent.requestPermission)DeviceOrientationEvent.requestPermission().then(r=>{if(r==='granted')go();}).catch(()=>{});else go();
  App.getMic().then(m=>{if(m){App.micAn=AN(256);m.connect(App.micAn);}});}
-function initMidi(){if(!navigator.requestMIDIAccess)return;navigator.requestMIDIAccess().then(acc=>{const bind=()=>{acc.inputs.forEach(inp=>inp.onmidimessage=e=>{const[s,a,b]=e.data;if(typeof midiIn2==='function'&&midiIn2(inp,s,a,b))return;const c=s&0xf0;const m=App.rack[App.sel];if(!m)return;if(c===0x90&&b>0)m.live(a,b/127,true);else if(c===0x80||(c===0x90&&b===0))m.live(a,0,false);else if(c===0xb0){SENS.cc=b/127;if(a===1)m.node.port.postMessage({t:'mw',v:b/127});}else if(c===0xe0){const v=((b<<7)|a)/8192-1;m.node.port.postMessage({t:'bend',v:v*2});}});typeof devRefresh==='function'&&devRefresh();};bind();acc.onstatechange=bind;App.midiIn=acc;}).catch(()=>{});}
+function initMidi(){if(!navigator.requestMIDIAccess)return;navigator.requestMIDIAccess().then(acc=>{const bind=()=>{acc.inputs.forEach(inp=>inp.onmidimessage=e=>{const[s,a,b]=e.data;if(typeof midiIn2==='function'&&midiIn2(inp,s,a,b,e.timeStamp))return;const c=s&0xf0;const m=App.rack[App.sel];if(!m)return;if(c===0x90&&b>0)m.live(a,b/127,true);else if(c===0x80||(c===0x90&&b===0))m.live(a,0,false);else if(c===0xb0){SENS.cc=b/127;if(a===1)m.node.port.postMessage({t:'mw',v:b/127});}else if(c===0xe0){const v=((b<<7)|a)/8192-1;m.node.port.postMessage({t:'bend',v:v*2});}});typeof devRefresh==='function'&&devRefresh();};bind();acc.onstatechange=bind;App.midiIn=acc;}).catch(()=>{});}
 /* ---------- midi fx ---------- */
 const MFX=[
  {id:'arp',n:'arpeggiator',p:[['mode','mode',0,5,0,'sel',['up','down','up-down','random','pedal','as played']],['oct','octaves',1,4,1,'int'],['rate','rate',0,3,1,'sel',['1/8','1/16','1/32','1/4']],['gate','gate',.1,1,.6],['latch','latch',0,1,1,'sel',['off','on']]],
@@ -242,14 +246,14 @@ function parseMod(ab){const u=new Uint8Array(ab);const str=(o,n)=>String.fromCha
 /* ---------- save / load / export ---------- */
 function idb(){return new Promise((res,rej)=>{try{const r=indexedDB.open('or4',1);r.onupgradeneeded=()=>r.result.createObjectStore('p');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);}catch(e){rej(e);}});}
 function getTracks(){return new Promise(res=>{const id=Math.random();App.onTracks=m=>{if(m.id===id)res(m.tr);};App.tape.port.postMessage({t:'get',id});});}
-async function projectObj(){const tr=await getTracks();return{v:1,bpm:App.bpm,swing:App.swing,key:App.key,scale:App.scale,T:{loop:T.loop,track:T.track,rmode:T.rmode,src:T.src,tr:T.tr,style:T.style,snap:T.snap,lat:T.lat},rack:App.rack.map(m=>m?m.save():null),sa:App.sendA.save(),sb:App.sendB.save(),ms:App.master.save(),mvol:App.mVol.gain.value,song:{on:SONG.on,cells:SONG.cells,len:SONG.len},tape:tr,date:Date.now()};}
+async function projectObj(){const tr=await getTracks();return{v:1,bpm:App.bpm,swing:App.swing,key:App.key,scale:App.scale,T:{loop:T.loop,track:T.track,rmode:T.rmode,src:T.src,tr:T.tr,style:T.style,snap:T.snap,lat:T.lat},rack:App.rack.map(m=>m?m.save():null),sa:App.sendA.save(),sb:App.sendB.save(),ms:App.master.save(),mvol:App.mVol.gain.value,song:{on:SONG.on,cells:SONG.cells,len:SONG.len,end:SONG.end},ts:App.ts,tm:App.tmap,tb:App.tb,tape:tr,date:Date.now()};}
 async function saveProject(slot){const o=await projectObj();
  const db=await idb();return new Promise((res,rej)=>{const tx=db.transaction('p','readwrite');tx.objectStore('p').put(o,'slot'+slot);tx.oncomplete=()=>res(true);tx.onerror=()=>rej(tx.error);});}
 async function listSlots(){try{const db=await idb();return await Promise.all([1,2,3,4,'auto'].map(s=>new Promise(res=>{const r=db.transaction('p').objectStore('p').get('slot'+s);r.onsuccess=()=>res(r.result?{s,date:r.result.date,bpm:r.result.bpm}:{s});r.onerror=()=>res({s});})));}catch(e){return[1,2,3,4,'auto'].map(s=>({s}));}}
 async function loadProject(slot){const db=await idb();const o=await new Promise(res=>{const r=db.transaction('p').objectStore('p').get('slot'+slot);r.onsuccess=()=>res(r.result);r.onerror=()=>res(null);});if(!o)return false;return applyProject(o);}
 function applyProject(o){stop();
  App.bpm=o.bpm;App.swing=o.swing;App.key=o.key;App.scale=o.scale;Object.assign(T,{loop:o.T.loop,track:o.T.track,rmode:o.T.rmode,snap:o.T.snap,lat:o.T.lat||0});T.arm.fill(0);if(o.T.src)T.src=o.T.src.slice();o.T.tr.forEach((t,i)=>{T.tr[i]=t;sp(App.tg[i].gain,t.vol);sp(App.tp[i].pan,t.pan);});setStyle(o.T.style||0);updateSolo();
- o.rack.forEach((q,i)=>{if(!q)return;if(App.rack[i])App.rack[i].dispose();App.rack[i]=new Machine(i,q.id);App.rack[i].load(q);});App.sendA.load(o.sa);App.sendB.load(o.sb);App.master.load(o.ms);App.mVol.gain.value=o.mvol??.9;Object.assign(SONG,o.song||{});
+ o.rack.forEach((q,i)=>{if(!q)return;if(App.rack[i])App.rack[i].dispose();App.rack[i]=new Machine(i,q.id);App.rack[i].load(q);});App.sendA.load(o.sa);App.sendB.load(o.sb);App.master.load(o.ms);App.mVol.gain.value=o.mvol??.9;Object.assign(SONG,{end:0},o.song||{});SONG.cells=[...Array(8)].map((_,i)=>{const c=(SONG.cells[i]||[]).slice(0,SMAX).map(v=>v==null?-1:v);while(c.length<64)c.push(-1);return c;});SONG.len=Math.max(1,Math.min(SMAX,SONG.len|0||16));App.ts=o.ts||[4,4];App.tmap=o.tm||[];App.tb=o.tb||o.bpm;
  App.tape.port.postMessage({t:'set',tr:o.tape});sendLoop();sendRec();bpmChanged();return true;}
 function bpmChanged(){App.rack.forEach(m=>{if(!m)return;m.syncLfo();if(m.model.e!=='rom')m.node.port.postMessage({t:'p',k:'bpm',v:App.bpm});m.chain.fx.forEach(f=>f.bpm());m.midi.forEach(f=>{if(f.obj.apply)f.obj.apply(m);});});[App.master,App.sendA,App.sendB].forEach(c=>c.fx.forEach(f=>f.bpm()));}
 /* 16비트 스테레오 wav. 넘치면 0.98에 맞춰 줄인다 */
