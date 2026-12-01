@@ -830,7 +830,7 @@ class SynthP extends AudioWorkletProcessor{
    if(this.held.length){if(e==='mgd'){v.tn=Math.min(...this.held);v.sl=true;}else if(v.tn===n){v.tn=this.held[this.held.length-1];v.sl=true;}}else this.rel(v);return;}
   for(const v of this.vs)if(v.n===n&&!v.rel)this.rel(v);}
  handle(m){switch(m.k){case 'on':this.on(m);break;case 'off':this.off(m);break;case 'p':this.p[m.key]=m.v;break;
-  case 'tplay':if(this.song){this.tk=new Trk(this.song);this.tk.on=true;}break;case 'tstop':this.tk=null;break;}}
+  case 'tplay':if(this.song){/* 전용 엔진이 HOOK[엔진].Trk로 재생기를 바꿀 수 있다(ptk: ProTracker) */const TC=(HOOK[this.e]&&HOOK[this.e].Trk)||Trk;this.tk=new TC(this.song);this.tk.on=true;}break;case 'tstop':this.tk=null;break;}}
  process(ins,outs){const o=outs[0];const L=o[0],R=o[1]||o[0];const n=L.length;const inp=ins[0]&&ins[0][0];this.prep();const p=this.p,k=this.k;const t0=currentTime;const R_=(ENG[this.e]||ENG.va)[1];
   let nextT=this.q.length?this.q[0].at:1e9;const arp=this.arpOn();let pk=0;
   for(let i=0;i<n;i++){const ti=t0+i*ISR;
