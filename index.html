@@ -16741,7 +16741,7 @@ function smpPut(m,t,d,map){if(t.k==='chop'){const C=m.chop;C.src=d;if(map){const
  if(t.k==='pad'){const R=m.reg.slice();R[t.i]=r;m.setRegions(R);}else m.setRegions([r]);}
 /* ---------- 되돌리기(한 단계, 다시 누르면 되살림) ---------- */
 function smpSnap(m,what){return{m,what,reg:m.reg?m.reg.slice():null,chop:m.chop?Object.assign({},m.chop,{pts:m.chop.pts.slice()}):null,p:Object.assign({},m.p),pats:JSON.stringify(m.pats),seqOn:m.seqOn,bpm:App.bpm};}
-function smpMark(m,what){CH.undo=smpSnap(m,what);}
+function smpMark(m,what){CH.undo=smpSnap(m,what);UI.undoFn=smpUndo;/* cmd+z가 이것을 먼저 되돌린다 */}
 function smpUndo(){const u=CH.undo;if(!u||App.rack[u.m.slot]!==u.m){toast('되돌릴 작업이 없어요');return;}const m=u.m;const cur=smpSnap(m,u.what);
  m.reg=u.reg;m.chop=u.chop;m.node.port.postMessage({t:'reg',r:m.reg||[]});for(const k in u.p)if(m.p[k]!==u.p[k])m.setP(k,u.p[k]);m.pats=JSON.parse(u.pats);
  if(m.seqOn!==u.seqOn)setSeq(m,u.seqOn);if(App.bpm!==u.bpm){App.bpm=u.bpm;bpmChanged();}CH.undo=cur;cur.redo=!u.redo;toast((u.redo?'다시: ':'되돌림: ')+u.what);}
