@@ -104,6 +104,7 @@ class TapeP extends AudioWorkletProcessor{
   case 'drop':this.drop(m.tr,m.pos|0);break;
   case 'erase':this.erase(m.tr,m.i|0,m.o|0);break;
   case 'rev':this.reverse(m.tr,m.i|0,m.o|0);break;
+  case 'ed':this.edit(m);break;
   case 'get':this.port.postMessage({t:'tracks',id:m.id,tr:this.tr.map(a=>{const r=[];a.forEach((p,i)=>{if(p)r.push([i,p.slice()]);});return r;})});break;
   case 'set':this.endOp();this.tr=[...Array(this.TN)].map(()=>new Array(this.np).fill(null));(m.tr||[]).forEach((list,t)=>{if(t<this.TN)list.forEach(([i,d])=>{if(i<this.np)this.tr[t][i]=TapeP.st2(d);});});this.undo=[];this.redo=[];this.sendAll();this.st();break;
  }}
@@ -125,6 +126,26 @@ class TapeP extends AudioWorkletProcessor{
  drop(t,pos){const c=this.clip;if(!c)return;const o=Math.min(this.len,pos+(c.length>>1));this.region(t,pos,o,(p,pg)=>{let pa=this.tr[t][pg];if(!pa)pa=this.tr[t][pg]=new Float32Array(PG2);const j=(p&PGM)<<1,k=2*(p-pos);pa[j]=c[k];pa[j+1]=c[k+1];});}
  erase(t,i,o){if(o<=i)return;this.region(t,i,o,(p,pg)=>{const pa=this.tr[t][pg];if(pa){const j=(p&PGM)<<1;pa[j]=0;pa[j+1]=0;}});}
  reverse(t,i,o){if(o<=i)return;const c=new Float32Array(2*(o-i));for(let p=i;p<o;p++){c[2*(p-i)]=this.rd(t,p,0);c[2*(p-i)+1]=this.rd(t,p,1);}this.region(t,i,o,(p,pg)=>{let pa=this.tr[t][pg];const k=2*(o-1-p);const l=c[k],r=c[k+1];if(!pa){if(l===0&&r===0)return;pa=this.tr[t][pg]=new Float32Array(PG2);}const j=(p&PGM)<<1;pa[j]=l;pa[j+1]=r;});}
+ /* 구간 편집(페이드·게인·노멀라이즈·뒤집기·시간 넣기/빼기). 여러 트랙을 한 되돌리기 단위로 묶는다.
+    바뀐 페이지는 새 배열로 바꾸고 옛 배열은 복사 없이 그대로 되돌리기에 넣는다. 전부 0이 된 페이지는 null로 */
+ seg(t,i,o){const c=new Float32Array(2*(o-i)),A=this.tr[t];for(let p=i;p<o;){const pg=p>>>PGS,e=Math.min(o,(pg+1)<<PGS),pa=A[pg];if(pa)c.set(pa.subarray((p&PGM)<<1,(((e-1)&PGM)<<1)+2),2*(p-i));p=e;}return c;}
+ repl(t,pg,a){const key=t*1e6+pg;if(!this.op.pages.has(key))this.op.pages.set(key,this.tr[t][pg]);let z=1;for(let k=0;k<PG2;k++)if(a[k]!==0){z=0;break;}this.tr[t][pg]=z?null:a;this.dirty.add(key);}
+ put(t,i,c){const o=Math.min(this.len,i+(c.length>>1));for(let p=i;p<o;){const pg=p>>>PGS,e=Math.min(o,(pg+1)<<PGS),old=this.tr[t][pg];const a=old?old.slice():new Float32Array(PG2);a.set(c.subarray(2*(p-i),2*(e-i)),(p&PGM)<<1);this.repl(t,pg,a);p=e;}}
+ /* 시간 넣기(ins)는 [i,o)에 무음을 넣고 뒤를 o-i만큼 민다(테이프 끝을 넘는 부분은 잘림). 빼기는 [i,o)를 지우고 뒤를 당긴다
+    넣기는 뒤에서부터, 빼기는 앞에서부터 페이지를 만들어야 아직 안 바뀐 원본을 읽는다. 내용이 있는 마지막 페이지까지만 돈다 */
+ shift(t,i,o,ins){const d=o-i,A=this.tr[t],L=this.len;let last=-1;for(let q=A.length-1;q>=0;q--)if(A[q]){last=q;break;}if(last<0||((last+1)<<PGS)<=i)return;
+  const g0=i>>>PGS,g1=Math.min(this.np-1,ins?last+(d>>>PGS)+1:last);
+  const mk=pg=>{const p0=Math.max(i,pg<<PGS),p1=Math.min(L,(pg+1)<<PGS);const sa=ins?Math.max(i,p0-d):p0+d,sb=ins?p1-d:p1+d;let any=!!A[pg];if(!any&&sb>sa)for(let q=sa>>>PGS;q<=((sb-1)>>>PGS)&&q<A.length;q++)if(A[q]){any=true;break;}if(!any)return;
+   const old=A[pg],a=old?old.slice():new Float32Array(PG2);for(let p=p0;p<p1;p++){const s=ins?p-d:p+d,j=(p&PGM)<<1;let l=0,r=0;if(!(ins&&p<o)&&s<L){const q=A[s>>>PGS];if(q){const k=(s&PGM)<<1;l=q[k];r=q[k+1];}}a[j]=l;a[j+1]=r;}this.repl(t,pg,a);};
+  if(ins)for(let pg=g1;pg>=g0;pg--)mk(pg);else for(let pg=g0;pg<=g1;pg++)mk(pg);}
+ edit(m){const i=cl(m.i|0,0,this.len),o=cl(m.o|0,0,this.len),n=o-i;if(n<=0)return;const ts=(m.trs||[]).filter(t=>t>=0&&t<this.TN);if(!ts.length)return;this.endOp();this.op={pages:new Map()};
+  const sh=m.sh|0,cv=x=>sh===1?x*x:sh===2?.5-.5*Math.cos(Math.PI*x):x;/* 페이드 모양: 0 직선, 1 제곱, 2 s자 */
+  if(m.op==='ins'||m.op==='del')ts.forEach(t=>this.shift(t,i,o,m.op==='ins'));
+  else{const S=ts.map(t=>this.seg(t,i,o));let g=Math.pow(10,(+m.v||0)/20);
+   if(m.op==='norm'){/* 여러 트랙이면 고른 트랙 전체의 최댓값 하나로 맞춘다(트랙 사이 균형 유지) */let pk=0;S.forEach(c=>{for(let k=0;k<c.length;k++){const v=c[k]<0?-c[k]:c[k];if(v>pk)pk=v;}});if(pk<1e-6){this.op=null;return;}g/=pk;}
+   S.forEach((c,j)=>{if(m.op==='rev'){for(let a=0,b=n-1;a<b;a++,b--){let x=c[2*a];c[2*a]=c[2*b];c[2*b]=x;x=c[2*a+1];c[2*a+1]=c[2*b+1];c[2*b+1]=x;}}
+    else for(let k=0;k<n;k++){const f=m.op==='fin'?cv(k/n):m.op==='fout'?cv(1-(k+1)/n):g;c[2*k]*=f;c[2*k+1]*=f;}this.put(ts[j],i,c);});}
+  this.endOp();this.sendAll();this.dirty.clear();}
  report(time){this.port.postMessage({t:'pos',pos:this.fp,time,play:this.play,spd:this.spd});}
  process(ins,outs){const n=outs[0][0].length;const TN=this.TN;const t0=currentTime;
   let start=-1;if(this.pend){const idx=Math.round((this.pend.at-t0)*SR);if(idx<n)start=Math.max(0,idx);}
@@ -936,7 +957,8 @@ const FXM={
 };
 class FxP extends AudioWorkletProcessor{constructor(o){super();const m=(o.processorOptions||{}).mode;const C=FXM[m]||FXM.crush;this.d=new C();this.d.port=this.port;this.d.pc=0;
   this.port.onmessage=e=>{const d=e.data;if(d.t==='p')this.d.p[d.k]=d.v;else if(d.t==='ps')Object.assign(this.d.p,d.p);else if(this.d.msg)this.d.msg(d,this.port);};}
- process(ins,outs){const i=ins[0],o=outs[0];const L=o[0],R=o[1]||o[0];const n=L.length;const iL=(i&&i[0])||ZERO,iR=(i&&i[1])||iL;this.d.run(iL,iR,L,R,n);return true;}}
+ /* 두 번째 입력이 있으면(컴프 사이드체인) this.d.sc로 넘긴다. 연결되지 않은 입력은 채널이 0개 */
+ process(ins,outs){const i=ins[0],o=outs[0];const L=o[0],R=o[1]||o[0];const n=L.length;const iL=(i&&i[0])||ZERO,iR=(i&&i[1])||iL;this.d.sc=ins[1];this.d.run(iL,iR,L,R,n);return true;}}
 registerProcessor('fxp',FxP);
 
 /* ===================== 아날로그 전용 엔진 공용 부품 (jp8, ps6, mpl, ody, aj2, cs8, mlg) =====================
@@ -2187,13 +2209,14 @@ Object.assign(FXM,{
   앞먹임: GR = -(1-1/R)*over(입력 레벨)
   되먹임: 직전 출력 레벨을 보고 GR = -(R-1)*over(출력 레벨). 고리가 진동하지 않게 공격 계수를 1.6/R 아래로 묶는다
   옵토: 목표 감소량을 빠른 몫(60%, 해제 약 rel)과 느린 몫(40%, 공격 0.8초, 해제 rel*25)으로 나눠 두 단계 해제
-  색: FET·트랜스 고조파를 감소량에 비례해 조금 더한다 */
- cmp:class{constructor(){this.p={model:0,th:-20,ratio:4,atk:5,rel:120,mk:0,knee:-1,schp:0,mix:1};this.gs=new FzGS();this.g=0;this.g2=0;this.ms=0;this.yl=0;this.sl=new FzBQ();this.sr=new FzBQ();this.dl=new FzOP().set(8);this.dr=new FzOP().set(8);this.gr=0;}
-  run(iL,iR,L,R,n){const p=this.p,M=FZ_CM[p.model|0]||FZ_CM[0],fbk=M[0]===1,rms=M[1]===1,W=p.knee>=0?p.knee:M[2],col=M[3],opto=M[4]===1;const T=p.th,Rt=Math.max(1,p.ratio);
+  색: FET·트랜스 고조파를 감소량에 비례해 조금 더한다
+  사이드체인(p.sc>0이고 두 번째 입력이 있을 때): 검출만 외부 신호로 하고, 되먹임 회로도 이때는 앞먹임으로 계산한다(외부 신호에는 되먹임 고리가 없으므로) */
+ cmp:class{constructor(){this.p={model:0,th:-20,ratio:4,atk:5,rel:120,mk:0,knee:-1,schp:0,mix:1,sc:0};this.gs=new FzGS();this.g=0;this.g2=0;this.ms=0;this.yl=0;this.sl=new FzBQ();this.sr=new FzBQ();this.dl=new FzOP().set(8);this.dr=new FzOP().set(8);this.gr=0;}
+  run(iL,iR,L,R,n){const p=this.p,M=FZ_CM[p.model|0]||FZ_CM[0],S=p.sc>0&&this.sc&&this.sc.length?this.sc:null,sL=S?S[0]:null,sR=S?(S[1]||S[0]):null,fbk=M[0]===1&&!S,rms=M[1]===1,W=p.knee>=0?p.knee:M[2],col=M[3],opto=M[4]===1;const T=p.th,Rt=Math.max(1,p.ratio);
    let aA=fzK(Math.max(.01,p.atk)/1000),aR=fzK(Math.max(1,p.rel)/1000);if(fbk)aA=Math.min(aA,1.6/Math.max(1.6,Rt));const hp=p.schp>25;if(hp){this.sl.set('hp',p.schp,.707);this.sr.set('hp',p.schp,.707);}
    const kr=fzK(.01),mk=fzDb(p.mk||0),sl=fbk?Math.min(Rt-1,30):1-1/Rt,o1A=fzK(.8),o1R=fzK(Math.max(1,p.rel)*25/1000);let gmin=0;
    for(let i=0;i<n;i++){let a=iL[i],b=iR[i];let lv;
-    if(fbk){lv=this.yl;}else{let sa=a,sb=b;if(hp){sa=this.sl.run(a);sb=this.sr.run(b);}if(rms){this.ms+=((sa*sa+sb*sb)*.5-this.ms)*kr;lv=10*Math.log10(this.ms+1e-12);}else lv=20*Math.log10(Math.max(Math.abs(sa),Math.abs(sb))+1e-9);}
+    if(fbk){lv=this.yl;}else{let sa=S?sL[i]:a,sb=S?sR[i]:b;if(hp){sa=this.sl.run(a);sb=this.sr.run(b);}if(rms){this.ms+=((sa*sa+sb*sb)*.5-this.ms)*kr;lv=10*Math.log10(this.ms+1e-12);}else lv=20*Math.log10(Math.max(Math.abs(sa),Math.abs(sb))+1e-9);}
     const tg=-sl*fzOver(lv,T,W);
     if(opto){const t1=tg*.6,t2=tg*.4;this.g=-this.gs.run(-t1,aA,aR);this.g2+=(t2-this.g2)*(t2<this.g2?o1A:o1R);}else this.g=-this.gs.run(-tg,aA,aR);
     const gd=this.g+this.g2;const gl=fzDb(gd);a*=gl;b*=gl;if(gd<gmin)gmin=gd;
