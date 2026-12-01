@@ -1,7 +1,7 @@
 # MIDI 입력(서스테인, CC 러닝, 프로그램 체인지, multi 채널)과 노브 움직임 녹음. 서버 8765
 import os,asyncio,json
 from playwright.async_api import async_playwright
-BASE=os.environ.get('BASE','http://localhost:8765')
+BASE=os.environ.get('BASE','http://localhost:'+os.environ.get('PORT','8765'))
 JS=r"""
 async()=>{const sleep=ms=>new Promise(r=>setTimeout(r,ms));const out={};CFG.cin=0;const I={id:'t'};const A=App.rack;
  const ons=[];const spy=m=>{const o=m.live.bind(m);m.live=(n,v,on)=>{ons.push((on?'+':'-')+n+'@'+m.slot);return o(n,v,on);};};A.forEach(spy);

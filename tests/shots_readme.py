@@ -1,7 +1,7 @@
 # README용 화면 캡처: python3 tests/shots_readme.py (서버 BASE, 기본 localhost:8765). 결과 docs/img/*.png
 import os, asyncio
 from playwright.async_api import async_playwright
-BASE=os.environ.get('BASE','http://localhost:8765')
+BASE=os.environ.get('BASE','http://localhost:'+os.environ.get('PORT','8765'))
 SHOTS=[
  ('dx7',"App.sel=2;const m=App.rack[2];m.setModel('dx7',true);m.applyPreset(0);setMode('rack');UI.page.rack=0;UI.dxOp=0;UI.perf='keys';renderPerf();m.raw({k:'on',n:60,v:.9,at:0});"),
  ('tr808',"App.sel=0;const m=App.rack[0];m.setModel('beat',true);setMode('rack');UI.page.rack=0;UI.perf='seq';m.seqType=0;m.pats[m.cur]=demoBeat();renderPerf();[36,38,42].forEach(n=>m.raw({k:'on',n,v:.9,at:0}));"),

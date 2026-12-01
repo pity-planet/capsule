@@ -1,7 +1,7 @@
 # 설정 화면, BPM, 탭 템포, 프리카운트, 박자 동기 LFO 검사. 서버 8765
 import os,asyncio,json
 from playwright.async_api import async_playwright
-BASE=os.environ.get('BASE','http://localhost:8765')
+BASE=os.environ.get('BASE','http://localhost:'+os.environ.get('PORT','8765'))
 JS=r"""
 async()=>{const sleep=ms=>new Promise(r=>setTimeout(r,ms));const out={};
  const A=App.rack;A.forEach(m=>{m.seqOn=false;m.panic();});
