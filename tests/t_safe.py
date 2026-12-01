@@ -26,6 +26,11 @@ async()=>{const sleep=ms=>new Promise(r=>setTimeout(r,ms));const out={};CFG.cin=
  /* CPU 부하, 접근성 이름, 워커 타이머 */
  await new Promise(r=>setTimeout(r,1200));out.cpu=App.cpu;out.btn=document.querySelectorAll('[role=button][aria-label]').length;out.sl=[...document.querySelectorAll('[role=slider]')].map(k=>k.getAttribute('aria-label')).join(',');out.toastLive=document.getElementById('toast').getAttribute('aria-live');out.worker=!!App.schedW;
  {const kb=document.querySelector('.knob[data-i="3"]');const v0=kb.getAttribute('aria-valuetext');turn(3,-60);a11yScan();out.knob=[v0,kb.getAttribute('aria-valuetext')];}
+ /* 내 프리셋 저장·불러오기·지우기, 코드 탭 옥타브 버튼, bloom과 garden, 데모 곡 */
+ {localStorage.removeItem('capsule.up');const op=window.prompt;window.prompt=()=>'t1';const m=A[2];m.setModel('juno',true);m.applyPreset(1);const v0=m.p.cut;upPick(m,{up:'save'});m.setP('cut',v0*.3);upPick(m,{up:'load',i:0});out.upre=m.p.cut===v0;upPick(m,{up:'del',i:0});upPick(m,{up:'del',i:0});out.upLeft=upList(m).length;window.prompt=op;closeOv();}
+ UI.perf='chord';renderPerf();out.chordOct=!!document.querySelector('#pbar [data-a="oct+"]');
+ {const m=A[0];App.sel=0;m.setModel('bloom',true);UI.perf='keys';renderPerf();await sleep(200);const cv=document.querySelector('#surf canvas[data-gdn]');out.garden=!!cv;if(cv){const r=cv.getBoundingClientRect();const o={bubbles:true,cancelable:true,pointerId:91,clientX:r.left+r.width*.4,clientY:r.top+r.height*.4,buttons:1};cv.dispatchEvent(new PointerEvent('pointerdown',o));await sleep(900);out.bloomLv=+m.level.toFixed(3);cv.dispatchEvent(new PointerEvent('pointerup',Object.assign({},o,{buttons:0})));out.plants=GDN.pl.length;}}
+ demoDeepHouse();out.demo=App.rack.map(m=>m.model.id).join(',')+' '+SONG.len+' '+App.bpm;
  return out;}
 """
 async def main():
@@ -36,6 +41,6 @@ async def main():
         await pg.route('**/*',lambda r:r.abort() if 'fonts.g' in r.request.url else r.continue_())
         await pg.goto(BASE+'/index.html');await pg.mouse.click(1060,410);await pg.wait_for_function('()=>typeof App!=="undefined"&&App.started',timeout=60000);await pg.wait_for_timeout(1500)
         r=await pg.evaluate(JS);print(json.dumps(r));print('errors',errs[:10])
-        ok=r['levelAfter']>0.005 and r['nanMsgs']>0 and r['fx']['nanMsgs']>0 and r['fx']['bad']==0 and r['fx']['peak']>0.01 and r['vel']=={'60':0.3,'64':0.95} and r['undo']=='empty' and r['saved'] and r['sw'] and r['cpu'] is not None and 0<r['cpu']<1 and r['btn']>50 and r['toastLive']=='polite' and r['worker'] and r['knob'][0]!=r['knob'][1] and not errs
+        ok=r['levelAfter']>0.005 and r['nanMsgs']>0 and r['fx']['nanMsgs']>0 and r['fx']['bad']==0 and r['fx']['peak']>0.01 and r['vel']=={'60':0.3,'64':0.95} and r['undo']=='empty' and r['saved'] and r['sw'] and r['cpu'] is not None and 0<r['cpu']<1 and r['btn']>50 and r['toastLive']=='polite' and r['worker'] and r['knob'][0]!=r['knob'][1] and r['upre'] and r['upLeft']==0 and r['chordOct'] and r['garden'] and r['bloomLv']>0.005 and r['plants']>0 and r['demo'].endswith('128 122') and not errs
         print('OK' if ok else 'FAIL');await b.close()
 asyncio.run(main())

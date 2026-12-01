@@ -9,6 +9,7 @@ function isDrum(m){return m&&(m.model.drum||m.model.samp==='drum'||(m.model.samp
 function renderPerf(){const m=App.rack[App.sel];const dv=$('dev');const fm=UI.perf==='roll';if(dv.classList.contains('fac')!==fm){dv.classList.toggle('fac',fm);sizeCanvas();}const pb=$('pbar');const GR=PGR.find(g=>g.s.includes(UI.perf))||PGR[0];UI.gsub=UI.gsub||{};UI.gsub[GR.id]=UI.perf;PREF.set('perf',UI.perf);let b=PGR.map(g=>`<div class="pb tab grp ${g===GR?'on':''}" data-a="grp:${g.id}">${g.n}</div>`).join('');if(UI.fold){pb.innerHTML=b;foldBtn();return;}
  if(GR.s.length>1)b+=GR.s.map((t,i)=>`<div class="pb sub ${UI.perf===t?'on':''} ${i===0?'sep':''}" data-a="tab:${t}">${PSN[t]||t}</div>`).join('');const sc=SCALES[App.scale][0];
  const kk=`<div class="pb sep" data-a="oct-">oct −</div><div class="pb" data-a="oct+">${App.oct-1} +</div><div class="pb" data-a="key">key ${NOTE[App.key]}</div><div class="pb" data-a="scale">${sc}</div>`;
+ if(UI.perf==='keys'&&m&&m.model.surf==='garden')b+=`<div class="pb sep ${UI.gkeys?'':'on'}" data-a="garden">garden</div>`;
  if(UI.perf==='keys')b+=kk+`<div class="pb sep ${UI.kfold?'on':''}" data-a="kfold">fold</div><div class="pb ${UI.kglide?'on':''}" data-a="kglide">glide</div><div class="pb ${UI.klatch?'on':''}" data-a="klatch">latch</div>`;
  if(UI.perf==='launch')b+=kk+`<div class="pb sep" data-a="grow">rows +${UI.grow||3}</div>`;
  if(UI.perf==='pads')b+=['play','step','roll','xy'].map(p=>`<div class="pb ${UI.pmode===p?'on o':''} ${p==='play'?'sep':''}" data-a="pmode:${p}">${p}</div>`).join('')+(UI.pmode==='step'&&m?dmBarHtml(m):kk);
@@ -22,12 +23,12 @@ function renderPerf(){const m=App.rack[App.sel];const dv=$('dev');const fm=UI.pe
  if(UI.perf==='roll'&&m)b+=prBarHtml(m);
  if(UI.perf==='smp')b+=chopBarHtml(m);
  if(UI.perf==='tedit')b+=teBarHtml();
- if(UI.perf==='chord')b+=`<div class="pb sep" data-a="key">key ${NOTE[App.key]}</div><div class="pb" data-a="scale">${sc}</div><div class="pb o" data-a="chq">${['triad','7th','sus4','add9','power'][UI.chq]}</div><div class="pb" data-a="cinv">inv ${UI.cinv}</div><div class="pb ${UI.cbass?'on':''}" data-a="cbass">bass</div><div class="pb ${UI.strum?'on':''}" data-a="strum">strum</div><div class="pb sep ${CP.add?'on':''}" data-a="cadd">+ prog</div><div class="pb" data-a="crh">${CRH[CP.rh]}</div><div class="pb" data-a="cpre">presets</div>`;
+ if(UI.perf==='chord')b+=`<div class="pb sep" data-a="oct-">oct −</div><div class="pb" data-a="oct+">${App.oct-1} +</div><div class="pb" data-a="key">key ${NOTE[App.key]}</div><div class="pb" data-a="scale">${sc}</div><div class="pb o" data-a="chq">${['triad','7th','sus4','add9','power'][UI.chq]}</div><div class="pb" data-a="cinv">inv ${UI.cinv}</div><div class="pb ${UI.cbass?'on':''}" data-a="cbass">bass</div><div class="pb ${UI.strum?'on':''}" data-a="strum">strum</div><div class="pb sep ${CP.add?'on':''}" data-a="cadd">+ prog</div><div class="pb" data-a="crh">${CRH[CP.rh]}</div><div class="pb" data-a="cpre">presets</div>`;
  if(UI.perf==='song')b+=`<div class="pb sep ${SONG.on?'on':''}" data-a="son">song ${SONG.on?'on':'off'}</div><div class="pb ${SONG.brush<0?'on':''}" data-a="br:-1">✕</div>`+[0,1,2,3,4,5,6,7,SCH].map(i=>`<div class="pb ${SONG.brush===i?'on':''}" data-a="br:${i}">${i===SCH?'ch':i+1}</div>`).join('')+`<div class="pb o" data-a="slen">${SONG.len} bar ${SONG.end?'■':'↻'}</div><div class="pb" data-a="sscr">bars ${UI.sscroll+1}–${UI.sscroll+16}</div><div class="pb" data-a="sdice">dice</div>`;
  pb.innerHTML=b;foldBtn();pb.querySelectorAll('[data-a]').forEach(el=>{if(PICK[el.dataset.a.split(':')[0]])el.classList.add('pk');});buildSurface();}
 function perfAction(a){const m=App.rack[App.sel];const[c,v]=a.split(':');switch(c){
  case 'grp':{if(UI.fold)setFold(false);const g=PGR.find(x=>x.id===v)||PGR[0];UI.perf=(UI.gsub&&UI.gsub[v])||g.s[0];break;}case 'tab':UI.perf=v;break;case 'oct-':App.oct=Math.max(1,App.oct-1);break;case 'oct+':App.oct=Math.min(8,App.oct+1);break;case 'key':App.key=(App.key+1)%12;break;case 'scale':App.scale=(App.scale+1)%SCALES.length;break;
- case 'kfold':UI.kfold^=1;break;case 'kglide':UI.kglide^=1;break;case 'klatch':UI.klatch^=1;if(!UI.klatch){UI.lat.forEach(n=>m.live(n,0,false));UI.lat.clear();}break;case 'pmode':UI.pmode=v;break;case 'grow':UI.grow=((UI.grow||3)%5)+1;break;
+ case 'garden':UI.gkeys^=1;break;case 'kfold':UI.kfold^=1;break;case 'kglide':UI.kglide^=1;break;case 'klatch':UI.klatch^=1;if(!UI.klatch){UI.lat.forEach(n=>m.live(n,0,false));UI.lat.clear();}break;case 'pmode':UI.pmode=v;break;case 'grow':UI.grow=((UI.grow||3)%5)+1;break;
  case 'stype':m.seqType=(m.seqType+1)%SQT.length;m.soft();m.sq.hold.clear();break;case 'seqon':setSeq(m,!m.seqOn);break;case 'prec':m.precord=!m.precord;m._recPass=false;if(m.precord&&!m.seqOn)setSeq(m,true);break;
  case 'pat':m.cur=+v;break;case 'len-':{const p=m.pats[m.cur];p.len=Math.max(1,p.len-1);break;}case 'len+':{const p=m.pats[m.cur];p.len=Math.min(64,p.len+1);break;}case 'spg':UI.spg=(UI.spg+1)%Math.ceil(m.pats[m.cur].len/16);break;
  case 'rows-':UI.sv=isDrum(m)?0:Math.max(-14,UI.sv-1);break;case 'rows+':UI.sv=isDrum(m)?8:Math.min(21,UI.sv+1);break;
@@ -54,7 +55,8 @@ function buildSurface(){const s=$('surf');s.innerHTML='';const W=s.clientWidth,H
   nw=nw||15;const kw=w/nw,base=oct*12,WH=[0,2,4,5,7,9,11];const uh=hh*.44,lh=hh-uh-gap;
   for(let i=0;i<nw;i++){const n=base+Math.floor(i/7)*12+WH[i%7];add('ky'+mark(n),x0+i*kw+gap/2,y0+uh+gap,kw-gap,lh,n%12===0?nn(n):'',{n});}
   for(let i=0;i<nw-1;i++){const d=i%7;if(d===2||d===6)continue;const n=base+Math.floor(i/7)*12+WH[d]+1;add('ky bl'+mark(n),x0+(i+.5)*kw+gap/2,y0,kw-gap,uh,'',{n});}};
- if(UI.perf==='keys'){const rw=Math.max(34,W*.04);const e=add('rib',0,0,rw,H,'<i></i><span>bend</span>',{rib:'bend'});e.querySelector('i').style.top=(H/2-2)+'px';keyboard(rw+gap,0,W-rw-gap,H,App.oct,W>900?15:10);}
+ if(UI.perf==='keys'&&m&&m.model.surf==='garden'&&!UI.gkeys){gardenBuild(s,W,H);}
+ else if(UI.perf==='keys'){const rw=Math.max(34,W*.04);const e=add('rib',0,0,rw,H,'<i></i><span>bend</span>',{rib:'bend'});e.querySelector('i').style.top=(H/2-2)+'px';keyboard(rw+gap,0,W-rw-gap,H,App.oct,W>900?15:10);}
  else if(UI.perf==='pads'){if(UI.pmode==='step'&&m){dmBuild(add,W,H,m);return;}if(UI.pmode==='xy'){const cv=h('canvas');cv.id='scv';cv.dataset.xy=1;cv.style.cssText='left:0;top:0;width:100%;height:100%';cv.width=W*2;cv.height=H*2;s.appendChild(cv);return;}
   const dr=isDrum(m);const cw=(W-gap*3)/4,ch=(H-gap*3)/4;for(let i=0;i<16;i++){const c=i%4,r=3-Math.floor(i/4);const n=dr?gmNote(m,i):scaleNote(i,App.oct*12);const lab=dr?padName(m,i):nn(n);
    const bands=UI.pmode==='roll'?'<span class="bands"><i>1/32</i><i>1/24</i><i>1/16</i><i>1/8</i></span>':'';add('pad'+(dr&&App.selPad===i?' sel':''),c*(cw+gap),r*(ch+gap),cw,ch,`${bands}<span>${i+1}</span><b>${lab}</b>`,{n,pad:i});}}
@@ -189,12 +191,13 @@ function bindSurface(){const s=$('surf');const P=new Map();
 function rollDiv(ry){return ry<.25?8:ry<.5?6:ry<.75?4:2;}
 const XYT=new Map();
 function canvasDraw(st,cv,e,first){const m=App.rack[App.sel];if(!m)return;const r=cv.getBoundingClientRect();const x=Math.max(0,Math.min(.999,(e.clientX-r.left)/r.width)),y=Math.max(0,Math.min(1,(e.clientY-r.top)/r.height));
+ if(cv.dataset.gdn){gardenTouch(st,cv,x,y,first,m);return;}
  if(cv.dataset.xy){const deg=Math.floor(x*15);const n=scaleNote(deg,App.oct*12);const v=.4+(1-y)*.6;m.node.port.postMessage({t:'mw',v:1-y});let q=XYT.get(st.id);if(!q){q={n,trail:[]};XYT.set(st.id,q);m.live(n,v,true);}else if(q.n!==n){m.noteOn(n,v,0,{sl:true});m.noteOff(q.n);q.n=n;}q.x=x;q.y=y;q.trail.push([x,y,performance.now()]);if(q.trail.length>40)q.trail.shift();return;}
  if(cv.dataset.sk){const i=Math.max(0,Math.min(m.sq.skLen-1,Math.floor(x*m.sq.skLen)));const deg=Math.round((1-y)*13);m.sq.sketch[i]=y>.97?-1:scaleNote(deg,App.oct*12);if(first||m.sq._lastSk!==i)m.play(m.sq.sketch[i],.6,0,.08);m.sq._lastSk=i;}
  else if(m.seqType===2&&first){tomAdd(m,scaleNote(Math.floor(Math.random()*8),App.oct*12),.8);if(!m.seqOn)setSeq(m,true);}}
-function canvasUp(st){const m=App.rack[App.sel];const q=XYT.get(st.id);if(q&&m){m.live(q.n,0,false);m.node.port.postMessage({t:'mw',v:0});}XYT.delete(st.id);}
+function canvasUp(st){const m=App.rack[App.sel];if(GDN.t.has(st.id)){gardenUp(st,m);return;}const q=XYT.get(st.id);if(q&&m){m.live(q.n,0,false);m.node.port.postMessage({t:'mw',v:0});}XYT.delete(st.id);}
 function refreshCells(){const m=App.rack[App.sel];if(!m||UI.perf!=='seq'||m.seqType!==0)return;const pat=m.pats[m.cur];document.querySelectorAll('#surf [data-st]').forEach(el=>{const i=+el.dataset.st,n=+el.dataset.n;el.classList.toggle('on',!!(pat.st[i]&&pat.st[i].n.includes(n)));});}
-function drawSeqCanvas(cv,m){const g=cv.getContext('2d');const W=cv.width,H=cv.height;g.fillStyle='#e9e7e2';g.fillRect(0,0,W,H);
+function drawSeqCanvas(cv,m){if(cv.dataset.gdn){drawGarden(cv,m);return;}const g=cv.getContext('2d');const W=cv.width,H=cv.height;g.fillStyle='#e9e7e2';g.fillRect(0,0,W,H);
  if(cv.dataset.xy){for(let i=0;i<15;i++){const n=scaleNote(i,App.oct*12);const r=((n-App.key)%12+12)%12;g.fillStyle=r===0?'#dedcd5':i%2?'#e9e7e2':'#e3e1db';g.fillRect(i*W/15,0,W/15,H);g.font=FONT(H*.05);g.fillStyle='#9a978f';g.fillText(nn(n),i*W/15+8,H-12);}
   const now=performance.now();XYT.forEach(q=>{q.trail.forEach(([x,y,t],k)=>{const a=1-(now-t)/600;if(a<=0)return;g.fillStyle=`rgba(239,90,34,${a*.5})`;g.beginPath();g.arc(x*W,y*H,H*.02*(k/q.trail.length+.3),0,7);g.fill();});g.fillStyle='#ef5a22';g.beginPath();g.arc(q.x*W,q.y*H,H*.06,0,7);g.fill();});
   g.font=FONT(H*.05);g.fillStyle='#8d8b86';g.fillText('xy · 좌우 음높이(스케일), 위아래 음색 · 문지르면 이어서 미끄러짐',12,H*.08);return;}
