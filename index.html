@@ -1100,7 +1100,7 @@ class SynthP extends AudioWorkletProcessor{
   for(const v of this.vs)if(v.n===n&&!v.rel)this.rel(v);}
  handle(m){switch(m.k){case 'on':this.on(m);break;case 'off':this.off(m);break;case 'p':this.p[m.key]=m.v;break;
   case 'tplay':if(this.song){this.tk=new Trk(this.song);this.tk.on=true;}break;case 'tstop':this.tk=null;break;}}
- process(ins,outs){const o=outs[0];const L=o[0],R=o[1]||o[0];const n=L.length;const inp=ins[0]&&ins[0][0];this.prep();const p=this.p,k=this.k;const t0=currentTime;const R_=(ENG[this.e]||ENG.va)[1];
+ process(ins,outs){const o=outs[0];const L=o[0],R=o[1]||o[0];const n=L.length;const inp=this.inp=ins[0]&&ins[0][0];this.prep();const p=this.p,k=this.k;const t0=currentTime;const R_=(ENG[this.e]||ENG.va)[1];
   let nextT=this.q.length?this.q[0].at:1e9;const arp=this.arpOn();let pk=0;
   for(let i=0;i<n;i++){const ti=t0+i*ISR;
    while(nextT<=ti){this.handle(this.q.shift());nextT=this.q.length?this.q[0].at:1e9;}
@@ -1313,6 +1313,28 @@ function dDC(S,L,R,n){const a=.999;if(!S.dcS)S.dcS=[0,0,0,0];const z=S.dcS;for(l
 class VSVF{constructor(){this.a=0;this.b=0;this.lp=0;this.bp=0;this.hp=0;}
  run(x,g,k){const v1=(this.a+g*(x-this.b))/(1+g*(g+k));const v2=this.b+g*v1;this.a=2*v1-this.a;this.b=2*v2-this.b;if(this.a>3||this.a<-3)this.a=3*th(this.a/3);if(this.b>3||this.b<-3)this.b=3*th(this.b/3);
   this.lp=v2;this.bp=v1;this.hp=x-k*v1-v2;return v2;}}
+
+/* ===================== tape synths 전용 엔진 공용 부품 =====================
+   tcl cluster, tdg digital, tdn dna, tdw dr wave, tds dsynth, tfm fm, tph phase, tpl pulse, tst string, tvl voltage, tdm dimension, tvc vocoder
+   기준: teenage engineering OP-1 / OP-1 field 사용 설명서의 엔진별 설명과 노브 네 개(파랑, 황토, 회색, 주황)의 이름,
+     op-101.blogspot.com(2011)의 엔진별 청취 분석. 내부 수치는 공개되지 않아 모두 근사다(엔진 파일마다 표시).
+   OP-1 구조를 따라 모든 엔진이 같은 ADSR(T2, 공용 a d s r)을 진폭에 쓰고, 엔진 노브 네 개는 엔진마다 다르다. */
+/* 음높이(반음): 글라이드, 튠, 비브라토(공용 LFO), 피치 벤드 */
+function tpN(v,p,k,S){glide(v,p,k);return v.cn+v.ofs+(p.tune||0)+S.lfo*(p.vib||0)+S.bend;}
+/* 진폭 엔벨로프. 끝나면(릴리스 중 -80dB 아래) 보이스를 지우고 -1 */
+function tpA(v,k){const e=v.env.tick(k.ae);if(v.env.st===0||(v.env.st===4&&e<1e-4)){v.dead=true;return -1;}return e;}
+const tpVel=v=>.55+.45*v.vel;
+/* 연속 파형 노브(0–1): 사인 → 삼각 → 톱니 → 사각 → 좁은 펄스. 이웃한 두 파형을 섞고 마지막 구간은 펄스 폭을 줄인다.
+   톱니·펄스는 polyBLEP. 삼각과 사인은 위상을 맞춰 0에서 올라가게 둔다 */
+function tpMw(ph,dt,w){const u=w*4;if(u<1){const t=ph+.25,tr=1-4*Math.abs(t-Math.floor(t)-.5);return sn(ph)*(1-u)+tr*u;}
+ if(u<2){const a=u-1,t=ph+.25,tr=1-4*Math.abs(t-Math.floor(t)-.5);let q=ph+.5;q-=Math.floor(q);return tr*(1-a)+(2*q-1-blep(q,dt))*a;}
+ if(u<3){const a=u-2;let q=ph+.5;q-=Math.floor(q);return(2*q-1-blep(q,dt))*(1-a)+sqB(ph,dt,.5)*a;}
+ const pw=.5-.4*Math.min(1,u-3);return sqB(ph,dt,pw)+(1-2*pw)*.9;/* 좁아질수록 생기는 직류를 대략 뺀다 */}
+/* 2배 오버샘플용 4차 저역 통과(0.45·SR)가 _dspva.js의 Dec2. 보이스마다 하나씩 */
+/* 백색 잡음(보이스별 xorshift32, Math.random보다 싸고 결정적) */
+function tpRnd(v){let x=v.rs|0||0x9e3779b9;x^=x<<13;x^=x>>>17;x^=x<<5;v.rs=x;return(x>>>0)/2147483648-1;}
+/* 1극 직류 차단(약 10Hz). 상태는 v[key] */
+function tpDC(v,x){const y=x-(v.dcx||0)+.9987*(v.dcy||0);v.dcx=x;v.dcy=y;return y;}
 
 /* ---------------- Alpha Juno-2 (aj2) ----------------
    기준: Alpha Juno 음색 파라미터 36개 표(github.com/jakehandy/alpha-ipad web/js/juno.js의 APR 톤 블록 순서와 범위),
@@ -4227,6 +4249,252 @@ function sqR(v,p,k,S){glide(v,p,k);const W=SQW;
 Object.assign(ENG,{sq8:[sqI,sqR,sqRel,sqRT]});POLY.sq8=8;
 HOOK.sq8={prep(S){if(!S.sqH)S.sqH={acc:0,nt:0};sqBuild();},lfo(S){const H=S.sqH;if(!H)return;H.acc+=SQDOC*ISR;H.nt=H.acc|0;H.acc-=H.nt;}};
 
+/* ---------------- tape synths: cluster (tcl) ----------------
+   기준: OP-1 설명서 "up to six oscillators chained in a cluster", 노브 wave number, wave envelope, spread, unitor.
+     op-101 청취 분석: 디튠된 톱니 여러 개를 엔벨로프가 걸린 저역 통과 필터로. 발진기를 늘려도 음량은 같다(정규화).
+     wave envelope는 가운데가 효과 없음, 왼쪽은 빠르게 내려가는 필터 스윕, 오른쪽은 느리게 올라가는 스윕.
+     spread는 고정 디튠이 아니라 떠도는 디튠, 낮게 두면 음 시작에 벌어졌다가 모이는 디튠. unitor는 떠도는 속도와 깊이
+   - 발진기: polyBLEP 톱니 1–6개, 1/√n로 정규화. 시작 위상은 무작위
+   - 디튠(센트) = 고정 퍼짐(spread × 28, 발진기 순서대로 좌우 대칭) + 떠도는 값(spread × 18 + unitor × 8) + 시작 디튠(spread가 낮을수록 크고 0.35초에 모임)
+   - 떠도는 값: 발진기마다 목표를 unitor에 따라 초당 0.2–12번 새로 뽑아 따라간다
+   - 필터: 4극 래더(ZLad), 컷오프 = cutoff × 2^(wave envelope 스윕 + 키 팔로 1/2)
+   - 근사: 디튠 폭, 떠도는 속도, 스윕 깊이(왼쪽 +6옥타브, 오른쪽 -5옥타브)와 시간(왼쪽 0.6–0.1초, 오른쪽 0.1–1.3초), 필터 종류. 실기 수치는 공개되지 않음 */
+function tclI(v,p){v.ph=new Float64Array(6);v.inc=new Float64Array(6);v.dr=new Float64Array(6);v.dt=new Float64Array(6);v.ini=new Float64Array(6);
+ for(let j=0;j<6;j++){v.ph[j]=Math.random();v.dr[j]=v.dt[j]=Math.random()*2-1;v.ini[j]=Math.random()*2-1;}v.f=new ZLad();v.t=0;v.cc=0;v.g=.1;v.nn=1;}
+function tclR(v,p,k,S){const e=tpA(v,k);if(e<0)return 0;const nt=tpN(v,p,k,S);
+ if(v.cc--<=0){v.cc=15;const n=v.nn=cl(p.cwn|0,1,6),f0=mtof(nt),sp=p.csp??.4,un=p.cun??.3,t=v.t;
+  const rate=.2*Math.pow(60,un),pr=rate*16*ISR,fol=Math.min(1,pr*3);
+  for(let j=0;j<n;j++){if(Math.random()<pr)v.dt[j]=Math.random()*2-1;v.dr[j]+=(v.dt[j]-v.dr[j])*fol;
+   const o=n>1?j/(n-1)*2-1:0;const c=o*sp*28+v.dr[j]*(sp*18+un*8)+v.ini[j]*(1-sp)*25*Math.exp(-t/.35);v.inc[j]=f0*Math.pow(2,c/1200)*ISR;}
+  const we=p.cwe||0;let m=0;if(we<-.1){const a=(-we-.1)/.9;m=a*6*Math.exp(-t/(.6-.5*a));}else if(we>.1){const a=(we-.1)/.9;m=-a*5*Math.exp(-t/(.1+a*1.2));}
+  v.g=Math.tan(Math.PI*cl((p.cut||3800)*Math.pow(2,m+(nt-60)/24),20,SR*.45)*ISR);}
+ v.t+=ISR;const n=v.nn;let x=0;
+ for(let j=0;j<n;j++){const d=v.inc[j];let ph=v.ph[j]+d;if(ph>=1)ph-=1;v.ph[j]=ph;x+=2*ph-1-blep(ph,d);}
+ const r=p.res||0;const y=v.f.run(x/Math.sqrt(n)*.6,v.g,r*3.8,0)*(1+r*.6);
+ return y*e*tpVel(v)*.55;}
+Object.assign(ENG,{tcl:[tclI,tclR]});POLY.tcl=8;
+
+/* ---------------- tape synths: digital (tdg) ----------------
+   기준: OP-1 설명서 "pure digital raw engine"(초판 "true digital synthesis"), 노브 wave shaper, octave, detune and ring modulation on/off, digitalness.
+     op-101 청취 분석: 모양이 바뀌는 주 발진기와 모양이 고정된 서브 발진기(삼각에 가까움), 둘 사이 링 변조, 강한 일그러짐과 앨리어싱.
+     wave shaper: 왼쪽 끝 삼각·부드러운 사각 → 가운데 톱니 → 넘어서면 지나치게 밝고 거친 디지털 잡음 → 끝은 거의 잡음.
+     octave: 서브 -3..+3옥타브. detune: 왼쪽 절반은 링 끔 + 아래로 디튠, 오른쪽 절반은 링 켬 + 위로 디튠, 옥타브가 높을수록 디튠 폭이 줄어든다.
+     digitalness: 두 발진기 모두에 걸리는 일그러짐과 고역 처리
+   - 주 발진기: 삼각 → 부드러운 사각(tanh(3·sin)) → polyBLEP 톱니 → 접힘(sin(톱니·(1+5u)·π/2), 앨리어싱 그대로) → 음높이 16배로 갱신하는 표본 유지 잡음
+   - 서브: 삼각, 디튠 폭 = 12 × 0.45^(옥타브+3) 반음(블로그 추정치 -3옥타브에서 1옥타브, 0에서 1–2반음에 맞춤)
+   - 링 켬: 주 × 서브가 서브 대신 들린다. 링 끔: 주 + 서브
+   - digitalness: 구동(1–13배) tanh → 비트 줄임(16 → 4비트, 절반 넘어서) → 표본 유지(최대 13표본) → 2극 저역 통과(1.5–18kHz, 올릴수록 열림)
+   - 근사: 파형 구간 경계, 디튠 폭 곡선, digitalness 처리 순서와 수치 */
+function tdgI(v){v.p1=Math.random();v.p2=Math.random();v.nh=0;v.nc=0;v.hc=0;v.hv=0;v.l1=0;v.l2=0;v.rs=(Math.random()*4294967295)|0;}
+function tdgR(v,p,k,S){const e=tpA(v,k);if(e<0)return 0;const nt=tpN(v,p,k,S);const f0=mtof(nt),d1=f0*ISR;
+ let ph=v.p1+d1;if(ph>=1)ph-=1;v.p1=ph;
+ const s=p.dws??.35;let w;
+ if(s<.33){const u=s/.33,t=ph+.25,tr=1-4*Math.abs(t-Math.floor(t)-.5);w=tr*(1-u)+th(3*sn(ph))*u;}
+ else if(s<.6){const u=(s-.33)/.27;w=th(3*sn(ph))*(1-u)+(2*ph-1-blep(ph,d1))*u;}
+ else{const u=(s-.6)/.4,sw=2*ph-1-blep(ph,d1);w=Math.sin(sw*(1+u*5)*Math.PI*.5);
+  v.nc+=d1*16;if(v.nc>=1){v.nc-=Math.floor(v.nc);v.nh=tpRnd(v);}const q=u*u*.85;w=w*(1-q)+th(v.nh*2+w)*q;}
+ const oc=cl(Math.round(p.doc??-1),-3,3),dr=p.ddr??-.2;const st=dr*12*Math.pow(.45,oc+3);
+ const d2=d1*Math.pow(2,oc+st/12);let q2=v.p2+d2;if(q2>=1)q2-=Math.floor(q2);v.p2=q2;const t2=q2+.25,sub=1-4*Math.abs(t2-Math.floor(t2)-.5);
+ let x=dr>0?w*.55+w*sub*.9:w*.6+sub*.5;
+ const g=p.ddg??.3;x=th(x*(1+g*12))*(1+g*.5)/(1+g*2);
+ if(g>.5){const b=Math.pow(2,15-(g-.5)*24);x=Math.round(x*b)/b;const hold=1+Math.floor((g-.5)*(g-.5)*48);if(++v.hc>=hold){v.hc=0;v.hv=x;}x=v.hv;}
+ const a=1-Math.exp(-2*Math.PI*Math.min(SR*.45,1500*Math.pow(2,g*3.6+(nt-60)/36))*ISR);v.l1+=(x-v.l1)*a;v.l2+=(v.l1-v.l2)*a;
+ return v.l2*e*tpVel(v)*.42;}
+Object.assign(ENG,{tdg:[tdgI,tdgR]});POLY.tdg=8;
+
+/* ---------------- tape synths: dimension (tdm) ----------------
+   기준: OP-1 field 설명서, 노브 waveform, modulation, filter cutoff frequency, filter resonance.
+     Sound On Sound OP-1 field 리뷰: OP-1에 없던 "기본" 아날로그식 모노·폴리 신스, 발진기 화면은 리사주 곡선, 엔진 가운데 유일하게 스테레오 퍼짐 조절이 있다.
+     설명서에는 노브 이름만 있어 리사주 화면에 맞춰 "좌우 발진기 쌍 + 좌우 필터"로 설계했다(근사)
+   - 보이스마다 왼쪽·오른쪽 발진기. waveform 노브는 사인 → 삼각 → 톱니 → 사각 → 좁은 펄스(공용 tpMw)
+   - modulation: 보이스별 느린 LFO(0.5–0.9Hz 무작위)로 좌우 발진기를 반대로 디튠(최대 ±12센트) + 공통 디튠 벌림 + 펄스 구간에서 PWM.
+     좌우 위상이 서로 흘러 리사주 곡선이 돈다
+   - 필터: 좌우 각각 4극 래더(ZLad), 컷오프·공진 노브, 엔벨로프 깊이(f.env, OP-1처럼 진폭 ADSR을 같이 씀), 키 팔로 1/2
+   - spread: 보이스 안의 좌우 폭(0이면 모노)
+   - 앙상블: 출력 뒤 Roland Dimension D식 BBD 두 줄(0.25Hz 삼각, 서로 반대 위상, 3–5ms), 원음과 섞고 좌우 교차. 깊이 노브(0이면 끔)
+   - 근사: 해석 전체, LFO와 디튠 수치, 앙상블 지연·속도(Dimension D 실측이 아니라 비슷한 값) */
+function tdmI(v){const a=Math.random();v.pa=a;v.pb=(a+.25)%1;v.lf=Math.random();v.lr=.5+.4*Math.random();v.fa=new ZLad();v.fb=new ZLad();v.cc=0;v.g=.1;}
+function tdmR(v,p,k,S){const e=tpA(v,k);if(e<0)return 0;const nt=tpN(v,p,k,S);const f0=mtof(nt);
+ const mo=p.mmo??.3;v.lf+=v.lr*ISR;if(v.lf>=1)v.lf-=1;const l=sn(v.lf);const c=(l*.7+.3)*mo*12;
+ const ra=1+c*.000578,rb=1-c*.000578;/* 2^(c/1200) ≈ 1 + c·0.000578 */
+ const da=f0*ra*ISR,db=f0*rb*ISR;v.pa+=da;if(v.pa>=1)v.pa-=1;v.pb+=db;if(v.pb>=1)v.pb-=1;
+ let w=p.mwf??.5;if(w>.75)w=cl(w+l*mo*.06,.75,1);
+ const xa=tpMw(v.pa,da,w),xb=tpMw(v.pb,db,w);
+ if(v.cc--<=0){v.cc=7;v.g=Math.tan(Math.PI*cl((p.cut||2600)*Math.pow(2,(p.fe??.3)*e*5+(nt-60)/24),20,SR*.45)*ISR);}
+ const r=p.res??.2,kk=r*3.8,cp=1+r*.6;const ya=v.fa.run(xa*.6,v.g,kk,0)*cp,yb=v.fb.run(xb*.6,v.g,kk,0)*cp;
+ const g=e*tpVel(v)*.7;v.sd=(ya-yb)*.5*(p.mwd??.8)*.7071*g;return(ya+yb)*.5*g;}
+function tdmPost(S,p,k,L,R,n){const dp=p.mch??.5;if(dp<=0)return;if(!S.tdmB){S.tdmB=[new AnaBBD(9000,12),new AnaBBD(9000,12)];S.tdmP=0;}const A=S.tdmB[0],B=S.tdmB[1];
+ for(let i=0;i<n;i++){S.tdmP+=.25*ISR;if(S.tdmP>=1)S.tdmP-=1;const t=1-4*Math.abs(S.tdmP-.5);const x=(L[i]+R[i])*.5;
+  const a=A.run(x,4+t*dp),b=B.run(x,4-t*dp);L[i]=L[i]+(a-b*.4)*dp*.6;R[i]=R[i]+(b-a*.4)*dp*.6;}}
+Object.assign(ENG,{tdm:[tdmI,tdmR]});POLY.tdm=8;HOOK.tdm={post:tdmPost};
+
+/* ---------------- tape synths: dna (tdn) ----------------
+   기준: OP-1 설명서 "cpu id noise synthesis", 노브 filter, wave number, wave modifier, noise.
+     2013년 OS 업데이트 발표(Sonic Charge의 Magnus Lidström과 함께 만듦): 기기마다 다른 Blackfin 프로세서 64비트 ID에서 파형을 만든다.
+     거친 팩스 소리부터 화음이 되는 음색까지
+   - "CPU ID": 이 앱에서는 고정된 64비트 값 하나(TDN_ID). 실기처럼 기기마다 다르게 하지는 않는다(저장한 곡이 어디서나 같게)
+   - wave number(0–99): ID와 번호로 xorshift를 씨 삼아 데이터 바이트를 뽑고, 바이트마다 일정 길이로 유지한 계단 파형 한 주기(256표본)를 만든다.
+     계단 수는 번호에 따라 4, 8, 16, 32, 64. FFT로 직류를 빼고 배음 제한 4단계(96, 32, 12, 4배음)를 미리 만들어 음높이에 맞춰 고른다
+   - wave modifier: 앞 절반은 다음 번호 파형으로 섞기, 뒤 절반은 읽는 위치의 비트를 XOR로 뒤섞기(데이터를 다르게 읽음)
+   - noise: 음높이 16배로 갱신하는 LFSR 잡음 섞기 + 주기마다 확률적으로 다른 파형 조각을 읽기(공격적인 데이터 소리)
+   - filter: 2극 저역 통과(60Hz–18kHz, 키 팔로 1/2, 공진 고정)
+   - 근사: 파형 생성 방식 전체(실기 알고리즘은 공개되지 않음), 계단 수, modifier와 noise의 동작, 필터 종류 */
+const TDN_ID=[0x5f3759df,0x1b873593];const TDN_H=[96,32,12,4];const TDN={};
+function tdnWave(n){n=((n|0)%100+100)%100;if(TDN[n])return TDN[n];let s=(TDN_ID[0]^Math.imul(n+1,0x9e3779b9))|0,t=TDN_ID[1]^Math.imul(n+7,0x85ebca6b);
+ const rnd=()=>{s^=s<<13;s^=s>>>17;s^=s<<5;t=(t+0x6d2b79f5)|0;return(((s^t)>>>0)&255)/127.5-1;};
+ const steps=[4,8,16,32,64][n%5],N=256,raw=new Float64Array(N);let b=0;for(let i=0;i<N;i++){if(i%(N/steps)===0)b=rnd();raw[i]=b;}
+ const mips=TDN_H.map(H=>{const re=Float64Array.from(raw),im=new Float64Array(N);fft(re,im,false);for(let i=0;i<N;i++){const h=i<=N/2?i:N-i;if(h===0||h>H){re[i]=0;im[i]=0;}}fft(re,im,true);
+  let pk=1e-9;for(let i=0;i<N;i++)pk=Math.max(pk,Math.abs(re[i]));const o=new Float32Array(N+1);for(let i=0;i<N;i++)o[i]=re[i]/pk;o[N]=o[0];return o;});
+ return TDN[n]=mips;}
+function tdnRd(T,x){const i=x|0,f=x-i;return T[i]+(T[i+1]-T[i])*f;}
+function tdnI(v){v.ph=Math.random();v.f=new VSVF();v.nc=0;v.nh=0;v.jo=0;v.rs=(Math.random()*4294967295)|0;v.cc=0;v.g=.1;v.mi=0;v.lf=0;}
+function tdnR(v,p,k,S){const e=tpA(v,k);if(e<0)return 0;const nt=tpN(v,p,k,S);const f0=mtof(nt),d=f0*ISR;
+ if(v.cc--<=0){v.cc=15;const mh=.45*SR/f0;let mi=0;while(mi<3&&TDN_H[mi]>mh)mi++;v.mi=mi;
+  v.g=Math.tan(Math.PI*cl(60*Math.pow(2,(p.nfl??.6)*8.2+(nt-60)/24),20,SR*.45)*ISR);}
+ const wn=p.nwn|0,md=p.nwm??0,nz=p.nnz??0;
+ let ph=v.ph+d;if(ph>=1){ph-=1;v.jo=Math.random()<nz*.6?Math.floor(Math.random()*256):0;}v.ph=ph;
+ let ix=(ph*256+v.jo)%256;
+ if(md>.5){const m=Math.floor((md-.5)*2*31.99)+1;ix=(((ix|0)>>3)^m)<<3|(ix&7);ix+=(ph*256)%1;ix%=256;}
+ const A=tdnWave(wn)[v.mi];let x=tdnRd(A,ix);
+ if(md>0){const u=Math.min(1,md*2);if(u>0){const B=tdnWave(wn+1)[v.mi];x=x*(1-u)+tdnRd(B,ix)*u;}}
+ if(nz>0){v.nc+=d*16;if(v.nc>=1){v.nc-=Math.floor(v.nc);v.nh=tpRnd(v);}x=x*(1-nz*.7)+v.nh*nz;}
+ const y=v.f.run(x,v.g,.9);
+ return y*e*tpVel(v)*.4;}
+Object.assign(ENG,{tdn:[tdnI,tdnR]});POLY.tdn=8;
+
+/* ---------------- tape synths: dsynth (tds) ----------------
+   기준: OP-1 설명서 "dual oscillator", 노브 waveform, waveform, envelope, filter cutoff frequency,
+     shift를 누른 채 env crossfader, frequency, envelope modulation, cross modulation.
+     설명서에는 노브 이름만 있어 각 노브가 하는 일은 이름대로 설계했다(근사)
+   - 발진기 두 개. waveform 노브는 사인 → 삼각 → 톱니 → 사각 → 좁은 펄스를 잇는다(이웃 두 파형을 섞음).
+     _ana.js의 AnaOsc(불연속점마다 polyBLEP, 하드 싱크 리셋도 대역 제한)를 파형마다 하나씩 두 개 돌려 섞는다
+   - frequency: 발진기 2 음정 -24..+24반음(연속). envelope modulation: 엔벨로프가 발진기 2 음정을 ±24반음 움직임(싱크 스윕)
+   - cross modulation: 앞 절반은 발진기 1 → 2 선형 FM(지수 최대 3), 뒤 절반은 2를 1에 하드 싱크하고 링 변조(1 × 2)를 섞는다
+   - env crossfader(-1..1): 0이면 두 발진기 반반, 양수면 엔벨로프가 높을 때 발진기 1, 낮아지면 발진기 2로(음수는 반대)
+   - envelope: 엔벨로프 → 컷오프 깊이(-1..1, ±6옥타브). OP-1은 엔벨로프가 하나라 진폭 ADSR을 같이 쓴다
+   - 필터: 4극 래더(ZLad), 공진은 res, 키 팔로 1/2
+   - 근사: 노브 기능 해석 전체, FM 지수, 깊이 범위 */
+const TDS_W=[3,2,0,1,1];/* AnaOsc 파형 번호: 사인, 삼각, 톱니, 펄스, 좁은 펄스 */
+function tdsI(v){const a=Math.random(),b=Math.random();v.a1=new AnaOsc(a);v.b1=new AnaOsc(a);v.a2=new AnaOsc(b);v.b2=new AnaOsc(b);v.f=new ZLad();v.o1=0;v.cc=0;v.g=.1;}
+function tdsR(v,p,k,S){const e=tpA(v,k);if(e<0)return 0;const nt=tpN(v,p,k,S);const f1=mtof(nt),d1=f1*ISR;
+ const xm=p.sxm||0;let d2=f1*Math.pow(2,((p.sfr||0)+(p.sem||0)*e*24)/12)*ISR;
+ if(xm<.5)d2*=Math.max(.05,1+xm*6*v.o1);
+ const w1=cl(p.sw1??.5,0,1)*4,i1=Math.min(3,w1|0),u1=w1-i1,w2=cl(p.sw2??.75,0,1)*4,i2=Math.min(3,w2|0),u2=w2-i2;
+ const pw1=i1===3?.5-.4*u1:.5,pw2=i2===3?.5-.4*u2:.5;
+ const A=v.a1.run(d1,TDS_W[i1],.5,-1),B=v.b1.run(d1,TDS_W[i1+1],i1+1===4?pw1:.5,-1);const sd=xm>=.5?v.a1.wd:-1;
+ const o1=i1===3?B:A*(1-u1)+B*u1;
+ const C=v.a2.run(d2,TDS_W[i2],.5,sd),D=v.b2.run(d2,TDS_W[i2+1],i2+1===4?pw2:.5,sd);const o2=i2===3?D:C*(1-u2)+D*u2;v.o1=o1;
+ const xf=p.sxf||0,m2=cl(.5+xf*(.5-e),0,1);let x=o1*(1-m2)+o2*m2;if(xm>.5)x=x*(1.5-xm)+o1*o2*(xm-.5)*1.6;
+ if(v.cc--<=0){v.cc=7;v.g=Math.tan(Math.PI*cl((p.cut||1600)*Math.pow(2,(p.sen??.4)*e*6+(nt-60)/24),20,SR*.45)*ISR);}
+ const r=p.res??.3;const y=v.f.run(tpDC(v,x)*.6,v.g,r*3.8,0)*(1+r*.6);
+ return y*e*tpVel(v)*.75;}
+Object.assign(ENG,{tds:[tdsI,tdsR]});POLY.tds=8;
+
+/* ---------------- tape synths: dr wave (tdw) ----------------
+   기준: OP-1 설명서 "raw 8-bit style engine"(초판 "frequency domain synthesis"), 노브 wave type and length, filter, phase, chorus.
+     op-101 청취 분석: 파형 → 필터 → 다시 표본화 → 코러스.
+     wave type & length: 톱니 → 사각 → 삼각으로 바뀌며 세 바퀴를 돈다. 첫 바퀴는 표본 줄임 없음, 둘째 바퀴에서 표본 줄임이 커져
+       경계에서 한 주기에 2–3표본, 셋째 바퀴에서 다시 사라진다.
+     filter: 공진이 고정된 필터. 올리면 저역 통과가 사인에서 원래 파형까지 열리고, 더 올리면 고역 통과가 저음을 깎아 거의 무음까지.
+     phase: 읽는 속도. 한쪽은 한 번만 훑고 멈춰 펄스 폭처럼, 다른 쪽은 되감아 반복해 오실레이터 싱크처럼.
+     chorus: 음정을 흔든 사본을 섞는 LFO 속도(끔 → 약 1–2Hz), 깊이 고정, 건반마다 LFO 재시작
+   - 파형: 순수 계산(톱니, 사각, 삼각을 섞음). 표본 줄임 = 한 주기를 N칸(256 → 3)으로 나눠 칸마다 값 유지
+   - 8비트: 출력 직전에 256단계로 양자화
+   - 2배 오버샘플 후 4차 저역 통과로 내림(앨리어싱은 8비트 성격으로 일부 남김)
+   - 순서: 설명과 달리 표본 줄임(위상 칸 나누기)이 필터 앞에 온다. 칸 나누기를 위상에서 하므로 결과가 같은 성격이라 근사로 둔다
+   - 근사: 바퀴 구간, 표본 줄임 곡선, 필터 범위와 공진, phase 배율(최대 8배), 코러스 지연(5±3ms)과 최대 속도 3Hz */
+const tdwW=(r,s)=>{const sw=2*r-1,sq=r<.5?1:-1,tr=1-4*Math.abs(r-.5);return s<.5?sw*(1-2*s)+sq*2*s:sq*(2-2*s)+tr*(2*s-1);};
+function tdwI(v){v.ph=0;v.f=new VSVF();v.dc=new Dec2();v.cb=new Float32Array(1024);v.cw=0;v.lp=0;v.cc=0;v.g=.1;v.hp=0;}
+function tdwR(v,p,k,S){const e=tpA(v,k);if(e<0)return 0;const nt=tpN(v,p,k,S);const f0=mtof(nt),d=f0*ISR*.5;
+ const u=cl(p.wtl??.1,0,.9999)*3,lap=Math.floor(u),fr=u-lap,srr=lap===0?0:lap===1?fr:1-fr;const N=Math.max(3,Math.round(256*Math.pow(2,-srr*6.5)));
+ if(v.cc--<=0){v.cc=15;const fl=p.wfl??.45;if(fl<.5){v.hp=0;v.g=Math.tan(Math.PI*cl(f0*Math.pow(2,fl/.5*7.5),20,SR*.9)*ISR*.5);}
+  else{v.hp=1;v.g=Math.tan(Math.PI*cl(f0*Math.pow(2,(fl-.5)/.5*5-2),20,SR*.9)*ISR*.5);}}
+ const x=p.wph||0,sc=1+Math.abs(x)*7;let y=0;
+ for(let o=0;o<2;o++){let ph=v.ph+d;if(ph>=1)ph-=1;v.ph=ph;let r=ph*sc,z=1;if(x<0){if(r>=1){r=0;z=0;}}else r-=Math.floor(r);
+  if(N<256)r=Math.floor(r*N)/N;let w=tdwW(r,fr)*z;v.f.run(w,v.g,1.1);w=v.hp?v.f.hp:v.f.lp;y=v.dc.run(w);}
+ y=Math.round(y*127)/127;
+ const ch=p.wch??.3;if(ch>.01){v.lp+=ch*ch*3*ISR;const ms=5+3*Math.cos(2*Math.PI*v.lp);v.cb[v.cw]=y;let rp=v.cw-ms*.001*SR;if(rp<0)rp+=1024;const i0=rp|0,f=rp-i0;
+  const wet=v.cb[i0&1023]+(v.cb[(i0+1)&1023]-v.cb[i0&1023])*f;v.cw=(v.cw+1)&1023;const g=e*tpVel(v)*.38;v.sd=(y-wet)*.25*g;return(y+wet)*.5*g;}
+ return y*e*tpVel(v)*.38;}
+Object.assign(ENG,{tdw:[tdwI,tdwR]});POLY.tdw=8;
+
+/* ---------------- tape synths: fm (tfm) ----------------
+   기준: OP-1 설명서 "frequency modulation synthesis made easy"(초판 "four operator FM synthesis"), 노브 fm amount, frequency, topology, detune.
+     op-101 청취 분석: 사인 오퍼레이터 네 개. fm amount는 기준(base) 오퍼레이터를 뺀 세 오퍼레이터의 레벨(위치에 따라 변조 깊이 또는 출력 음량),
+     최소면 기준 오퍼레이터의 순수 사인. frequency는 세 오퍼레이터 주파수비 묶음 102개 중 하나(계층식으로 바뀜).
+     topology는 왼쪽 끝 직렬, 오른쪽 끝 병렬. detune은 오퍼레이터끼리 어긋나게 해 비화성음이나 맥놀이
+   - 오퍼레이터 0(기준) 1 2 3. 변조는 위 번호 → 아래 번호로만 흐른다. 맨 위(3)에 약한 자기 되먹임(fm amount × 0.25)
+   - 토폴로지 8개: 0 3→2→1→0, 1 3→2→0·1→0, 2 (2+3)→1→0, 3 1→0과 3→2 두 쌍, 4 3→(0,1,2), 5 2→1→0 + 3, 6 1→0 + 2 + 3, 7 넷 다 병렬
+   - 변조 지수 = fm amount^1.3 × 4 × (0.4 + 0.6 × 엔벨로프). 캐리어가 된 1–3은 fm amount를 음량으로
+   - 주파수비 묶음: (op1, op2, op3) = B[i/6], C[i%6], D[(i + i/6)%6] (B 17개 × C 6개 = 102)
+   - detune: 센트 어긋남(+9, -13, +21 × detune) + 절반 넘으면 Hz 단위 어긋남(비화성)
+   - 근사: 주파수비 표(실기 표는 공개되지 않음), 토폴로지 목록, 지수 범위, 엔벨로프가 지수에 걸리는 정도, 되먹임 양 */
+const TFM_B=[1,2,3,4,5,6,7,8,.5,1.5,2.5,3.5,9,10,11,13,14],TFM_C=[1,2,3,.5,4,7],TFM_D=[1,2,.5,3,4,1.5];
+const TFM_R=[...Array(102).keys()].map(i=>[1,TFM_B[Math.floor(i/6)],TFM_C[i%6],TFM_D[(i+Math.floor(i/6))%6]]);
+/* m[i]: 오퍼레이터 i를 변조하는 오퍼레이터, c: 캐리어 */
+const TFM_T=[{m:[[1],[2],[3],[]],c:[0]},{m:[[1,2],[],[3],[]],c:[0]},{m:[[1],[2,3],[],[]],c:[0]},{m:[[1],[],[3],[]],c:[0,2]},
+ {m:[[3],[3],[3],[]],c:[0,1,2]},{m:[[1],[2],[],[]],c:[0,3]},{m:[[1],[],[],[]],c:[0,2,3]},{m:[[],[],[],[]],c:[0,1,2,3]}];
+TFM_T.forEach(t=>{t.isC=[0,1,2,3].map(i=>t.c.includes(i));t.g=1/Math.sqrt(t.c.length);});
+const TFM_DC=[0,9,-13,21],TFM_DH=[0,1.3,-2.1,3.7];
+function tfmI(v){v.ph=new Float64Array(4);v.o=new Float64Array(4);v.fb=0;v.cc=0;v.inc=new Float64Array(4);}
+function tfmR(v,p,k,S){const e=tpA(v,k);if(e<0)return 0;const nt=tpN(v,p,k,S);
+ const T=TFM_T[cl(p.fto|0,0,7)],R=TFM_R[cl(p.ffr|0,0,101)],a=p.fma??.4,dt=p.fdt||0;
+ if(v.cc--<=0){v.cc=15;const f0=mtof(nt),DC=TFM_DC,DH=TFM_DH;const hz=dt>.5?(dt-.5)*2:0;
+  for(let i=0;i<4;i++)v.inc[i]=Math.max(0,(f0*R[i]*Math.pow(2,DC[i]*dt/1200)+DH[i]*hz*3)*ISR);}
+ const I=Math.pow(a,1.3)*4*(.4+.6*e)/(2*Math.PI);/* sn()의 위상 단위는 주기 */
+ const ph=v.ph,o=v.o;let out=0;
+ for(let i=3;i>=0;i--){let m=0;const ms=T.m[i];for(let j=0;j<ms.length;j++)m+=o[ms[j]];
+  if(i===3)m+=v.fb*a*.16;
+  ph[i]+=v.inc[i];if(ph[i]>=1)ph[i]-=1;const s=sn(ph[i]+m);
+  o[i]=s*I;if(T.isC[i])out+=i===0?s:s*a;if(i===3)v.fb=(v.fb+s)*.5;}
+ return tpDC(v,out)*T.g*e*tpVel(v)*.36;}
+Object.assign(ENG,{tfm:[tfmI,tfmR]});POLY.tfm=10;
+
+/* ---------------- tape synths: phase (tph) ----------------
+   기준: OP-1 설명서 "phase distortion type engine", 노브 phase shift, distortion amount, phase filter, phase tilt.
+     op-101 청취 분석: 사인을 읽는 재생 위치의 속도를 한 주기 안에서 바꾸는 위상 왜곡(Casio CZ 계열).
+     phase shift: 최소면 순수 사인, 올리면 사인이 왼쪽으로 눌려 좁은 폭발처럼(펄스 폭과 비슷).
+     distortion amount: 뒤 절반을 가로로 늘이고 최대에서 넓은 U가 UU 둘로 갈라진다.
+     phase filter: 주기마다 내려가는 음량 경사(수평 → 톱니), 소리 크기보다 음색을 바꾸고 공진처럼 들린다(CZ 공진 파형의 창 함수).
+     phase tilt: 한 주기 안에서 재생 위치가 가속하는 정도. 한계를 넘으면 그 주기의 나머지는 0
+   - 위상 t(0–1) → tilt: t' = t + 2·tilt·t² (t' ≥ 1이면 0)
+   - shift: 꺾이는 점 d = 0.5·(1 - 0.94·shift). t' < d이면 sin(π·t'/d)(양의 반주기), 아니면 -|sin(π·u·(1 + distortion))|, u = (t' - d)/(1 - d)
+   - phase filter: 출력 × (1 - filter·t), 줄어든 음량을 절반만 보상
+   - 2배 오버샘플 후 4차 저역 통과로 내림
+   - 근사: 위상 함수의 정확한 꼴(실기 함수는 공개되지 않음), tilt 범위, 음량 보상 */
+function tphI(v){v.ph=Math.random()*.01;v.dc=new Dec2();}
+function tphR(v,p,k,S){const e=tpA(v,k);if(e<0)return 0;const nt=tpN(v,p,k,S);const d=mtof(nt)*ISR*.5;
+ const sh=p.pps??.3,da=p.pda??.3,pf=p.ppf??.2,tl=p.ppt||0;const dd=.5*(1-.94*sh),dis=1+da,g=1/(1-pf*.25);let y=0;
+ for(let o=0;o<2;o++){let t=v.ph+d;if(t>=1)t-=1;v.ph=t;const t2=t+2*tl*t*t;let x=0;
+  if(t2<1){if(t2<dd)x=sn(.5*t2/dd);else{const u=(t2-dd)/(1-dd);x=-Math.abs(sn(.5*u*dis));}}
+  x*=(1-pf*t)*g;y=v.dc.run(x);}
+ return tpDC(v,y)*e*tpVel(v)*.34;}
+Object.assign(ENG,{tph:[tphI,tphR]});POLY.tph=10;
+
+/* ---------------- tape synths: pulse (tpl) ----------------
+   기준: OP-1 설명서 "square wave engine"(초판 "dual pulsetrain oscillator"), 노브 filter, amplitude, second pulse, modulation.
+     op-101 청취 분석: 한 주기에 펄스가 둘, 둘의 크기와 상대 위치로 톱니와 사각 사이 음색. 음이 시작한 뒤 부드러워지고 작아지는 고정 감쇠(뜯는 느낌).
+     filter: 저역 통과(키 팔로가 약함). amplitude: 감쇠 뒤 남는 크기, 절반을 넘으면 밝아짐(클리핑).
+     second pulse: 최소면 두 펄스가 겹쳐 톱니, 올리면 둘째 펄스가 늦어져 PWM 같은 스윕, 최대(반 주기)면 한 옥타브 위.
+     modulation: 가운데가 0인 양극 LFO, 가운데서 멀수록 빠르고 깊다. 음수는 둘째 펄스 위치, 양수는 둘째 펄스 크기(트레몰로 → AM)
+   - 펄스열 적분 = 톱니: 출력 = (톱니(φ) + a₂·톱니(φ - q)) / (1 + |a₂|). q = 0이면 톱니, q = 0.5, a₂ = 1이면 한 옥타브 위 톱니. 두 톱니 모두 polyBLEP
+   - 고정 감쇠: 음 시작에서 1 → amplitude(앞 절반 기준)로 0.25초 시정수. 컷오프도 감쇠를 따라 내려간다
+   - amplitude 절반 이상: tanh 구동(최대 6배)
+   - modulation LFO: 사인, 속도 0.4·2^(6.5·|m|)Hz(0.4–36Hz), 깊이 |m|. 음수: q ± 0.2·깊이, 양수: a₂ = 1 + 깊이·LFO
+   - 필터: 2극 SVF 저역 통과, 공진 고정, 키 팔로 1/2
+   - 근사: 감쇠 시간, 필터 범위, LFO 속도 범위와 모양 */
+function tplI(v){v.ph=Math.random();v.lf=0;v.t=0;v.f=new VSVF();v.cc=0;v.g=.1;}
+function tplR(v,p,k,S){const e=tpA(v,k);if(e<0)return 0;const nt=tpN(v,p,k,S);const f0=mtof(nt),d=f0*ISR;
+ const am=p.pam??.5,mo=p.pmo||0,dp=Math.abs(mo);v.t+=ISR;const pe=Math.exp(-v.t/.25),sus=Math.min(1,am*2),lv=sus+(1-sus)*pe;
+ let q=(p.p2p??.3)*.5,a2=1;if(dp>.02){v.lf+=.4*Math.pow(2,6.5*dp)*ISR;if(v.lf>=1)v.lf-=1;const l=sn(v.lf);if(mo<0)q=cl(q+l*dp*.2,0,.5);else a2=1+dp*l;}
+ if(v.cc--<=0){v.cc=15;v.g=Math.tan(Math.PI*cl(220*Math.pow(2,(nt-57)/24+(p.pfl??.6)*7.5-2.5)*(.6+.8*pe),20,SR*.45)*ISR);}
+ let ph=v.ph+d;if(ph>=1)ph-=1;v.ph=ph;let q2=ph-q;if(q2<0)q2+=1;
+ let x=(2*ph-1-blep(ph,d)+a2*(2*q2-1-blep(q2,d)))/(1+Math.abs(a2));
+ if(am>.5){const dr=1+(am-.5)*10;x=th(x*dr)/th(dr);}
+ const y=v.f.run(x*lv,v.g,1.3);
+ return y*e*tpVel(v)*.4;}
+Object.assign(ENG,{tpl:[tplI,tplR]});POLY.tpl=10;
+
 /* ===================== Roland TR-808 (tr808) =====================
    기준: Roland TR-808 Service Notes(1981, 회로도와 14쪽 기준값 표: 음색별 음정, 1/10까지 감쇠, 보통/액센트 출력 Vpp),
    K. J. Werner·J. Abel·J. O. Smith "A Physically-Informed, Circuit-Bendable, Digital Model of the Roland TR-808 Bass Drum Circuit"(DAFx-14),
@@ -4388,6 +4656,114 @@ for(const id of ['cr','rd']){P[id]={init(v,p){v.pi=0;v.code=taCode(T909.ohcr,K(p
 /* 패드 배치(역할 순서): 0 BD, 2 SD, 3 RS, 4 HC, 5 CH, 6 OH, 7 RIDE, 8 LT, 9 MT, 10 HT, 11 CRASH. 나머지는 909에 없는 소리라 비워 둔다 */
 const pads=new Array(16).fill(null);[[0,'bd'],[2,'sd'],[3,'rs'],[4,'hc'],[5,'ch'],[6,'oh'],[7,'rd'],[8,'lt'],[9,'mt'],[10,'ht'],[11,'cr']].forEach(([i,k])=>pads[i]=P[k]);
 dkRegister('tr909',{pads,gain:.62});})();
+
+/* ---------------- tape synths: string (tst) ----------------
+   기준: OP-1 설명서 "physical modeling of a string instrument"(초판 "waveguide string model"), 노브 tension, decay, detune, impulse.
+     op-101 청취 분석: 잡음 폭발로 고리 지연선을 울리고 지날 때마다 저역 통과로 깎는 Karplus-Strong.
+     tension: 고리 저역 통과의 세기. 낮으면 길고 밝고 지글거림, 높으면 짧고 먹먹함. decay: 처음 잡음 폭발의 길이(짧으면 뜯기, 길면 활·입김).
+     detune: 실제로는 줄의 두 지점을 읽어 더하는 위상 차. 최대(반 주기)면 기본음이 지워져 한 옥타브 위처럼. impulse: 잡음 색(분홍 쪽 → 흰 쪽, 손가락 → 손톱).
+     음마다 레벨이 조금씩 무작위
+   - 지연선 길이 = 주기 - 고리 필터의 위상 지연(1극 저역 통과, 32표본마다 다시 계산) → 음정이 맞는다. 선형 보간 읽기, 피치 벤드·글라이드 따라감
+   - 고리: y ← g·LP(y) + 들뜸. LP 계수 b = 1 - 0.85·tension, 손실 g는 T60 = 6·2^(-3.3·tension)초가 되게 주파수마다 계산
+   - 들뜸: 잡음 × 직선 감쇠(길이 2ms·2^(8·decay), 2ms–0.5s), 1극 저역 통과 400Hz·2^(5.6·impulse)로 색. 길이에 따라 크기 정규화
+   - 출력 = (탭1 + 탭2)/2, 탭2는 detune × 반 주기 앞
+   - 근사: 손실·필터 수치, 들뜸 길이 범위와 정규화, 음별 무작위 폭(±20%) */
+function tstI(v,p){const f=mtof(v.n+(p.tune||0));const L=1<<Math.ceil(Math.log2(SR/f*2.2+16));v.L=L;v.b=new Float32Array(L);v.w=0;v.lp=0;v.cc=0;v.N=SR/f;v.gl=.999;v.bc=.5;
+ v.t=0;v.ex=.002*Math.pow(2,(p.sdc??.2)*8);v.xl=0;v.rl=.8+.4*Math.random();v.rs=(Math.random()*4294967295)|0;}
+function tstRd(v,dl){let r=v.w-dl;while(r<0)r+=v.L;const i=r|0,f=r-i,M=v.L-1;return v.b[i&M]+(v.b[(i+1)&M]-v.b[i&M])*f;}
+function tstR(v,p,k,S){const e=tpA(v,k);if(e<0)return 0;const nt=tpN(v,p,k,S);
+ if(v.cc--<=0){v.cc=31;const f=mtof(nt),tn=p.stn??.4;const b=1-.85*tn,w=2*Math.PI*f*ISR,a=1-b;
+  const pd=Math.atan2(a*Math.sin(w),1-a*Math.cos(w))/w;/* 1극 저역 통과 y += b(x - y)의 위상 지연(표본) */
+  v.N=cl(SR/f-pd,2,v.L-4);v.bc=b;const T60=6*Math.pow(2,-3.3*tn);const Hm=b/Math.hypot(1-a*Math.cos(w),a*Math.sin(w));v.gl=Math.min(.99999,Math.pow(10,-3/(T60*f))/Hm);
+  v.xa=1-Math.exp(-2*Math.PI*Math.min(SR*.45,400*Math.pow(2,(p.sim??.6)*5.6))*ISR);}
+ v.t+=ISR;let x=0;if(v.t<v.ex){const n=tpRnd(v);v.xl+=(n-v.xl)*v.xa;x=v.xl*(1-v.t/v.ex)/Math.sqrt(1+v.ex*200)*(.6+.8*Math.sqrt(v.xa));}
+ const y=tstRd(v,v.N);v.lp+=(y-v.lp)*v.bc;v.b[v.w]=v.lp*v.gl+x;v.w=(v.w+1)&(v.L-1);
+ const dt=p.sdt||0;const o=dt>0?(y+tstRd(v,v.N*(1-.5*dt)))*.5:y;
+ const out=tpDC(v,o)*e*v.rl*tpVel(v)*1.1;
+ /* 줄이 다 울리고 나면(-90dB 아래) 보이스를 지운다 */const ao=Math.abs(out);v.pk=ao>(v.pk||0)?ao:(v.pk||0)*.9997;if(v.t>v.ex+.05&&v.pk<3e-5)v.dead=true;
+ return out;}
+Object.assign(ENG,{tst:[tstI,tstR]});POLY.tst=10;
+
+/* ---------------- tape synths: vocoder (tvc) ----------------
+   기준: OP-1 field 설명서, 노브 waveform, formant, bands, mix. 마이크·라인 입력을 모듈레이터로, 건반으로 치는 내장 발진기를 캐리어로 쓴다.
+     채널 보코더 구조는 Dudley(1939) 이후의 표준형(분석 필터 뱅크 → 엔벨로프 추종 → 합성 필터 뱅크의 VCA), 무성음은 잡음으로 바꾼다
+   - 캐리어(보이스): waveform 노브의 사인 → 삼각 → 톱니 → 사각 → 좁은 펄스(공용 tpMw) 세 개를 ±7센트로 벌려 겹침. 진폭 ADSR
+   - 분석: 입력을 대역 통과 2차 × 2단(4차)으로 나눈다. 대역 수 8–32(bands), 100Hz–8kHz 로그 간격, 이웃 대역과 -3dB 근처에서 만나도록 Q
+   - 엔벨로프 추종: 정류 후 어택 2ms, 릴리스(release, 기본 25ms) 1극
+   - 합성: 캐리어를 같은 구조의 필터 뱅크(formant 노브로 중심 주파수를 ±1옥타브 옮김)에 통과시켜 대역별 엔벨로프를 곱한다.
+     짝수 대역은 왼쪽, 홀수 대역은 오른쪽으로 조금 치우침
+   - 무성음: 입력의 4kHz 위 에너지 비율로 무성음을 판정해 그만큼 흰 잡음을 캐리어에 섞고(건반을 누르고 있을 때만), 입력의 고역을 직접 조금 흘린다(sibilance)
+   - mix: 입력 원음을 섞는 양
+   - 입력이 연결되지 않았을 때(마이크 권한 없음, 오프라인 검사): 내장 모음 모듈레이터(120Hz 펄스열 → 포먼트 셋, 아·에·이·오·우를 천천히 돎)를 대신 쓴다.
+     실기 동작이 아니라 소리가 끊기지 않게 하려는 이 앱의 보충
+   - 근사: OP-1 field 보코더의 대역 수·범위·추종 시간(공개되지 않음), 무성음 판정 방식, 좌우 배치 */
+class TvcBP{constructor(){this.b0=0;this.a1=0;this.a2=0;this.x1=0;this.x2=0;this.y1=0;this.y2=0;}
+ set(f,q){const w=2*Math.PI*Math.min(f,SR*.45)/SR,al=Math.sin(w)/(2*q),a0=1+al;this.b0=al/a0;this.a1=-2*Math.cos(w)/a0;this.a2=(1-al)/a0;return this;}
+ run(x){const y=this.b0*(x-this.x2)-this.a1*this.y1-this.a2*this.y2;this.x2=this.x1;this.x1=x;this.y2=this.y1;this.y1=y;return y;}}
+const TVC_MAX=32;
+/* 모음 포먼트(Hz): 아 에 이 오 우 (Peterson & Barney 1952 남성 평균에 가까운 값) */
+const TVC_V=[[730,1090,2440],[530,1840,2480],[270,2290,3010],[570,840,2410],[300,870,2240]];
+function tvcI(v){v.p=[Math.random(),Math.random(),Math.random()];}
+function tvcR(v,p,k,S){const e=tpA(v,k);if(e<0)return 0;const nt=tpN(v,p,k,S);const f0=mtof(nt)*ISR,w=p.vwf??.5,P=v.p;let x=0;
+ for(let j=0;j<3;j++){const d=f0*(j===0?1:j===1?1.00405:.99597);P[j]+=d;if(P[j]>=1)P[j]-=1;x+=tpMw(P[j],d,w);}
+ return x*.4*e*tpVel(v);}
+/* 대역 계수: 대역 수나 formant가 바뀔 때만 다시 계산 */
+function tvcSet(S,N,fs){const V=S.tvc;V.N=N;V.fs=fs;const lo=100,hi=8000,r=Math.pow(hi/lo,1/(N-1)),q=1.15/(Math.sqrt(r)-1/Math.sqrt(r));const sh=Math.pow(2,fs);
+ for(let j=0;j<N;j++){const f=lo*Math.pow(r,j);V.a1[j].set(f,q);V.a2[j].set(f,q);V.s1[j].set(f*sh,q);V.s2[j].set(f*sh,q);V.gn[j]=Math.sqrt(q)*.9;}}
+function tvcPost(S,p,k,L,R,n){if(!S.tvc){const mk=()=>[...Array(TVC_MAX)].map(()=>new TvcBP());S.tvc={a1:mk(),a2:mk(),s1:mk(),s2:mk(),ev:new Float64Array(TVC_MAX),gn:new Float64Array(TVC_MAX),N:0,fs:9,
+  hp:new TvcBP().set(6000,.7),hpE:0,allE:0,cE:0,rs:0x2545f491,
+  im:{ph:0,t:0,fm:[new TvcBP(),new TvcBP(),new TvcBP()],cc:0,lp:0}};}
+ const V=S.tvc,N=cl(p.vbn|0||20,8,TVC_MAX),fs=cl(p.vfo||0,-1,1);if(N!==V.N||fs!==V.fs)tvcSet(S,N,fs);
+ const inp=S.inp,ig=p.vig??1,rel=1-Math.exp(-1/((p.vrl??25)*.001*SR)),att=1-Math.exp(-1/(.002*SR)),sib=p.vsb??.5,mx=p.vmx??.1;
+ const fA=1-Math.exp(-1/(.005*SR)),fR=1-Math.exp(-1/(.06*SR));
+ const ev=V.ev,A1=V.a1,A2=V.a2,S1=V.s1,S2=V.s2,G=V.gn;
+ for(let i=0;i<n;i++){
+  let m;if(inp)m=inp[i]*ig;else m=tvcInt(V.im);
+  const c=L[i]*1.4142;/* 보이스 합(SynthP가 0.7071로 나눠 좌우에 넣음) */
+  /* 무성음 판정 */
+  const h=V.hp.run(m),ah=Math.abs(h),am=Math.abs(m);V.hpE+=(ah-V.hpE)*(ah>V.hpE?fA:fR);V.allE+=(am-V.allE)*(am>V.allE?fA:fR);
+  const ac=Math.abs(c);V.cE+=(ac-V.cE)*(ac>V.cE?fA:fR);
+  const uv=cl(V.hpE/(V.allE+1e-5)*2.5-.35,0,1);
+  let s=V.rs;s^=s<<13;s^=s>>>17;s^=s<<5;V.rs=s;const nz=(s>>>0)/2147483648-1;
+  const cx=c+nz*uv*sib*Math.min(1,V.cE*3)*.6;
+  let l=0,r=0;
+  for(let j=0;j<N;j++){const a=Math.abs(A2[j].run(A1[j].run(m)));ev[j]+=(a-ev[j])*(a>ev[j]?att:rel);
+   const y=S2[j].run(S1[j].run(cx))*ev[j]*G[j];if(j&1){l+=y*.6;r+=y;}else{l+=y;r+=y*.6;}}
+  const dry=m*mx+h*sib*.25;L[i]=l*4+dry;R[i]=r*4+dry;}}
+/* 내장 모음 모듈레이터: 120Hz 톱니(1극 저역 통과로 성대음처럼) → 포먼트 셋 */
+function tvcInt(M){M.t+=ISR;if(M.cc--<=0){M.cc=63;const u=(M.t*.35)%5,i=Math.floor(u),f=u-i,a=TVC_V[i],b=TVC_V[(i+1)%5];for(let j=0;j<3;j++)M.fm[j].set(a[j]+(b[j]-a[j])*f,8+j*2);}
+ M.ph+=120*ISR;if(M.ph>=1)M.ph-=1;M.lp+=(2*M.ph-1-M.lp)*.15;const x=M.lp;const amp=.55+.45*sn(M.t*2.5);
+ return(M.fm[0].run(x)+M.fm[1].run(x)*.7+M.fm[2].run(x)*.4)*amp*1.5;}
+Object.assign(ENG,{tvc:[tvcI,tvcR]});POLY.tvc=8;HOOK.tvc={post:tvcPost};
+
+/* ---------------- tape synths: voltage (tvl) ----------------
+   기준: OP-1 설명서 "multi oscillator electric synthesis", 노브 이름은 초판 ampere modulation, induction w.shaper, phase filter, voltage detune,
+     OP-1 field modulation, ground noise, phase filter, detune. 리뷰(MusicTech 2017): 노브가 일그러짐부터 음정까지 바꾼다.
+     설명서에는 노브 이름만 있어 이름에 맞춰 "전기 회로처럼 떠도는 여러 발진기"로 설계했다(근사)
+   - 발진기 셋: 톱니(기준), 펄스 0.45(+디튠), 한 옥타브 아래 삼각(-디튠). 모두 polyBLEP(삼각 제외)
+   - detune(voltage detune): 고정 어긋남 +14, -9센트 × detune, 발진기마다 따로 떠도는 값(2 + 12·detune 센트),
+     음 시작 때 전압이 처졌다가 회복하는 음정 처짐(-40센트 × detune, 80ms)
+   - modulation(ampere modulation): 아래 삼각으로 톱니를 진폭 변조(1 + 1.5·m·삼각)하고 펄스 폭도 흔든다
+   - ground noise(induction waveshaper): 전원 험(50Hz와 배음, 모든 보이스가 같은 위상)과 잡음을 바이어스로 더한 뒤 변압기처럼 비대칭 포화(tanh + 짝수 배음)
+   - phase filter: 전역 통과 2단(컷오프의 절반)과 원음을 섞어 노치를 만든 뒤 2극 저역 통과(기본음 × 2^(7.5·filter)), 공진 고정
+   - 근사: 해석 전체(실기 동작은 공개되지 않음), 발진기 구성, 험 주파수(50Hz), 포화 곡선, 필터 수치 */
+function tvlI(v){v.p=[Math.random(),Math.random(),Math.random()];v.dr=new Float64Array(3);v.dt=new Float64Array(3);v.t=0;v.f=new VSVF();v.a1=0;v.a2=0;v.x1=0;v.x2=0;v.cc=0;v.g=.1;v.ac=0;v.rs=(Math.random()*4294967295)|0;v.r1=1;v.r2=1;}
+function tvlR(v,p,k,S){const e=tpA(v,k);if(e<0)return 0;const nt=tpN(v,p,k,S);const dtn=p.vdt??.3,mo=p.vmo??.25,gn=p.vgn??.15;
+ if(v.cc--<=0){v.cc=15;for(let j=0;j<3;j++){if(Math.random()<16*.8*ISR)v.dt[j]=Math.random()*2-1;v.dr[j]+=(v.dt[j]-v.dr[j])*.004;}
+  const sag=-40*dtn*Math.exp(-v.t/.08),dc=2+12*dtn;v.r0=Math.pow(2,(sag+v.dr[0]*dc)/1200);v.r1=Math.pow(2,(sag+14*dtn+v.dr[1]*dc)/1200);v.r2=.5*Math.pow(2,(sag-9*dtn+v.dr[2]*dc)/1200);
+  const fc=cl(mtof(nt)*Math.pow(2,(p.vpf??.55)*7.5),30,SR*.45);v.g=Math.tan(Math.PI*fc*ISR);const t=Math.tan(Math.PI*fc*.5*ISR);v.ac=(t-1)/(t+1);}
+ v.t+=ISR;const f0=mtof(nt)*ISR,d0=f0*v.r0,d1=f0*v.r1,d2=f0*v.r2,P=v.p;
+ P[0]+=d0;if(P[0]>=1)P[0]-=1;P[1]+=d1;if(P[1]>=1)P[1]-=1;P[2]+=d2;if(P[2]>=1)P[2]-=1;
+ const tr=1-4*Math.abs(P[2]-.5),sw=2*P[0]-1-blep(P[0],d0),pl=sqB(P[1],d1,cl(.45+mo*.25*tr,.1,.9));
+ let x=sw*(1+mo*1.5*tr)*.45+pl*.32+tr*.35*(1-mo*.5);
+ if(gn>0){const h=S.tvlH||0;x+=gn*(h*.5+tpRnd(v)*.08);const d=1+gn*4;x=th(x*d)/Math.sqrt(d);x+=.18*gn*x*x;}
+ /* 위상 필터: 1차 전역 통과 2단 + 원음 → 노치, 그 뒤 2극 저역 통과 */
+ const y1=v.ac*x+v.x1-v.ac*v.a1;v.x1=x;v.a1=y1;const y2=v.ac*y1+v.x2-v.ac*v.a2;v.x2=y1;v.a2=y2;
+ const y=v.f.run((x+y2)*.5,v.g,1.2);
+ return tpDC(v,y)*e*tpVel(v)*.5;}
+/* 전원 험: 모든 보이스가 같은 위상(50Hz 사인 + 100Hz 사인 + 50Hz 사각 버즈) */
+function tvlLfo(S){S.tvlP=((S.tvlP||0)+50*ISR)%1;const q=S.tvlP;S.tvlH=sn(q)+.5*sn(2*q+.1)+.35*(q<.5?1:-1)*.5;}
+Object.assign(ENG,{tvl:[tvlI,tvlR]});POLY.tvl=8;HOOK.tvl={lfo:tvlLfo};
 
 /* ---------------- Hammond B-3 + Leslie 122 (tw) ----------------
    기준: Hammond B-3/C-3 서비스 매뉴얼의 톤휠 발전기 설명(동기 모터 1200rpm, 기어비 12종, 톤휠 91개와 이빨 수), 드로바 배열과 폴드백 규칙,
@@ -5531,7 +5907,7 @@ class SynthP extends AudioWorkletProcessor{
   for(const v of this.vs)if(v.n===n&&!v.rel)this.rel(v);}
  handle(m){switch(m.k){case 'on':this.on(m);break;case 'off':this.off(m);break;case 'p':this.p[m.key]=m.v;break;
   case 'tplay':if(this.song){this.tk=new Trk(this.song);this.tk.on=true;}break;case 'tstop':this.tk=null;break;}}
- process(ins,outs){const o=outs[0];const L=o[0],R=o[1]||o[0];const n=L.length;const inp=ins[0]&&ins[0][0];this.prep();const p=this.p,k=this.k;const t0=currentTime;const R_=(ENG[this.e]||ENG.va)[1];
+ process(ins,outs){const o=outs[0];const L=o[0],R=o[1]||o[0];const n=L.length;const inp=this.inp=ins[0]&&ins[0][0];this.prep();const p=this.p,k=this.k;const t0=currentTime;const R_=(ENG[this.e]||ENG.va)[1];
   let nextT=this.q.length?this.q[0].at:1e9;const arp=this.arpOn();let pk=0;
   for(let i=0;i<n;i++){const ti=t0+i*ISR;
    while(nextT<=ti){this.handle(this.q.shift());nextT=this.q.length?this.q[0].at:1e9;}
@@ -5744,6 +6120,28 @@ function dDC(S,L,R,n){const a=.999;if(!S.dcS)S.dcS=[0,0,0,0];const z=S.dcS;for(l
 class VSVF{constructor(){this.a=0;this.b=0;this.lp=0;this.bp=0;this.hp=0;}
  run(x,g,k){const v1=(this.a+g*(x-this.b))/(1+g*(g+k));const v2=this.b+g*v1;this.a=2*v1-this.a;this.b=2*v2-this.b;if(this.a>3||this.a<-3)this.a=3*th(this.a/3);if(this.b>3||this.b<-3)this.b=3*th(this.b/3);
   this.lp=v2;this.bp=v1;this.hp=x-k*v1-v2;return v2;}}
+
+/* ===================== tape synths 전용 엔진 공용 부품 =====================
+   tcl cluster, tdg digital, tdn dna, tdw dr wave, tds dsynth, tfm fm, tph phase, tpl pulse, tst string, tvl voltage, tdm dimension, tvc vocoder
+   기준: teenage engineering OP-1 / OP-1 field 사용 설명서의 엔진별 설명과 노브 네 개(파랑, 황토, 회색, 주황)의 이름,
+     op-101.blogspot.com(2011)의 엔진별 청취 분석. 내부 수치는 공개되지 않아 모두 근사다(엔진 파일마다 표시).
+   OP-1 구조를 따라 모든 엔진이 같은 ADSR(T2, 공용 a d s r)을 진폭에 쓰고, 엔진 노브 네 개는 엔진마다 다르다. */
+/* 음높이(반음): 글라이드, 튠, 비브라토(공용 LFO), 피치 벤드 */
+function tpN(v,p,k,S){glide(v,p,k);return v.cn+v.ofs+(p.tune||0)+S.lfo*(p.vib||0)+S.bend;}
+/* 진폭 엔벨로프. 끝나면(릴리스 중 -80dB 아래) 보이스를 지우고 -1 */
+function tpA(v,k){const e=v.env.tick(k.ae);if(v.env.st===0||(v.env.st===4&&e<1e-4)){v.dead=true;return -1;}return e;}
+const tpVel=v=>.55+.45*v.vel;
+/* 연속 파형 노브(0–1): 사인 → 삼각 → 톱니 → 사각 → 좁은 펄스. 이웃한 두 파형을 섞고 마지막 구간은 펄스 폭을 줄인다.
+   톱니·펄스는 polyBLEP. 삼각과 사인은 위상을 맞춰 0에서 올라가게 둔다 */
+function tpMw(ph,dt,w){const u=w*4;if(u<1){const t=ph+.25,tr=1-4*Math.abs(t-Math.floor(t)-.5);return sn(ph)*(1-u)+tr*u;}
+ if(u<2){const a=u-1,t=ph+.25,tr=1-4*Math.abs(t-Math.floor(t)-.5);let q=ph+.5;q-=Math.floor(q);return tr*(1-a)+(2*q-1-blep(q,dt))*a;}
+ if(u<3){const a=u-2;let q=ph+.5;q-=Math.floor(q);return(2*q-1-blep(q,dt))*(1-a)+sqB(ph,dt,.5)*a;}
+ const pw=.5-.4*Math.min(1,u-3);return sqB(ph,dt,pw)+(1-2*pw)*.9;/* 좁아질수록 생기는 직류를 대략 뺀다 */}
+/* 2배 오버샘플용 4차 저역 통과(0.45·SR)가 _dspva.js의 Dec2. 보이스마다 하나씩 */
+/* 백색 잡음(보이스별 xorshift32, Math.random보다 싸고 결정적) */
+function tpRnd(v){let x=v.rs|0||0x9e3779b9;x^=x<<13;x^=x>>>17;x^=x<<5;v.rs=x;return(x>>>0)/2147483648-1;}
+/* 1극 직류 차단(약 10Hz). 상태는 v[key] */
+function tpDC(v,x){const y=x-(v.dcx||0)+.9987*(v.dcy||0);v.dcx=x;v.dcy=y;return y;}
 
 /* ---------------- Alpha Juno-2 (aj2) ----------------
    기준: Alpha Juno 음색 파라미터 36개 표(github.com/jakehandy/alpha-ipad web/js/juno.js의 APR 톤 블록 순서와 범위),
@@ -8658,6 +9056,252 @@ function sqR(v,p,k,S){glide(v,p,k);const W=SQW;
 Object.assign(ENG,{sq8:[sqI,sqR,sqRel,sqRT]});POLY.sq8=8;
 HOOK.sq8={prep(S){if(!S.sqH)S.sqH={acc:0,nt:0};sqBuild();},lfo(S){const H=S.sqH;if(!H)return;H.acc+=SQDOC*ISR;H.nt=H.acc|0;H.acc-=H.nt;}};
 
+/* ---------------- tape synths: cluster (tcl) ----------------
+   기준: OP-1 설명서 "up to six oscillators chained in a cluster", 노브 wave number, wave envelope, spread, unitor.
+     op-101 청취 분석: 디튠된 톱니 여러 개를 엔벨로프가 걸린 저역 통과 필터로. 발진기를 늘려도 음량은 같다(정규화).
+     wave envelope는 가운데가 효과 없음, 왼쪽은 빠르게 내려가는 필터 스윕, 오른쪽은 느리게 올라가는 스윕.
+     spread는 고정 디튠이 아니라 떠도는 디튠, 낮게 두면 음 시작에 벌어졌다가 모이는 디튠. unitor는 떠도는 속도와 깊이
+   - 발진기: polyBLEP 톱니 1–6개, 1/√n로 정규화. 시작 위상은 무작위
+   - 디튠(센트) = 고정 퍼짐(spread × 28, 발진기 순서대로 좌우 대칭) + 떠도는 값(spread × 18 + unitor × 8) + 시작 디튠(spread가 낮을수록 크고 0.35초에 모임)
+   - 떠도는 값: 발진기마다 목표를 unitor에 따라 초당 0.2–12번 새로 뽑아 따라간다
+   - 필터: 4극 래더(ZLad), 컷오프 = cutoff × 2^(wave envelope 스윕 + 키 팔로 1/2)
+   - 근사: 디튠 폭, 떠도는 속도, 스윕 깊이(왼쪽 +6옥타브, 오른쪽 -5옥타브)와 시간(왼쪽 0.6–0.1초, 오른쪽 0.1–1.3초), 필터 종류. 실기 수치는 공개되지 않음 */
+function tclI(v,p){v.ph=new Float64Array(6);v.inc=new Float64Array(6);v.dr=new Float64Array(6);v.dt=new Float64Array(6);v.ini=new Float64Array(6);
+ for(let j=0;j<6;j++){v.ph[j]=Math.random();v.dr[j]=v.dt[j]=Math.random()*2-1;v.ini[j]=Math.random()*2-1;}v.f=new ZLad();v.t=0;v.cc=0;v.g=.1;v.nn=1;}
+function tclR(v,p,k,S){const e=tpA(v,k);if(e<0)return 0;const nt=tpN(v,p,k,S);
+ if(v.cc--<=0){v.cc=15;const n=v.nn=cl(p.cwn|0,1,6),f0=mtof(nt),sp=p.csp??.4,un=p.cun??.3,t=v.t;
+  const rate=.2*Math.pow(60,un),pr=rate*16*ISR,fol=Math.min(1,pr*3);
+  for(let j=0;j<n;j++){if(Math.random()<pr)v.dt[j]=Math.random()*2-1;v.dr[j]+=(v.dt[j]-v.dr[j])*fol;
+   const o=n>1?j/(n-1)*2-1:0;const c=o*sp*28+v.dr[j]*(sp*18+un*8)+v.ini[j]*(1-sp)*25*Math.exp(-t/.35);v.inc[j]=f0*Math.pow(2,c/1200)*ISR;}
+  const we=p.cwe||0;let m=0;if(we<-.1){const a=(-we-.1)/.9;m=a*6*Math.exp(-t/(.6-.5*a));}else if(we>.1){const a=(we-.1)/.9;m=-a*5*Math.exp(-t/(.1+a*1.2));}
+  v.g=Math.tan(Math.PI*cl((p.cut||3800)*Math.pow(2,m+(nt-60)/24),20,SR*.45)*ISR);}
+ v.t+=ISR;const n=v.nn;let x=0;
+ for(let j=0;j<n;j++){const d=v.inc[j];let ph=v.ph[j]+d;if(ph>=1)ph-=1;v.ph[j]=ph;x+=2*ph-1-blep(ph,d);}
+ const r=p.res||0;const y=v.f.run(x/Math.sqrt(n)*.6,v.g,r*3.8,0)*(1+r*.6);
+ return y*e*tpVel(v)*.55;}
+Object.assign(ENG,{tcl:[tclI,tclR]});POLY.tcl=8;
+
+/* ---------------- tape synths: digital (tdg) ----------------
+   기준: OP-1 설명서 "pure digital raw engine"(초판 "true digital synthesis"), 노브 wave shaper, octave, detune and ring modulation on/off, digitalness.
+     op-101 청취 분석: 모양이 바뀌는 주 발진기와 모양이 고정된 서브 발진기(삼각에 가까움), 둘 사이 링 변조, 강한 일그러짐과 앨리어싱.
+     wave shaper: 왼쪽 끝 삼각·부드러운 사각 → 가운데 톱니 → 넘어서면 지나치게 밝고 거친 디지털 잡음 → 끝은 거의 잡음.
+     octave: 서브 -3..+3옥타브. detune: 왼쪽 절반은 링 끔 + 아래로 디튠, 오른쪽 절반은 링 켬 + 위로 디튠, 옥타브가 높을수록 디튠 폭이 줄어든다.
+     digitalness: 두 발진기 모두에 걸리는 일그러짐과 고역 처리
+   - 주 발진기: 삼각 → 부드러운 사각(tanh(3·sin)) → polyBLEP 톱니 → 접힘(sin(톱니·(1+5u)·π/2), 앨리어싱 그대로) → 음높이 16배로 갱신하는 표본 유지 잡음
+   - 서브: 삼각, 디튠 폭 = 12 × 0.45^(옥타브+3) 반음(블로그 추정치 -3옥타브에서 1옥타브, 0에서 1–2반음에 맞춤)
+   - 링 켬: 주 × 서브가 서브 대신 들린다. 링 끔: 주 + 서브
+   - digitalness: 구동(1–13배) tanh → 비트 줄임(16 → 4비트, 절반 넘어서) → 표본 유지(최대 13표본) → 2극 저역 통과(1.5–18kHz, 올릴수록 열림)
+   - 근사: 파형 구간 경계, 디튠 폭 곡선, digitalness 처리 순서와 수치 */
+function tdgI(v){v.p1=Math.random();v.p2=Math.random();v.nh=0;v.nc=0;v.hc=0;v.hv=0;v.l1=0;v.l2=0;v.rs=(Math.random()*4294967295)|0;}
+function tdgR(v,p,k,S){const e=tpA(v,k);if(e<0)return 0;const nt=tpN(v,p,k,S);const f0=mtof(nt),d1=f0*ISR;
+ let ph=v.p1+d1;if(ph>=1)ph-=1;v.p1=ph;
+ const s=p.dws??.35;let w;
+ if(s<.33){const u=s/.33,t=ph+.25,tr=1-4*Math.abs(t-Math.floor(t)-.5);w=tr*(1-u)+th(3*sn(ph))*u;}
+ else if(s<.6){const u=(s-.33)/.27;w=th(3*sn(ph))*(1-u)+(2*ph-1-blep(ph,d1))*u;}
+ else{const u=(s-.6)/.4,sw=2*ph-1-blep(ph,d1);w=Math.sin(sw*(1+u*5)*Math.PI*.5);
+  v.nc+=d1*16;if(v.nc>=1){v.nc-=Math.floor(v.nc);v.nh=tpRnd(v);}const q=u*u*.85;w=w*(1-q)+th(v.nh*2+w)*q;}
+ const oc=cl(Math.round(p.doc??-1),-3,3),dr=p.ddr??-.2;const st=dr*12*Math.pow(.45,oc+3);
+ const d2=d1*Math.pow(2,oc+st/12);let q2=v.p2+d2;if(q2>=1)q2-=Math.floor(q2);v.p2=q2;const t2=q2+.25,sub=1-4*Math.abs(t2-Math.floor(t2)-.5);
+ let x=dr>0?w*.55+w*sub*.9:w*.6+sub*.5;
+ const g=p.ddg??.3;x=th(x*(1+g*12))*(1+g*.5)/(1+g*2);
+ if(g>.5){const b=Math.pow(2,15-(g-.5)*24);x=Math.round(x*b)/b;const hold=1+Math.floor((g-.5)*(g-.5)*48);if(++v.hc>=hold){v.hc=0;v.hv=x;}x=v.hv;}
+ const a=1-Math.exp(-2*Math.PI*Math.min(SR*.45,1500*Math.pow(2,g*3.6+(nt-60)/36))*ISR);v.l1+=(x-v.l1)*a;v.l2+=(v.l1-v.l2)*a;
+ return v.l2*e*tpVel(v)*.42;}
+Object.assign(ENG,{tdg:[tdgI,tdgR]});POLY.tdg=8;
+
+/* ---------------- tape synths: dimension (tdm) ----------------
+   기준: OP-1 field 설명서, 노브 waveform, modulation, filter cutoff frequency, filter resonance.
+     Sound On Sound OP-1 field 리뷰: OP-1에 없던 "기본" 아날로그식 모노·폴리 신스, 발진기 화면은 리사주 곡선, 엔진 가운데 유일하게 스테레오 퍼짐 조절이 있다.
+     설명서에는 노브 이름만 있어 리사주 화면에 맞춰 "좌우 발진기 쌍 + 좌우 필터"로 설계했다(근사)
+   - 보이스마다 왼쪽·오른쪽 발진기. waveform 노브는 사인 → 삼각 → 톱니 → 사각 → 좁은 펄스(공용 tpMw)
+   - modulation: 보이스별 느린 LFO(0.5–0.9Hz 무작위)로 좌우 발진기를 반대로 디튠(최대 ±12센트) + 공통 디튠 벌림 + 펄스 구간에서 PWM.
+     좌우 위상이 서로 흘러 리사주 곡선이 돈다
+   - 필터: 좌우 각각 4극 래더(ZLad), 컷오프·공진 노브, 엔벨로프 깊이(f.env, OP-1처럼 진폭 ADSR을 같이 씀), 키 팔로 1/2
+   - spread: 보이스 안의 좌우 폭(0이면 모노)
+   - 앙상블: 출력 뒤 Roland Dimension D식 BBD 두 줄(0.25Hz 삼각, 서로 반대 위상, 3–5ms), 원음과 섞고 좌우 교차. 깊이 노브(0이면 끔)
+   - 근사: 해석 전체, LFO와 디튠 수치, 앙상블 지연·속도(Dimension D 실측이 아니라 비슷한 값) */
+function tdmI(v){const a=Math.random();v.pa=a;v.pb=(a+.25)%1;v.lf=Math.random();v.lr=.5+.4*Math.random();v.fa=new ZLad();v.fb=new ZLad();v.cc=0;v.g=.1;}
+function tdmR(v,p,k,S){const e=tpA(v,k);if(e<0)return 0;const nt=tpN(v,p,k,S);const f0=mtof(nt);
+ const mo=p.mmo??.3;v.lf+=v.lr*ISR;if(v.lf>=1)v.lf-=1;const l=sn(v.lf);const c=(l*.7+.3)*mo*12;
+ const ra=1+c*.000578,rb=1-c*.000578;/* 2^(c/1200) ≈ 1 + c·0.000578 */
+ const da=f0*ra*ISR,db=f0*rb*ISR;v.pa+=da;if(v.pa>=1)v.pa-=1;v.pb+=db;if(v.pb>=1)v.pb-=1;
+ let w=p.mwf??.5;if(w>.75)w=cl(w+l*mo*.06,.75,1);
+ const xa=tpMw(v.pa,da,w),xb=tpMw(v.pb,db,w);
+ if(v.cc--<=0){v.cc=7;v.g=Math.tan(Math.PI*cl((p.cut||2600)*Math.pow(2,(p.fe??.3)*e*5+(nt-60)/24),20,SR*.45)*ISR);}
+ const r=p.res??.2,kk=r*3.8,cp=1+r*.6;const ya=v.fa.run(xa*.6,v.g,kk,0)*cp,yb=v.fb.run(xb*.6,v.g,kk,0)*cp;
+ const g=e*tpVel(v)*.7;v.sd=(ya-yb)*.5*(p.mwd??.8)*.7071*g;return(ya+yb)*.5*g;}
+function tdmPost(S,p,k,L,R,n){const dp=p.mch??.5;if(dp<=0)return;if(!S.tdmB){S.tdmB=[new AnaBBD(9000,12),new AnaBBD(9000,12)];S.tdmP=0;}const A=S.tdmB[0],B=S.tdmB[1];
+ for(let i=0;i<n;i++){S.tdmP+=.25*ISR;if(S.tdmP>=1)S.tdmP-=1;const t=1-4*Math.abs(S.tdmP-.5);const x=(L[i]+R[i])*.5;
+  const a=A.run(x,4+t*dp),b=B.run(x,4-t*dp);L[i]=L[i]+(a-b*.4)*dp*.6;R[i]=R[i]+(b-a*.4)*dp*.6;}}
+Object.assign(ENG,{tdm:[tdmI,tdmR]});POLY.tdm=8;HOOK.tdm={post:tdmPost};
+
+/* ---------------- tape synths: dna (tdn) ----------------
+   기준: OP-1 설명서 "cpu id noise synthesis", 노브 filter, wave number, wave modifier, noise.
+     2013년 OS 업데이트 발표(Sonic Charge의 Magnus Lidström과 함께 만듦): 기기마다 다른 Blackfin 프로세서 64비트 ID에서 파형을 만든다.
+     거친 팩스 소리부터 화음이 되는 음색까지
+   - "CPU ID": 이 앱에서는 고정된 64비트 값 하나(TDN_ID). 실기처럼 기기마다 다르게 하지는 않는다(저장한 곡이 어디서나 같게)
+   - wave number(0–99): ID와 번호로 xorshift를 씨 삼아 데이터 바이트를 뽑고, 바이트마다 일정 길이로 유지한 계단 파형 한 주기(256표본)를 만든다.
+     계단 수는 번호에 따라 4, 8, 16, 32, 64. FFT로 직류를 빼고 배음 제한 4단계(96, 32, 12, 4배음)를 미리 만들어 음높이에 맞춰 고른다
+   - wave modifier: 앞 절반은 다음 번호 파형으로 섞기, 뒤 절반은 읽는 위치의 비트를 XOR로 뒤섞기(데이터를 다르게 읽음)
+   - noise: 음높이 16배로 갱신하는 LFSR 잡음 섞기 + 주기마다 확률적으로 다른 파형 조각을 읽기(공격적인 데이터 소리)
+   - filter: 2극 저역 통과(60Hz–18kHz, 키 팔로 1/2, 공진 고정)
+   - 근사: 파형 생성 방식 전체(실기 알고리즘은 공개되지 않음), 계단 수, modifier와 noise의 동작, 필터 종류 */
+const TDN_ID=[0x5f3759df,0x1b873593];const TDN_H=[96,32,12,4];const TDN={};
+function tdnWave(n){n=((n|0)%100+100)%100;if(TDN[n])return TDN[n];let s=(TDN_ID[0]^Math.imul(n+1,0x9e3779b9))|0,t=TDN_ID[1]^Math.imul(n+7,0x85ebca6b);
+ const rnd=()=>{s^=s<<13;s^=s>>>17;s^=s<<5;t=(t+0x6d2b79f5)|0;return(((s^t)>>>0)&255)/127.5-1;};
+ const steps=[4,8,16,32,64][n%5],N=256,raw=new Float64Array(N);let b=0;for(let i=0;i<N;i++){if(i%(N/steps)===0)b=rnd();raw[i]=b;}
+ const mips=TDN_H.map(H=>{const re=Float64Array.from(raw),im=new Float64Array(N);fft(re,im,false);for(let i=0;i<N;i++){const h=i<=N/2?i:N-i;if(h===0||h>H){re[i]=0;im[i]=0;}}fft(re,im,true);
+  let pk=1e-9;for(let i=0;i<N;i++)pk=Math.max(pk,Math.abs(re[i]));const o=new Float32Array(N+1);for(let i=0;i<N;i++)o[i]=re[i]/pk;o[N]=o[0];return o;});
+ return TDN[n]=mips;}
+function tdnRd(T,x){const i=x|0,f=x-i;return T[i]+(T[i+1]-T[i])*f;}
+function tdnI(v){v.ph=Math.random();v.f=new VSVF();v.nc=0;v.nh=0;v.jo=0;v.rs=(Math.random()*4294967295)|0;v.cc=0;v.g=.1;v.mi=0;v.lf=0;}
+function tdnR(v,p,k,S){const e=tpA(v,k);if(e<0)return 0;const nt=tpN(v,p,k,S);const f0=mtof(nt),d=f0*ISR;
+ if(v.cc--<=0){v.cc=15;const mh=.45*SR/f0;let mi=0;while(mi<3&&TDN_H[mi]>mh)mi++;v.mi=mi;
+  v.g=Math.tan(Math.PI*cl(60*Math.pow(2,(p.nfl??.6)*8.2+(nt-60)/24),20,SR*.45)*ISR);}
+ const wn=p.nwn|0,md=p.nwm??0,nz=p.nnz??0;
+ let ph=v.ph+d;if(ph>=1){ph-=1;v.jo=Math.random()<nz*.6?Math.floor(Math.random()*256):0;}v.ph=ph;
+ let ix=(ph*256+v.jo)%256;
+ if(md>.5){const m=Math.floor((md-.5)*2*31.99)+1;ix=(((ix|0)>>3)^m)<<3|(ix&7);ix+=(ph*256)%1;ix%=256;}
+ const A=tdnWave(wn)[v.mi];let x=tdnRd(A,ix);
+ if(md>0){const u=Math.min(1,md*2);if(u>0){const B=tdnWave(wn+1)[v.mi];x=x*(1-u)+tdnRd(B,ix)*u;}}
+ if(nz>0){v.nc+=d*16;if(v.nc>=1){v.nc-=Math.floor(v.nc);v.nh=tpRnd(v);}x=x*(1-nz*.7)+v.nh*nz;}
+ const y=v.f.run(x,v.g,.9);
+ return y*e*tpVel(v)*.4;}
+Object.assign(ENG,{tdn:[tdnI,tdnR]});POLY.tdn=8;
+
+/* ---------------- tape synths: dsynth (tds) ----------------
+   기준: OP-1 설명서 "dual oscillator", 노브 waveform, waveform, envelope, filter cutoff frequency,
+     shift를 누른 채 env crossfader, frequency, envelope modulation, cross modulation.
+     설명서에는 노브 이름만 있어 각 노브가 하는 일은 이름대로 설계했다(근사)
+   - 발진기 두 개. waveform 노브는 사인 → 삼각 → 톱니 → 사각 → 좁은 펄스를 잇는다(이웃 두 파형을 섞음).
+     _ana.js의 AnaOsc(불연속점마다 polyBLEP, 하드 싱크 리셋도 대역 제한)를 파형마다 하나씩 두 개 돌려 섞는다
+   - frequency: 발진기 2 음정 -24..+24반음(연속). envelope modulation: 엔벨로프가 발진기 2 음정을 ±24반음 움직임(싱크 스윕)
+   - cross modulation: 앞 절반은 발진기 1 → 2 선형 FM(지수 최대 3), 뒤 절반은 2를 1에 하드 싱크하고 링 변조(1 × 2)를 섞는다
+   - env crossfader(-1..1): 0이면 두 발진기 반반, 양수면 엔벨로프가 높을 때 발진기 1, 낮아지면 발진기 2로(음수는 반대)
+   - envelope: 엔벨로프 → 컷오프 깊이(-1..1, ±6옥타브). OP-1은 엔벨로프가 하나라 진폭 ADSR을 같이 쓴다
+   - 필터: 4극 래더(ZLad), 공진은 res, 키 팔로 1/2
+   - 근사: 노브 기능 해석 전체, FM 지수, 깊이 범위 */
+const TDS_W=[3,2,0,1,1];/* AnaOsc 파형 번호: 사인, 삼각, 톱니, 펄스, 좁은 펄스 */
+function tdsI(v){const a=Math.random(),b=Math.random();v.a1=new AnaOsc(a);v.b1=new AnaOsc(a);v.a2=new AnaOsc(b);v.b2=new AnaOsc(b);v.f=new ZLad();v.o1=0;v.cc=0;v.g=.1;}
+function tdsR(v,p,k,S){const e=tpA(v,k);if(e<0)return 0;const nt=tpN(v,p,k,S);const f1=mtof(nt),d1=f1*ISR;
+ const xm=p.sxm||0;let d2=f1*Math.pow(2,((p.sfr||0)+(p.sem||0)*e*24)/12)*ISR;
+ if(xm<.5)d2*=Math.max(.05,1+xm*6*v.o1);
+ const w1=cl(p.sw1??.5,0,1)*4,i1=Math.min(3,w1|0),u1=w1-i1,w2=cl(p.sw2??.75,0,1)*4,i2=Math.min(3,w2|0),u2=w2-i2;
+ const pw1=i1===3?.5-.4*u1:.5,pw2=i2===3?.5-.4*u2:.5;
+ const A=v.a1.run(d1,TDS_W[i1],.5,-1),B=v.b1.run(d1,TDS_W[i1+1],i1+1===4?pw1:.5,-1);const sd=xm>=.5?v.a1.wd:-1;
+ const o1=i1===3?B:A*(1-u1)+B*u1;
+ const C=v.a2.run(d2,TDS_W[i2],.5,sd),D=v.b2.run(d2,TDS_W[i2+1],i2+1===4?pw2:.5,sd);const o2=i2===3?D:C*(1-u2)+D*u2;v.o1=o1;
+ const xf=p.sxf||0,m2=cl(.5+xf*(.5-e),0,1);let x=o1*(1-m2)+o2*m2;if(xm>.5)x=x*(1.5-xm)+o1*o2*(xm-.5)*1.6;
+ if(v.cc--<=0){v.cc=7;v.g=Math.tan(Math.PI*cl((p.cut||1600)*Math.pow(2,(p.sen??.4)*e*6+(nt-60)/24),20,SR*.45)*ISR);}
+ const r=p.res??.3;const y=v.f.run(tpDC(v,x)*.6,v.g,r*3.8,0)*(1+r*.6);
+ return y*e*tpVel(v)*.75;}
+Object.assign(ENG,{tds:[tdsI,tdsR]});POLY.tds=8;
+
+/* ---------------- tape synths: dr wave (tdw) ----------------
+   기준: OP-1 설명서 "raw 8-bit style engine"(초판 "frequency domain synthesis"), 노브 wave type and length, filter, phase, chorus.
+     op-101 청취 분석: 파형 → 필터 → 다시 표본화 → 코러스.
+     wave type & length: 톱니 → 사각 → 삼각으로 바뀌며 세 바퀴를 돈다. 첫 바퀴는 표본 줄임 없음, 둘째 바퀴에서 표본 줄임이 커져
+       경계에서 한 주기에 2–3표본, 셋째 바퀴에서 다시 사라진다.
+     filter: 공진이 고정된 필터. 올리면 저역 통과가 사인에서 원래 파형까지 열리고, 더 올리면 고역 통과가 저음을 깎아 거의 무음까지.
+     phase: 읽는 속도. 한쪽은 한 번만 훑고 멈춰 펄스 폭처럼, 다른 쪽은 되감아 반복해 오실레이터 싱크처럼.
+     chorus: 음정을 흔든 사본을 섞는 LFO 속도(끔 → 약 1–2Hz), 깊이 고정, 건반마다 LFO 재시작
+   - 파형: 순수 계산(톱니, 사각, 삼각을 섞음). 표본 줄임 = 한 주기를 N칸(256 → 3)으로 나눠 칸마다 값 유지
+   - 8비트: 출력 직전에 256단계로 양자화
+   - 2배 오버샘플 후 4차 저역 통과로 내림(앨리어싱은 8비트 성격으로 일부 남김)
+   - 순서: 설명과 달리 표본 줄임(위상 칸 나누기)이 필터 앞에 온다. 칸 나누기를 위상에서 하므로 결과가 같은 성격이라 근사로 둔다
+   - 근사: 바퀴 구간, 표본 줄임 곡선, 필터 범위와 공진, phase 배율(최대 8배), 코러스 지연(5±3ms)과 최대 속도 3Hz */
+const tdwW=(r,s)=>{const sw=2*r-1,sq=r<.5?1:-1,tr=1-4*Math.abs(r-.5);return s<.5?sw*(1-2*s)+sq*2*s:sq*(2-2*s)+tr*(2*s-1);};
+function tdwI(v){v.ph=0;v.f=new VSVF();v.dc=new Dec2();v.cb=new Float32Array(1024);v.cw=0;v.lp=0;v.cc=0;v.g=.1;v.hp=0;}
+function tdwR(v,p,k,S){const e=tpA(v,k);if(e<0)return 0;const nt=tpN(v,p,k,S);const f0=mtof(nt),d=f0*ISR*.5;
+ const u=cl(p.wtl??.1,0,.9999)*3,lap=Math.floor(u),fr=u-lap,srr=lap===0?0:lap===1?fr:1-fr;const N=Math.max(3,Math.round(256*Math.pow(2,-srr*6.5)));
+ if(v.cc--<=0){v.cc=15;const fl=p.wfl??.45;if(fl<.5){v.hp=0;v.g=Math.tan(Math.PI*cl(f0*Math.pow(2,fl/.5*7.5),20,SR*.9)*ISR*.5);}
+  else{v.hp=1;v.g=Math.tan(Math.PI*cl(f0*Math.pow(2,(fl-.5)/.5*5-2),20,SR*.9)*ISR*.5);}}
+ const x=p.wph||0,sc=1+Math.abs(x)*7;let y=0;
+ for(let o=0;o<2;o++){let ph=v.ph+d;if(ph>=1)ph-=1;v.ph=ph;let r=ph*sc,z=1;if(x<0){if(r>=1){r=0;z=0;}}else r-=Math.floor(r);
+  if(N<256)r=Math.floor(r*N)/N;let w=tdwW(r,fr)*z;v.f.run(w,v.g,1.1);w=v.hp?v.f.hp:v.f.lp;y=v.dc.run(w);}
+ y=Math.round(y*127)/127;
+ const ch=p.wch??.3;if(ch>.01){v.lp+=ch*ch*3*ISR;const ms=5+3*Math.cos(2*Math.PI*v.lp);v.cb[v.cw]=y;let rp=v.cw-ms*.001*SR;if(rp<0)rp+=1024;const i0=rp|0,f=rp-i0;
+  const wet=v.cb[i0&1023]+(v.cb[(i0+1)&1023]-v.cb[i0&1023])*f;v.cw=(v.cw+1)&1023;const g=e*tpVel(v)*.38;v.sd=(y-wet)*.25*g;return(y+wet)*.5*g;}
+ return y*e*tpVel(v)*.38;}
+Object.assign(ENG,{tdw:[tdwI,tdwR]});POLY.tdw=8;
+
+/* ---------------- tape synths: fm (tfm) ----------------
+   기준: OP-1 설명서 "frequency modulation synthesis made easy"(초판 "four operator FM synthesis"), 노브 fm amount, frequency, topology, detune.
+     op-101 청취 분석: 사인 오퍼레이터 네 개. fm amount는 기준(base) 오퍼레이터를 뺀 세 오퍼레이터의 레벨(위치에 따라 변조 깊이 또는 출력 음량),
+     최소면 기준 오퍼레이터의 순수 사인. frequency는 세 오퍼레이터 주파수비 묶음 102개 중 하나(계층식으로 바뀜).
+     topology는 왼쪽 끝 직렬, 오른쪽 끝 병렬. detune은 오퍼레이터끼리 어긋나게 해 비화성음이나 맥놀이
+   - 오퍼레이터 0(기준) 1 2 3. 변조는 위 번호 → 아래 번호로만 흐른다. 맨 위(3)에 약한 자기 되먹임(fm amount × 0.25)
+   - 토폴로지 8개: 0 3→2→1→0, 1 3→2→0·1→0, 2 (2+3)→1→0, 3 1→0과 3→2 두 쌍, 4 3→(0,1,2), 5 2→1→0 + 3, 6 1→0 + 2 + 3, 7 넷 다 병렬
+   - 변조 지수 = fm amount^1.3 × 4 × (0.4 + 0.6 × 엔벨로프). 캐리어가 된 1–3은 fm amount를 음량으로
+   - 주파수비 묶음: (op1, op2, op3) = B[i/6], C[i%6], D[(i + i/6)%6] (B 17개 × C 6개 = 102)
+   - detune: 센트 어긋남(+9, -13, +21 × detune) + 절반 넘으면 Hz 단위 어긋남(비화성)
+   - 근사: 주파수비 표(실기 표는 공개되지 않음), 토폴로지 목록, 지수 범위, 엔벨로프가 지수에 걸리는 정도, 되먹임 양 */
+const TFM_B=[1,2,3,4,5,6,7,8,.5,1.5,2.5,3.5,9,10,11,13,14],TFM_C=[1,2,3,.5,4,7],TFM_D=[1,2,.5,3,4,1.5];
+const TFM_R=[...Array(102).keys()].map(i=>[1,TFM_B[Math.floor(i/6)],TFM_C[i%6],TFM_D[(i+Math.floor(i/6))%6]]);
+/* m[i]: 오퍼레이터 i를 변조하는 오퍼레이터, c: 캐리어 */
+const TFM_T=[{m:[[1],[2],[3],[]],c:[0]},{m:[[1,2],[],[3],[]],c:[0]},{m:[[1],[2,3],[],[]],c:[0]},{m:[[1],[],[3],[]],c:[0,2]},
+ {m:[[3],[3],[3],[]],c:[0,1,2]},{m:[[1],[2],[],[]],c:[0,3]},{m:[[1],[],[],[]],c:[0,2,3]},{m:[[],[],[],[]],c:[0,1,2,3]}];
+TFM_T.forEach(t=>{t.isC=[0,1,2,3].map(i=>t.c.includes(i));t.g=1/Math.sqrt(t.c.length);});
+const TFM_DC=[0,9,-13,21],TFM_DH=[0,1.3,-2.1,3.7];
+function tfmI(v){v.ph=new Float64Array(4);v.o=new Float64Array(4);v.fb=0;v.cc=0;v.inc=new Float64Array(4);}
+function tfmR(v,p,k,S){const e=tpA(v,k);if(e<0)return 0;const nt=tpN(v,p,k,S);
+ const T=TFM_T[cl(p.fto|0,0,7)],R=TFM_R[cl(p.ffr|0,0,101)],a=p.fma??.4,dt=p.fdt||0;
+ if(v.cc--<=0){v.cc=15;const f0=mtof(nt),DC=TFM_DC,DH=TFM_DH;const hz=dt>.5?(dt-.5)*2:0;
+  for(let i=0;i<4;i++)v.inc[i]=Math.max(0,(f0*R[i]*Math.pow(2,DC[i]*dt/1200)+DH[i]*hz*3)*ISR);}
+ const I=Math.pow(a,1.3)*4*(.4+.6*e)/(2*Math.PI);/* sn()의 위상 단위는 주기 */
+ const ph=v.ph,o=v.o;let out=0;
+ for(let i=3;i>=0;i--){let m=0;const ms=T.m[i];for(let j=0;j<ms.length;j++)m+=o[ms[j]];
+  if(i===3)m+=v.fb*a*.16;
+  ph[i]+=v.inc[i];if(ph[i]>=1)ph[i]-=1;const s=sn(ph[i]+m);
+  o[i]=s*I;if(T.isC[i])out+=i===0?s:s*a;if(i===3)v.fb=(v.fb+s)*.5;}
+ return tpDC(v,out)*T.g*e*tpVel(v)*.36;}
+Object.assign(ENG,{tfm:[tfmI,tfmR]});POLY.tfm=10;
+
+/* ---------------- tape synths: phase (tph) ----------------
+   기준: OP-1 설명서 "phase distortion type engine", 노브 phase shift, distortion amount, phase filter, phase tilt.
+     op-101 청취 분석: 사인을 읽는 재생 위치의 속도를 한 주기 안에서 바꾸는 위상 왜곡(Casio CZ 계열).
+     phase shift: 최소면 순수 사인, 올리면 사인이 왼쪽으로 눌려 좁은 폭발처럼(펄스 폭과 비슷).
+     distortion amount: 뒤 절반을 가로로 늘이고 최대에서 넓은 U가 UU 둘로 갈라진다.
+     phase filter: 주기마다 내려가는 음량 경사(수평 → 톱니), 소리 크기보다 음색을 바꾸고 공진처럼 들린다(CZ 공진 파형의 창 함수).
+     phase tilt: 한 주기 안에서 재생 위치가 가속하는 정도. 한계를 넘으면 그 주기의 나머지는 0
+   - 위상 t(0–1) → tilt: t' = t + 2·tilt·t² (t' ≥ 1이면 0)
+   - shift: 꺾이는 점 d = 0.5·(1 - 0.94·shift). t' < d이면 sin(π·t'/d)(양의 반주기), 아니면 -|sin(π·u·(1 + distortion))|, u = (t' - d)/(1 - d)
+   - phase filter: 출력 × (1 - filter·t), 줄어든 음량을 절반만 보상
+   - 2배 오버샘플 후 4차 저역 통과로 내림
+   - 근사: 위상 함수의 정확한 꼴(실기 함수는 공개되지 않음), tilt 범위, 음량 보상 */
+function tphI(v){v.ph=Math.random()*.01;v.dc=new Dec2();}
+function tphR(v,p,k,S){const e=tpA(v,k);if(e<0)return 0;const nt=tpN(v,p,k,S);const d=mtof(nt)*ISR*.5;
+ const sh=p.pps??.3,da=p.pda??.3,pf=p.ppf??.2,tl=p.ppt||0;const dd=.5*(1-.94*sh),dis=1+da,g=1/(1-pf*.25);let y=0;
+ for(let o=0;o<2;o++){let t=v.ph+d;if(t>=1)t-=1;v.ph=t;const t2=t+2*tl*t*t;let x=0;
+  if(t2<1){if(t2<dd)x=sn(.5*t2/dd);else{const u=(t2-dd)/(1-dd);x=-Math.abs(sn(.5*u*dis));}}
+  x*=(1-pf*t)*g;y=v.dc.run(x);}
+ return tpDC(v,y)*e*tpVel(v)*.34;}
+Object.assign(ENG,{tph:[tphI,tphR]});POLY.tph=10;
+
+/* ---------------- tape synths: pulse (tpl) ----------------
+   기준: OP-1 설명서 "square wave engine"(초판 "dual pulsetrain oscillator"), 노브 filter, amplitude, second pulse, modulation.
+     op-101 청취 분석: 한 주기에 펄스가 둘, 둘의 크기와 상대 위치로 톱니와 사각 사이 음색. 음이 시작한 뒤 부드러워지고 작아지는 고정 감쇠(뜯는 느낌).
+     filter: 저역 통과(키 팔로가 약함). amplitude: 감쇠 뒤 남는 크기, 절반을 넘으면 밝아짐(클리핑).
+     second pulse: 최소면 두 펄스가 겹쳐 톱니, 올리면 둘째 펄스가 늦어져 PWM 같은 스윕, 최대(반 주기)면 한 옥타브 위.
+     modulation: 가운데가 0인 양극 LFO, 가운데서 멀수록 빠르고 깊다. 음수는 둘째 펄스 위치, 양수는 둘째 펄스 크기(트레몰로 → AM)
+   - 펄스열 적분 = 톱니: 출력 = (톱니(φ) + a₂·톱니(φ - q)) / (1 + |a₂|). q = 0이면 톱니, q = 0.5, a₂ = 1이면 한 옥타브 위 톱니. 두 톱니 모두 polyBLEP
+   - 고정 감쇠: 음 시작에서 1 → amplitude(앞 절반 기준)로 0.25초 시정수. 컷오프도 감쇠를 따라 내려간다
+   - amplitude 절반 이상: tanh 구동(최대 6배)
+   - modulation LFO: 사인, 속도 0.4·2^(6.5·|m|)Hz(0.4–36Hz), 깊이 |m|. 음수: q ± 0.2·깊이, 양수: a₂ = 1 + 깊이·LFO
+   - 필터: 2극 SVF 저역 통과, 공진 고정, 키 팔로 1/2
+   - 근사: 감쇠 시간, 필터 범위, LFO 속도 범위와 모양 */
+function tplI(v){v.ph=Math.random();v.lf=0;v.t=0;v.f=new VSVF();v.cc=0;v.g=.1;}
+function tplR(v,p,k,S){const e=tpA(v,k);if(e<0)return 0;const nt=tpN(v,p,k,S);const f0=mtof(nt),d=f0*ISR;
+ const am=p.pam??.5,mo=p.pmo||0,dp=Math.abs(mo);v.t+=ISR;const pe=Math.exp(-v.t/.25),sus=Math.min(1,am*2),lv=sus+(1-sus)*pe;
+ let q=(p.p2p??.3)*.5,a2=1;if(dp>.02){v.lf+=.4*Math.pow(2,6.5*dp)*ISR;if(v.lf>=1)v.lf-=1;const l=sn(v.lf);if(mo<0)q=cl(q+l*dp*.2,0,.5);else a2=1+dp*l;}
+ if(v.cc--<=0){v.cc=15;v.g=Math.tan(Math.PI*cl(220*Math.pow(2,(nt-57)/24+(p.pfl??.6)*7.5-2.5)*(.6+.8*pe),20,SR*.45)*ISR);}
+ let ph=v.ph+d;if(ph>=1)ph-=1;v.ph=ph;let q2=ph-q;if(q2<0)q2+=1;
+ let x=(2*ph-1-blep(ph,d)+a2*(2*q2-1-blep(q2,d)))/(1+Math.abs(a2));
+ if(am>.5){const dr=1+(am-.5)*10;x=th(x*dr)/th(dr);}
+ const y=v.f.run(x*lv,v.g,1.3);
+ return y*e*tpVel(v)*.4;}
+Object.assign(ENG,{tpl:[tplI,tplR]});POLY.tpl=10;
+
 /* ===================== Roland TR-808 (tr808) =====================
    기준: Roland TR-808 Service Notes(1981, 회로도와 14쪽 기준값 표: 음색별 음정, 1/10까지 감쇠, 보통/액센트 출력 Vpp),
    K. J. Werner·J. Abel·J. O. Smith "A Physically-Informed, Circuit-Bendable, Digital Model of the Roland TR-808 Bass Drum Circuit"(DAFx-14),
@@ -8819,6 +9463,114 @@ for(const id of ['cr','rd']){P[id]={init(v,p){v.pi=0;v.code=taCode(T909.ohcr,K(p
 /* 패드 배치(역할 순서): 0 BD, 2 SD, 3 RS, 4 HC, 5 CH, 6 OH, 7 RIDE, 8 LT, 9 MT, 10 HT, 11 CRASH. 나머지는 909에 없는 소리라 비워 둔다 */
 const pads=new Array(16).fill(null);[[0,'bd'],[2,'sd'],[3,'rs'],[4,'hc'],[5,'ch'],[6,'oh'],[7,'rd'],[8,'lt'],[9,'mt'],[10,'ht'],[11,'cr']].forEach(([i,k])=>pads[i]=P[k]);
 dkRegister('tr909',{pads,gain:.62});})();
+
+/* ---------------- tape synths: string (tst) ----------------
+   기준: OP-1 설명서 "physical modeling of a string instrument"(초판 "waveguide string model"), 노브 tension, decay, detune, impulse.
+     op-101 청취 분석: 잡음 폭발로 고리 지연선을 울리고 지날 때마다 저역 통과로 깎는 Karplus-Strong.
+     tension: 고리 저역 통과의 세기. 낮으면 길고 밝고 지글거림, 높으면 짧고 먹먹함. decay: 처음 잡음 폭발의 길이(짧으면 뜯기, 길면 활·입김).
+     detune: 실제로는 줄의 두 지점을 읽어 더하는 위상 차. 최대(반 주기)면 기본음이 지워져 한 옥타브 위처럼. impulse: 잡음 색(분홍 쪽 → 흰 쪽, 손가락 → 손톱).
+     음마다 레벨이 조금씩 무작위
+   - 지연선 길이 = 주기 - 고리 필터의 위상 지연(1극 저역 통과, 32표본마다 다시 계산) → 음정이 맞는다. 선형 보간 읽기, 피치 벤드·글라이드 따라감
+   - 고리: y ← g·LP(y) + 들뜸. LP 계수 b = 1 - 0.85·tension, 손실 g는 T60 = 6·2^(-3.3·tension)초가 되게 주파수마다 계산
+   - 들뜸: 잡음 × 직선 감쇠(길이 2ms·2^(8·decay), 2ms–0.5s), 1극 저역 통과 400Hz·2^(5.6·impulse)로 색. 길이에 따라 크기 정규화
+   - 출력 = (탭1 + 탭2)/2, 탭2는 detune × 반 주기 앞
+   - 근사: 손실·필터 수치, 들뜸 길이 범위와 정규화, 음별 무작위 폭(±20%) */
+function tstI(v,p){const f=mtof(v.n+(p.tune||0));const L=1<<Math.ceil(Math.log2(SR/f*2.2+16));v.L=L;v.b=new Float32Array(L);v.w=0;v.lp=0;v.cc=0;v.N=SR/f;v.gl=.999;v.bc=.5;
+ v.t=0;v.ex=.002*Math.pow(2,(p.sdc??.2)*8);v.xl=0;v.rl=.8+.4*Math.random();v.rs=(Math.random()*4294967295)|0;}
+function tstRd(v,dl){let r=v.w-dl;while(r<0)r+=v.L;const i=r|0,f=r-i,M=v.L-1;return v.b[i&M]+(v.b[(i+1)&M]-v.b[i&M])*f;}
+function tstR(v,p,k,S){const e=tpA(v,k);if(e<0)return 0;const nt=tpN(v,p,k,S);
+ if(v.cc--<=0){v.cc=31;const f=mtof(nt),tn=p.stn??.4;const b=1-.85*tn,w=2*Math.PI*f*ISR,a=1-b;
+  const pd=Math.atan2(a*Math.sin(w),1-a*Math.cos(w))/w;/* 1극 저역 통과 y += b(x - y)의 위상 지연(표본) */
+  v.N=cl(SR/f-pd,2,v.L-4);v.bc=b;const T60=6*Math.pow(2,-3.3*tn);const Hm=b/Math.hypot(1-a*Math.cos(w),a*Math.sin(w));v.gl=Math.min(.99999,Math.pow(10,-3/(T60*f))/Hm);
+  v.xa=1-Math.exp(-2*Math.PI*Math.min(SR*.45,400*Math.pow(2,(p.sim??.6)*5.6))*ISR);}
+ v.t+=ISR;let x=0;if(v.t<v.ex){const n=tpRnd(v);v.xl+=(n-v.xl)*v.xa;x=v.xl*(1-v.t/v.ex)/Math.sqrt(1+v.ex*200)*(.6+.8*Math.sqrt(v.xa));}
+ const y=tstRd(v,v.N);v.lp+=(y-v.lp)*v.bc;v.b[v.w]=v.lp*v.gl+x;v.w=(v.w+1)&(v.L-1);
+ const dt=p.sdt||0;const o=dt>0?(y+tstRd(v,v.N*(1-.5*dt)))*.5:y;
+ const out=tpDC(v,o)*e*v.rl*tpVel(v)*1.1;
+ /* 줄이 다 울리고 나면(-90dB 아래) 보이스를 지운다 */const ao=Math.abs(out);v.pk=ao>(v.pk||0)?ao:(v.pk||0)*.9997;if(v.t>v.ex+.05&&v.pk<3e-5)v.dead=true;
+ return out;}
+Object.assign(ENG,{tst:[tstI,tstR]});POLY.tst=10;
+
+/* ---------------- tape synths: vocoder (tvc) ----------------
+   기준: OP-1 field 설명서, 노브 waveform, formant, bands, mix. 마이크·라인 입력을 모듈레이터로, 건반으로 치는 내장 발진기를 캐리어로 쓴다.
+     채널 보코더 구조는 Dudley(1939) 이후의 표준형(분석 필터 뱅크 → 엔벨로프 추종 → 합성 필터 뱅크의 VCA), 무성음은 잡음으로 바꾼다
+   - 캐리어(보이스): waveform 노브의 사인 → 삼각 → 톱니 → 사각 → 좁은 펄스(공용 tpMw) 세 개를 ±7센트로 벌려 겹침. 진폭 ADSR
+   - 분석: 입력을 대역 통과 2차 × 2단(4차)으로 나눈다. 대역 수 8–32(bands), 100Hz–8kHz 로그 간격, 이웃 대역과 -3dB 근처에서 만나도록 Q
+   - 엔벨로프 추종: 정류 후 어택 2ms, 릴리스(release, 기본 25ms) 1극
+   - 합성: 캐리어를 같은 구조의 필터 뱅크(formant 노브로 중심 주파수를 ±1옥타브 옮김)에 통과시켜 대역별 엔벨로프를 곱한다.
+     짝수 대역은 왼쪽, 홀수 대역은 오른쪽으로 조금 치우침
+   - 무성음: 입력의 4kHz 위 에너지 비율로 무성음을 판정해 그만큼 흰 잡음을 캐리어에 섞고(건반을 누르고 있을 때만), 입력의 고역을 직접 조금 흘린다(sibilance)
+   - mix: 입력 원음을 섞는 양
+   - 입력이 연결되지 않았을 때(마이크 권한 없음, 오프라인 검사): 내장 모음 모듈레이터(120Hz 펄스열 → 포먼트 셋, 아·에·이·오·우를 천천히 돎)를 대신 쓴다.
+     실기 동작이 아니라 소리가 끊기지 않게 하려는 이 앱의 보충
+   - 근사: OP-1 field 보코더의 대역 수·범위·추종 시간(공개되지 않음), 무성음 판정 방식, 좌우 배치 */
+class TvcBP{constructor(){this.b0=0;this.a1=0;this.a2=0;this.x1=0;this.x2=0;this.y1=0;this.y2=0;}
+ set(f,q){const w=2*Math.PI*Math.min(f,SR*.45)/SR,al=Math.sin(w)/(2*q),a0=1+al;this.b0=al/a0;this.a1=-2*Math.cos(w)/a0;this.a2=(1-al)/a0;return this;}
+ run(x){const y=this.b0*(x-this.x2)-this.a1*this.y1-this.a2*this.y2;this.x2=this.x1;this.x1=x;this.y2=this.y1;this.y1=y;return y;}}
+const TVC_MAX=32;
+/* 모음 포먼트(Hz): 아 에 이 오 우 (Peterson & Barney 1952 남성 평균에 가까운 값) */
+const TVC_V=[[730,1090,2440],[530,1840,2480],[270,2290,3010],[570,840,2410],[300,870,2240]];
+function tvcI(v){v.p=[Math.random(),Math.random(),Math.random()];}
+function tvcR(v,p,k,S){const e=tpA(v,k);if(e<0)return 0;const nt=tpN(v,p,k,S);const f0=mtof(nt)*ISR,w=p.vwf??.5,P=v.p;let x=0;
+ for(let j=0;j<3;j++){const d=f0*(j===0?1:j===1?1.00405:.99597);P[j]+=d;if(P[j]>=1)P[j]-=1;x+=tpMw(P[j],d,w);}
+ return x*.4*e*tpVel(v);}
+/* 대역 계수: 대역 수나 formant가 바뀔 때만 다시 계산 */
+function tvcSet(S,N,fs){const V=S.tvc;V.N=N;V.fs=fs;const lo=100,hi=8000,r=Math.pow(hi/lo,1/(N-1)),q=1.15/(Math.sqrt(r)-1/Math.sqrt(r));const sh=Math.pow(2,fs);
+ for(let j=0;j<N;j++){const f=lo*Math.pow(r,j);V.a1[j].set(f,q);V.a2[j].set(f,q);V.s1[j].set(f*sh,q);V.s2[j].set(f*sh,q);V.gn[j]=Math.sqrt(q)*.9;}}
+function tvcPost(S,p,k,L,R,n){if(!S.tvc){const mk=()=>[...Array(TVC_MAX)].map(()=>new TvcBP());S.tvc={a1:mk(),a2:mk(),s1:mk(),s2:mk(),ev:new Float64Array(TVC_MAX),gn:new Float64Array(TVC_MAX),N:0,fs:9,
+  hp:new TvcBP().set(6000,.7),hpE:0,allE:0,cE:0,rs:0x2545f491,
+  im:{ph:0,t:0,fm:[new TvcBP(),new TvcBP(),new TvcBP()],cc:0,lp:0}};}
+ const V=S.tvc,N=cl(p.vbn|0||20,8,TVC_MAX),fs=cl(p.vfo||0,-1,1);if(N!==V.N||fs!==V.fs)tvcSet(S,N,fs);
+ const inp=S.inp,ig=p.vig??1,rel=1-Math.exp(-1/((p.vrl??25)*.001*SR)),att=1-Math.exp(-1/(.002*SR)),sib=p.vsb??.5,mx=p.vmx??.1;
+ const fA=1-Math.exp(-1/(.005*SR)),fR=1-Math.exp(-1/(.06*SR));
+ const ev=V.ev,A1=V.a1,A2=V.a2,S1=V.s1,S2=V.s2,G=V.gn;
+ for(let i=0;i<n;i++){
+  let m;if(inp)m=inp[i]*ig;else m=tvcInt(V.im);
+  const c=L[i]*1.4142;/* 보이스 합(SynthP가 0.7071로 나눠 좌우에 넣음) */
+  /* 무성음 판정 */
+  const h=V.hp.run(m),ah=Math.abs(h),am=Math.abs(m);V.hpE+=(ah-V.hpE)*(ah>V.hpE?fA:fR);V.allE+=(am-V.allE)*(am>V.allE?fA:fR);
+  const ac=Math.abs(c);V.cE+=(ac-V.cE)*(ac>V.cE?fA:fR);
+  const uv=cl(V.hpE/(V.allE+1e-5)*2.5-.35,0,1);
+  let s=V.rs;s^=s<<13;s^=s>>>17;s^=s<<5;V.rs=s;const nz=(s>>>0)/2147483648-1;
+  const cx=c+nz*uv*sib*Math.min(1,V.cE*3)*.6;
+  let l=0,r=0;
+  for(let j=0;j<N;j++){const a=Math.abs(A2[j].run(A1[j].run(m)));ev[j]+=(a-ev[j])*(a>ev[j]?att:rel);
+   const y=S2[j].run(S1[j].run(cx))*ev[j]*G[j];if(j&1){l+=y*.6;r+=y;}else{l+=y;r+=y*.6;}}
+  const dry=m*mx+h*sib*.25;L[i]=l*4+dry;R[i]=r*4+dry;}}
+/* 내장 모음 모듈레이터: 120Hz 톱니(1극 저역 통과로 성대음처럼) → 포먼트 셋 */
+function tvcInt(M){M.t+=ISR;if(M.cc--<=0){M.cc=63;const u=(M.t*.35)%5,i=Math.floor(u),f=u-i,a=TVC_V[i],b=TVC_V[(i+1)%5];for(let j=0;j<3;j++)M.fm[j].set(a[j]+(b[j]-a[j])*f,8+j*2);}
+ M.ph+=120*ISR;if(M.ph>=1)M.ph-=1;M.lp+=(2*M.ph-1-M.lp)*.15;const x=M.lp;const amp=.55+.45*sn(M.t*2.5);
+ return(M.fm[0].run(x)+M.fm[1].run(x)*.7+M.fm[2].run(x)*.4)*amp*1.5;}
+Object.assign(ENG,{tvc:[tvcI,tvcR]});POLY.tvc=8;HOOK.tvc={post:tvcPost};
+
+/* ---------------- tape synths: voltage (tvl) ----------------
+   기준: OP-1 설명서 "multi oscillator electric synthesis", 노브 이름은 초판 ampere modulation, induction w.shaper, phase filter, voltage detune,
+     OP-1 field modulation, ground noise, phase filter, detune. 리뷰(MusicTech 2017): 노브가 일그러짐부터 음정까지 바꾼다.
+     설명서에는 노브 이름만 있어 이름에 맞춰 "전기 회로처럼 떠도는 여러 발진기"로 설계했다(근사)
+   - 발진기 셋: 톱니(기준), 펄스 0.45(+디튠), 한 옥타브 아래 삼각(-디튠). 모두 polyBLEP(삼각 제외)
+   - detune(voltage detune): 고정 어긋남 +14, -9센트 × detune, 발진기마다 따로 떠도는 값(2 + 12·detune 센트),
+     음 시작 때 전압이 처졌다가 회복하는 음정 처짐(-40센트 × detune, 80ms)
+   - modulation(ampere modulation): 아래 삼각으로 톱니를 진폭 변조(1 + 1.5·m·삼각)하고 펄스 폭도 흔든다
+   - ground noise(induction waveshaper): 전원 험(50Hz와 배음, 모든 보이스가 같은 위상)과 잡음을 바이어스로 더한 뒤 변압기처럼 비대칭 포화(tanh + 짝수 배음)
+   - phase filter: 전역 통과 2단(컷오프의 절반)과 원음을 섞어 노치를 만든 뒤 2극 저역 통과(기본음 × 2^(7.5·filter)), 공진 고정
+   - 근사: 해석 전체(실기 동작은 공개되지 않음), 발진기 구성, 험 주파수(50Hz), 포화 곡선, 필터 수치 */
+function tvlI(v){v.p=[Math.random(),Math.random(),Math.random()];v.dr=new Float64Array(3);v.dt=new Float64Array(3);v.t=0;v.f=new VSVF();v.a1=0;v.a2=0;v.x1=0;v.x2=0;v.cc=0;v.g=.1;v.ac=0;v.rs=(Math.random()*4294967295)|0;v.r1=1;v.r2=1;}
+function tvlR(v,p,k,S){const e=tpA(v,k);if(e<0)return 0;const nt=tpN(v,p,k,S);const dtn=p.vdt??.3,mo=p.vmo??.25,gn=p.vgn??.15;
+ if(v.cc--<=0){v.cc=15;for(let j=0;j<3;j++){if(Math.random()<16*.8*ISR)v.dt[j]=Math.random()*2-1;v.dr[j]+=(v.dt[j]-v.dr[j])*.004;}
+  const sag=-40*dtn*Math.exp(-v.t/.08),dc=2+12*dtn;v.r0=Math.pow(2,(sag+v.dr[0]*dc)/1200);v.r1=Math.pow(2,(sag+14*dtn+v.dr[1]*dc)/1200);v.r2=.5*Math.pow(2,(sag-9*dtn+v.dr[2]*dc)/1200);
+  const fc=cl(mtof(nt)*Math.pow(2,(p.vpf??.55)*7.5),30,SR*.45);v.g=Math.tan(Math.PI*fc*ISR);const t=Math.tan(Math.PI*fc*.5*ISR);v.ac=(t-1)/(t+1);}
+ v.t+=ISR;const f0=mtof(nt)*ISR,d0=f0*v.r0,d1=f0*v.r1,d2=f0*v.r2,P=v.p;
+ P[0]+=d0;if(P[0]>=1)P[0]-=1;P[1]+=d1;if(P[1]>=1)P[1]-=1;P[2]+=d2;if(P[2]>=1)P[2]-=1;
+ const tr=1-4*Math.abs(P[2]-.5),sw=2*P[0]-1-blep(P[0],d0),pl=sqB(P[1],d1,cl(.45+mo*.25*tr,.1,.9));
+ let x=sw*(1+mo*1.5*tr)*.45+pl*.32+tr*.35*(1-mo*.5);
+ if(gn>0){const h=S.tvlH||0;x+=gn*(h*.5+tpRnd(v)*.08);const d=1+gn*4;x=th(x*d)/Math.sqrt(d);x+=.18*gn*x*x;}
+ /* 위상 필터: 1차 전역 통과 2단 + 원음 → 노치, 그 뒤 2극 저역 통과 */
+ const y1=v.ac*x+v.x1-v.ac*v.a1;v.x1=x;v.a1=y1;const y2=v.ac*y1+v.x2-v.ac*v.a2;v.x2=y1;v.a2=y2;
+ const y=v.f.run((x+y2)*.5,v.g,1.2);
+ return tpDC(v,y)*e*tpVel(v)*.5;}
+/* 전원 험: 모든 보이스가 같은 위상(50Hz 사인 + 100Hz 사인 + 50Hz 사각 버즈) */
+function tvlLfo(S){S.tvlP=((S.tvlP||0)+50*ISR)%1;const q=S.tvlP;S.tvlH=sn(q)+.5*sn(2*q+.1)+.35*(q<.5?1:-1)*.5;}
+Object.assign(ENG,{tvl:[tvlI,tvlR]});POLY.tvl=8;HOOK.tvl={lfo:tvlLfo};
 
 /* ---------------- Hammond B-3 + Leslie 122 (tw) ----------------
    기준: Hammond B-3/C-3 서비스 매뉴얼의 톤휠 발전기 설명(동기 모터 1200rpm, 기어비 12종, 톤휠 91개와 이빨 수), 드로바 배열과 폴드백 규칙,
@@ -9667,6 +10419,11 @@ function dxP(alg,fb,ops,g){const p=Object.assign({dalg:alg-1,dfb:fb,dosc:1,dlr:3
 (()=>{const add=(id,code,name,e,def)=>{if(MODEL[id])return MODEL[id];const m=mm(id,code,name,'drums',e,def,[['kit',['kit','tune','dec','tone']],['pad',null],['out',['drv','vol','lr','ls']]],{drum:1});m.scene='drum';MODEL[id]=m;return m;};
  add('cr78','CR–78','cr-78','drum',{kit:0});add('sdsv','SDS–V','simmons sds-v','drum',{kit:0});add('beatchip','BT–8B','chip / lofi drums','drum',{kit:2});})();
 
+/* ---- tape synths 전용 엔진 공용(화면 쪽) ---- 엔진은 eng/t*.js. OP-1처럼 엔진 노브 네 개 + 엔벨로프(ADSR) + 연주(보이스, 글라이드, 비브라토, 음량).
+   예전 공용 엔진(va, fm6, pluck) 때의 저장 곡도 열린다: 같은 뜻의 키(a d s r, cut res fe, mode gl vib vol)는 그대로 쓰고, 엔진 노브는 새 이름이라 기본값으로 시작 */
+const TP_ENV=['envelope',['a','d','s','r']],TP_PLAY=['play',['mode','gl','vib','vol']],TP_EK=['a','d','s','r','gl','mode','vib'];
+function tpModel(id,e,def,pages,pres,info,xy){const m=dedModel(id,e,Object.assign({vol:.8},def),[...pages,TP_ENV,TP_PLAY],pres,info);if(!m)return null;m.scene=e==='tst'?'pluck':'va';m.xy=xy;m.fx=null;return m;}
+
 /* ---- Alpha Juno-2 (회로 재현) ---- 엔진은 eng/aj2.js. 값은 실기 단위(0–127, 파형 번호, 모드 0–3) */
 (()=>{const B=(l,d)=>[l,0,127,d??0,'int'],EM=['0 +','1 -','2 + dyn','3 - dyn'];
  const o={dem:['dco env mode',0,3,0,'sel',EM],fem:['vcf env mode',0,3,0,'sel',EM],aem:['vca env mode',0,3,0,'sel',['0 env','1 gate','2 env dyn','3 gate dyn']],
@@ -10451,6 +11208,72 @@ function dxP(alg,fb,ops,g){const p=Object.assign({dalg:alg-1,dfb:fb,dosc:1,dlr:3
   '파형은 실기 ROM 대신 이름·설명에 맞춰 새로 합성한 8비트 한 주기(SQ-80 추가 파형은 일부). 엔벨로프·LFO 시간 곡선, FREQ 단위, Q 최대, 변조량 단위는 근사');
  if(m){m.code='SQ–80';m.name='ensoniq sq-80 / esq-1';m.xy=['ffr','fq'];}})();
 
+/* ---- tape synths: cluster (tcl) ---- */
+(()=>{dedSP('tcl',{cwn:['wave number',1,6,5,'int'],cwe:['wave envelope',-1,1,0],csp:['spread',0,1,.45],cun:['unitor',0,1,.3]});EK.tcl=['cwn','cwe','csp','cun','cut','res',...TP_EK];
+ tpModel('cluster','tcl',{cwn:5,cwe:0,csp:.45,cun:.3,cut:3800,res:.15,a:.12,d:.4,s:.8,r:1.2},[['cluster',['cwn','cwe','csp','cun']],['filter / lfo',['cut','res','lr','ls']]],
+  [['wide pad',{cwn:6,csp:.6,cun:.2,a:.6,r:2}],['supersaw lead',{cwn:6,csp:.35,cun:.4,mode:2,gl:.06,cut:7000,a:.005,r:.3}],['string machine',{cwn:4,csp:.25,cun:.15,cut:2500,cwe:.4,a:.35,r:1.4}],
+   ['filter drop',{cwe:-.8,cut:900,res:.4,a:.005,d:.5,s:.6,r:.4}],['slow bloom',{cwe:.9,cut:1500,a:.3,r:2}],['thick bass',{cwn:3,csp:.2,mode:1,cut:700,res:.3,cwe:-.5,a:.003,d:.3,s:.7,r:.15}],
+   ['settling detune',{csp:0,cun:.1,cwn:4,a:.01}]],
+  'OP-1 설명서는 노브 이름만 공개. 디튠 폭, 떠도는 속도, wave envelope 스윕 깊이·시간, 필터 종류는 청취 분석에 맞춘 근사',['csp','cut']);})();
+
+/* ---- tape synths: digital (tdg) ---- */
+(()=>{dedSP('tdg',{dws:['wave shaper',0,1,.35],doc:['octave',-3,3,-1,'int'],ddr:['detune / ring',-1,1,-.2],ddg:['digitalness',0,1,.3]});EK.tdg=['dws','doc','ddr','ddg',...TP_EK];
+ tpModel('digital','tdg',{dws:.35,doc:-1,ddr:-.2,ddg:.3,a:.005,d:.4,s:.7,r:.3},[['digital',['dws','doc','ddr','ddg']]],
+  [['ring bell',{ddr:.6,doc:1,dws:.2,ddg:.2,d:1,s:0,r:.8}],['ripping lead',{dws:.62,ddg:.55,mode:2,gl:.04}],['sub bass',{doc:-2,ddr:-.05,dws:.15,ddg:.1,mode:1,r:.12}],
+   ['noise crush',{dws:.95,ddg:.9}],['soft tri',{dws:0,ddg:.05,doc:-1,ddr:-.02}],['ring octave down',{ddr:.3,doc:-2,dws:.45,ddg:.4}]],
+  '파형 구간 경계, 디튠 폭 곡선, digitalness의 구동·비트·표본 줄임·필터 수치와 순서는 근사',['dws','ddg']);})();
+
+/* ---- tape synths: dimension (tdm) ---- */
+(()=>{dedSP('tdm',{mwf:['waveform',0,1,.5],mmo:['modulation',0,1,.3],mwd:['spread',0,1,.8],mch:['ensemble',0,1,.5]});EK.tdm=['mwf','mmo','cut','res','mwd','mch','fe',...TP_EK];
+ tpModel('dimension','tdm',{mwf:.5,mmo:.3,cut:2600,res:.2,mwd:.8,mch:.5,fe:.3,a:.03,d:.5,s:.7,r:.8},[['dimension',['mwf','mmo','cut','res']],['stereo',['mwd','mch','fe','lr']]],
+  [['stereo poly',{}],['wide brass',{a:.05,fe:.5,cut:900}],['square lead',{mwf:.75,mode:2,gl:.05,mch:.2}],['sine pad',{mwf:0,mmo:.6,a:.8,r:2,mch:.8}],['pwm',{mwf:.9,mmo:.7}],
+   ['mono bass',{mode:1,mwd:0,mch:0,cut:500,res:.4,fe:.6,d:.3,s:.4,r:.1}]],
+  'OP-1 field 설명서는 노브 이름만 공개. 좌우 발진기 쌍 구조, LFO·디튠 수치, 앙상블 지연·속도는 근사',['mwf','cut']);})();
+
+/* ---- tape synths: dna (tdn) ---- */
+(()=>{dedSP('tdn',{nfl:['filter',0,1,.6],nwn:['wave number',0,99,23,'int'],nwm:['wave modifier',0,1,.2],nnz:['noise',0,1,.1]});EK.tdn=['nfl','nwn','nwm','nnz',...TP_EK];
+ tpModel('dna','tdn',{nfl:.6,nwn:23,nwm:.2,nnz:.1,a:.005,d:.4,s:.7,r:.3},[['dna',['nfl','nwn','nwm','nnz']]],
+  [['cpu noise',{nnz:.8,nfl:.85,nwn:7}],['data lead',{nwn:41,nwm:.1,nnz:0,mode:2,gl:.03}],['fax machine',{nwm:.85,nnz:.5,nfl:1,nwn:3}],
+   ['data chords',{nwn:62,nwm:.3,nnz:.02,nfl:.5,a:.05,r:.8}],['data drone',{a:1.2,r:2,nwn:88,nwm:.45,nfl:.4}]],
+  '실기의 CPU ID 파형 생성 알고리즘은 공개되지 않음. ID는 이 앱의 고정값, 계단 파형 생성·modifier·noise 동작·필터는 근사',['nwm','nfl']);})();
+
+/* ---- tape synths: dsynth (tds) ---- */
+(()=>{dedSP('tds',{sw1:['waveform 1',0,1,.5],sw2:['waveform 2',0,1,.75],sen:['envelope',-1,1,.4],sxf:['env crossfader',-1,1,0],sfr:['frequency',-24,24,.1],sem:['envelope mod',-1,1,0],sxm:['cross mod',0,1,0]});
+ EK.tds=['sw1','sw2','sen','cut','sxf','sfr','sem','sxm','res',...TP_EK];
+ tpModel('dsynth','tds',{sw1:.5,sw2:.75,sen:.4,cut:1600,sxf:0,sfr:.1,sem:0,sxm:0,res:.35,a:.005,d:.5,s:.6,r:.3},[['dsynth',['sw1','sw2','sen','cut']],['shift',['sxf','sfr','sem','sxm']],['filter / lfo',['res','lr','ls','tune']]],
+  [['classic bass',{mode:1,cut:500,sen:.6,d:.25,s:.3,sfr:-12,r:.1}],['sync lead',{sxm:.8,sem:.4,sfr:5,cut:4000,mode:2,gl:.04}],['brass',{a:.06,sen:.5,cut:900,sw1:.5,sw2:.5,sfr:.12}],
+   ['soft keys',{d:.8,s:.3,cut:2000,sen:.2,sw1:.25,sw2:.35}],['fm bell',{sw1:0,sw2:0,sxm:.45,sfr:19,cut:9000,sen:0,d:1.2,s:0,r:1}],['crossfade pad',{sxf:1,a:.5,r:1.5,sw1:.5,sw2:.9,sfr:12}]],
+  'OP-1 설명서는 노브 이름만 공개. 노브 기능 해석, 크로스 변조(FM 다음 싱크·링), 깊이 범위는 근사',['sw2','cut']);})();
+
+/* ---- tape synths: dr wave (tdw) ---- */
+(()=>{dedSP('tdw',{wtl:['wave type & length',0,1,.1],wfl:['filter',0,1,.45],wph:['phase',-1,1,0],wch:['chorus',0,1,.3]});EK.tdw=['wtl','wfl','wph','wch',...TP_EK];
+ tpModel('drwave','tdw',{wtl:.1,wfl:.45,wph:0,wch:.3,a:.005,d:.4,s:.7,r:.3},[['dr wave',['wtl','wfl','wph','wch']]],
+  [['nes lead',{wtl:.18,wfl:.5,wch:0,mode:2}],['8bit bell',{wtl:.6,wfl:.38,d:.6,s:.1,r:.6}],['crushed bass',{wtl:.5,wfl:.3,mode:1,wch:0,r:.1}],
+   ['sync sweep',{wph:.6,wfl:.48}],['thin pulse',{wph:-.5,wtl:0}],['hollow hp',{wfl:.7,wch:.6}]],
+  '바퀴 구간, 표본 줄임 곡선, 필터 범위·공진, phase 배율, 코러스 수치는 근사. 표본 줄임이 필터 앞에 온다',['wtl','wfl']);})();
+
+/* ---- tape synths: fm (tfm) ---- */
+(()=>{dedSP('tfm',{fma:['fm amount',0,1,.4],ffr:['frequency',0,101,12,'int'],fto:['topology',0,7,0,'sel',['serial','3>2>0 1>0','2+3>1>0','two pairs','3>0 1 2','2>1>0 +3','1>0 +2 3','parallel']],fdt:['detune',0,1,.1]});
+ EK.tfm=['fma','ffr','fto','fdt',...TP_EK];
+ tpModel('fm4','tfm',{fma:.4,ffr:12,fto:0,fdt:.1,a:.002,d:1,s:.4,r:.5},[['fm',['fma','ffr','fto','fdt']]],
+  [['e.piano',{fto:3,ffr:0,fma:.3,d:1.5,s:.2,r:.6}],['bell',{fto:0,ffr:47,fma:.45,fdt:.2,d:2.5,s:0,r:2}],['metal',{fto:0,fma:.8,ffr:33,fdt:.7}],
+   ['organ',{fto:7,ffr:7,fma:.6,a:.01,s:1}],['bass',{fto:2,ffr:6,fma:.5,mode:1,d:.4,s:.4,r:.1}],['brass',{fto:1,ffr:0,fma:.5,a:.08,s:.7}]],
+  '주파수비 묶음 102개와 토폴로지 목록은 실기 표가 공개되지 않아 새로 짠 것. 변조 지수 범위, 엔벨로프가 지수에 걸리는 정도, 되먹임은 근사',['fma','fdt']);})();
+
+/* ---- tape synths: phase (tph) ---- */
+(()=>{dedSP('tph',{pps:['phase shift',0,1,.3],pda:['distortion amount',0,1,.3],ppf:['phase filter',0,1,.2],ppt:['phase tilt',0,1,0]});EK.tph=['pps','pda','ppf','ppt',...TP_EK];
+ tpModel('phase','tph',{pps:.3,pda:.3,ppf:.2,ppt:0,a:.005,d:.5,s:.6,r:.4},[['phase',['pps','pda','ppf','ppt']]],
+  [['pure sine',{pps:0,pda:0,ppf:0}],['cz brass',{pps:.5,pda:.4,a:.05}],['reso',{ppf:.8,pda:.6,pps:.2}],['pulse burst',{pps:.9,pda:.1}],['tilted',{ppt:.5,pps:.2}],
+   ['bass',{pps:.6,pda:.7,mode:1,d:.3,s:.5,r:.1}]],
+  '위상 왜곡 함수의 정확한 꼴, tilt 범위, 음량 보상은 청취 분석에 맞춘 근사',['pps','pda']);})();
+
+/* ---- tape synths: pulse (tpl) ---- */
+(()=>{dedSP('tpl',{pfl:['filter',0,1,.6],pam:['amplitude',0,1,.5],p2p:['second pulse',0,1,.3],pmo:['modulation',-1,1,0]});EK.tpl=['pfl','pam','p2p','pmo',...TP_EK];
+ tpModel('pulse','tpl',{pfl:.6,pam:.5,p2p:.3,pmo:0,a:.005,d:.5,s:.7,r:.3},[['pulse',['pfl','pam','p2p','pmo']]],
+  [['pwm strings',{pmo:-.3,a:.4,r:1.2,pam:.8}],['hollow bass',{mode:1,p2p:.5,pfl:.4,pam:.4,r:.1}],['pluck',{pam:.1,pfl:.7,d:.5,s:0}],['octave saw',{p2p:1}],
+   ['am texture',{pmo:.8,pam:.7}],['tremolo keys',{pmo:.35,p2p:.2}]],
+  '고정 감쇠 시간, 필터 범위, LFO 속도 범위와 모양은 근사',['p2p','pfl']);})();
+
 /* ---- Roland TR-808 ---- 엔진은 eng/tr808.js. 노브는 실기 패널 그대로(0–10). TOM/CONGA, RS/CL, CP/MA는 패드를 나누고 노브를 같이 쓴다 */
 (()=>{const k=(l,d)=>[l,0,10,d??5];
  dedSP('tr808',{acc:k('accent',7),bdl:k('bd level',8),bdt:k('bd tone',5),bdd:k('bd decay',5),sdl:k('sd level',8),sdt:k('sd tone',5),sds:k('sd snappy',5),
@@ -10476,6 +11299,26 @@ function dxP(alg,fb,ops,g){const p=Object.assign({dalg:alg-1,dfb:fb,dosc:1,dlr:3
  const m=dedModel('beat909','tr909',{acc:7,vol:.8},pages,[['techno',{bdd:8,bda:8,bdt:4,sdto:4,chd:3,acc:9}],['house',{bdd:6,bdt:6,sdt:4,sdsn:7,ohd:5}],['tight',{bdd:2,bda:3,sdto:1,chd:1,ohd:2}]],
   '하이햇·심벌의 원음(ROM 녹음)은 쓸 수 없어 금속성 합성음으로 대신함. 재생 구조(6비트, 클럭, 감쇠)는 실기대로');
  if(m){m.drum=1;m.scene='drum';m.padN=()=>N;m.code='TR–9';m.name='tr-909';}})();
+
+/* ---- tape synths: string (tst) ---- */
+(()=>{dedSP('tst',{stn:['tension',0,1,.4],sdc:['decay',0,1,.2],sdt:['detune',0,1,0],sim:['impulse',0,1,.6]});EK.tst=['stn','sdc','sdt','sim',...TP_EK];
+ tpModel('string','tst',{stn:.4,sdc:.2,sdt:0,sim:.6,a:.001,d:1,s:1,r:.6},[['string',['stn','sdc','sdt','sim']]],
+  [['nylon',{stn:.55,sim:.3}],['steel',{stn:.2,sim:.9}],['koto',{stn:.3,sdt:.25,sim:.8}],['harp',{stn:.35,sim:.5,r:1.5}],['bowed',{sdc:.9,stn:.3,a:.1}],['octave string',{sdt:1}]],
+  '고리 손실·필터 수치, 들뜸 길이 범위와 정규화, 음별 무작위 폭은 근사',['stn','sdt']);})();
+
+/* ---- tape synths: vocoder (tvc) ---- 마이크·라인 입력이 모듈레이터(app.js가 엔진 tvc 노드에도 입력을 연결) */
+(()=>{dedSP('tvc',{vwf:['waveform',0,1,.5],vfo:['formant',-1,1,0],vbn:['bands',8,32,20,'int'],vmx:['mix',0,1,.1],vig:['input gain',0,4,1],vsb:['sibilance',0,1,.5],vrl:['release',5,200,25,'exp']});
+ EK.tvc=['vwf','vfo','vbn','vmx','vig','vsb','vrl',...TP_EK];
+ const m=tpModel('vocoder','tvc',{vwf:.5,vfo:0,vbn:20,vmx:.1,vig:1,vsb:.5,vrl:25,a:.01,d:.4,s:1,r:.3},[['vocoder',['vwf','vfo','vbn','vmx']],['input',['vig','vsb','vrl','lr']]],
+  [['robot',{vbn:16}],['choir',{vwf:.3,vfo:-.2,a:.2,r:.8}],['chipmunk',{vfo:.8}],['giant',{vfo:-.8}],['square voice',{vwf:.75,vbn:24}],['smooth 32',{vbn:32,vrl:60}]],
+  '대역 수·범위·추종 시간, 무성음 판정은 근사. 입력이 없으면 이 앱이 보탠 내장 모음 모듈레이터로 소리를 낸다',['vfo','vwf']);
+ if(m)m.mic=1;})();
+
+/* ---- tape synths: voltage (tvl) ---- */
+(()=>{dedSP('tvl',{vmo:['modulation',0,1,.25],vgn:['ground noise',0,1,.15],vpf:['phase filter',0,1,.55],vdt:['detune',0,1,.3]});EK.tvl=['vmo','vgn','vpf','vdt',...TP_EK];
+ tpModel('voltage','tvl',{vmo:.25,vgn:.15,vpf:.55,vdt:.3,a:.005,d:.5,s:.7,r:.35},[['voltage',['vmo','vgn','vpf','vdt']]],
+  [['warm cv',{}],['unstable',{vdt:1,vgn:.3}],['hum bass',{vgn:.6,mode:1,vpf:.4,r:.12}],['electric lead',{vmo:.6,vgn:.4,mode:2,gl:.05,vpf:.75}],['dark phase pad',{vpf:.3,a:.6,r:1.5}]],
+  'OP-1 설명서는 노브 이름만 공개. 발진기 구성, 험 주파수(50Hz), 포화 곡선, 필터 수치 등 해석 전체가 근사',['vdt','vpf']);})();
 
 /* ---- Hammond B-3 + Leslie 122 (tw): 드로바 0–8, 탭 스위치는 실기 이름 ---- */
 (()=>{const OF=['off','on'];const o={perc:['percussion',0,2,0,'sel',['off','2nd','3rd']],pvol:['perc volume',0,1,0,'sel',['normal','soft']],pdec:['perc decay',0,1,0,'sel',['fast','slow']],
@@ -11050,7 +11893,7 @@ class Machine{constructor(slot,id){this.slot=slot;this.uid=++MID;this.node=new A
   {const cur=this.chain.fx.map(f=>f.id).join(',');const auto=this.autoFx!=null&&cur===this.autoFx;if(md.fx&&(init||auto||this.chain.fx.length===0)){this.chain.load(md.fx.map(id=>({id})));this.autoFx=md.fx.join(',');}else if(auto){this.chain.load([]);this.autoFx='';}}
   if(md.midi&&init){this.midi=md.midi.map(([id,P])=>makeMfx(id,P)).filter(Boolean);}else if(init&&!md.midi){this.midi=[];}
   if(md.lsync)this.syncLfo();
-  if(md.mic||md.e==='inp'){App.getMic().then(m=>{if(m&&this.model===md&&md.e==='inp'){try{m.connect(this.node);}catch(e){}}});}
+  if(md.mic||md.e==='inp'){App.getMic().then(m=>{if(m&&this.model===md&&(md.e==='inp'||md.e==='tvc')){try{m.connect(this.node);}catch(e){}}});}
   if(md.samp&&!this.reg)this.setRegions(md.samp==='drum'?defaultDrumKit():defaultSample());else if(md.samp&&this.reg)this.node.port.postMessage({t:'reg',r:this.reg});
   if(md.trk){if(!this.song)this.setSong(demoMod());else this.node.port.postMessage({t:'song',s:this.song});}
   this.sendMods();}

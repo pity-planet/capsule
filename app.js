@@ -37,7 +37,7 @@ class Machine{constructor(slot,id){this.slot=slot;this.uid=++MID;this.node=new A
   {const cur=this.chain.fx.map(f=>f.id).join(',');const auto=this.autoFx!=null&&cur===this.autoFx;if(md.fx&&(init||auto||this.chain.fx.length===0)){this.chain.load(md.fx.map(id=>({id})));this.autoFx=md.fx.join(',');}else if(auto){this.chain.load([]);this.autoFx='';}}
   if(md.midi&&init){this.midi=md.midi.map(([id,P])=>makeMfx(id,P)).filter(Boolean);}else if(init&&!md.midi){this.midi=[];}
   if(md.lsync)this.syncLfo();
-  if(md.mic||md.e==='inp'){App.getMic().then(m=>{if(m&&this.model===md&&md.e==='inp'){try{m.connect(this.node);}catch(e){}}});}
+  if(md.mic||md.e==='inp'){App.getMic().then(m=>{if(m&&this.model===md&&(md.e==='inp'||md.e==='tvc')){try{m.connect(this.node);}catch(e){}}});}
   if(md.samp&&!this.reg)this.setRegions(md.samp==='drum'?defaultDrumKit():defaultSample());else if(md.samp&&this.reg)this.node.port.postMessage({t:'reg',r:this.reg});
   if(md.trk){if(!this.song)this.setSong(demoMod());else this.node.port.postMessage({t:'song',s:this.song});}
   this.sendMods();}
