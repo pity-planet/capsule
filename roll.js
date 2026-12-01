@@ -47,13 +47,13 @@ function drawRoll(cv,m){const d=2;const G=prGeo(cv,m);if(cv.width!==Math.round(G
   g.fillStyle=dr||!blk?'#66645f':'#bdbbb5';g.font=`${Math.min(11,rH*.62)}px ${getComputedStyle(document.body).fontFamily}`;g.textBaseline='middle';g.textAlign='right';
   const lab=dr?padName(m,gmPad(m,n))+' '+n:(pc===0||rH>=13?nn(n):'');if(lab)g.fillText(lab,kw-8,y+rH/2);
   if(!dr&&rel===0){g.fillStyle='#ef5a22';g.fillRect(kw-3,y,2,rH);}});
- /* 세로선: 스텝, 박(4스텝), 마디(16스텝) */
- for(let c=0;c<=cols;c++){const x=kw+c*cw;g.fillStyle=c%16===0?'#9c9a94':c%4===0?'#bdbbb5':'#d3d1cb';g.fillRect(Math.round(x)-(c%16===0?.5:0),rh,c%16===0?1.2:.6,H-rh);}
+ /* 세로선: 스텝, 박, 마디(박자표를 따름: 4/4면 4·16스텝, 3/4면 4·12, 6/8이면 6·12) */
+ const BB=spb(),bs=bstep();for(let c=0;c<=cols;c++){const x=kw+c*cw;g.fillStyle=c%BB===0?'#9c9a94':c%bs===0?'#bdbbb5':'#d3d1cb';g.fillRect(Math.round(x)-(c%BB===0?.5:0),rh,c%BB===0?1.2:.6,H-rh);}
  for(let r=0;r<=rows.length;r++){g.fillStyle='rgba(0,0,0,.06)';g.fillRect(kw,rh+r*rH,W-kw,.5);}
  if(pat.len<cols){g.fillStyle='rgba(221,219,212,.75)';g.fillRect(kw+pat.len*cw,rh,(cols-pat.len)*cw,H-rh);}
  /* 위 눈금: 마디 번호 */
  g.fillStyle='#dddbd4';g.fillRect(0,0,W,rh);g.fillStyle='#8d8b86';g.font=`10px ${getComputedStyle(document.body).fontFamily}`;g.textAlign='left';g.textBaseline='middle';
- for(let c=0;c<cols;c+=4)g.fillText(c%16===0?String(c/16+1):'·',kw+c*cw+3,rh/2);
+ for(let c=0;c<cols;c+=bs)g.fillText(c%BB===0?String(c/BB+1):'·',kw+c*cw+3,rh/2);
  g.textAlign='right';g.fillText('P'+(m.cur+1)+'  new '+PR.len+' st',W-4,rh/2);
  /* 음 */
  const idx=new Map(rows.map((n,r)=>[n,r]));let above=0,below=0;

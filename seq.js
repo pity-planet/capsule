@@ -31,12 +31,13 @@ function sqPlayStep(m,st,it,tt,sdur){
  else for(let j=0;j<r;j++){const tj=t0+j*sdur/r;ns.forEach(n=>m.play(n,Math.max(.1,nv(n)*(1-.12*j)),tj,sdur/r*.8,{ac:st.a&&j===0}));}
  m.slideNext=!!st.s;}
 /* 격자 한 칸(g)에 해당하는 이 기기의 스텝들. 패턴 속도가 1이 아니면 한 칸에 0개, 1개 또는 여러 개 */
-function sqTick(m,g,t,dur,fixed,gBase){
- const first=m.cur,ch=m.sq.chain&&m.sq.chain.length&&!fixed?m.sq.chain:null;
+/* sch: 곡 모드의 체인 칸. 체인을 gBase(그 칸들이 시작하는 칸)부터 센다 */
+function sqTick(m,g,t,dur,fixed,gBase,sch){
+ const first=m.cur,ch=m.sq.chain&&m.sq.chain.length&&(!fixed||sch)?m.sq.chain:null;
  const p0=fixed||m.pats[ch?ch[0]:first];const spd=SQSPD[p0.spd??3];
  if(m._lg==null||g!==m._lg+1){m._k0=Math.floor((g-(gBase||0))*spd+1e-9);m._prev=false;}m._lg=g;
  const gg=g-(gBase||0);const k0=Math.floor(gg*spd+1e-9),k1=Math.floor((gg+1)*spd+1e-9);
- for(let k=k0;k<k1;k++){const sdur=dur/spd;let tt=t+(k/spd-gg)*dur;const kk=k-(fixed?0:m._k0);if(kk%2===1)tt+=App.swing*sdur*.6;
+ for(let k=k0;k<k1;k++){const sdur=dur/spd;let tt=t+(k/spd-gg)*dur;const kk=k-(fixed||sch?0:m._k0);if(kk%2===1)tt+=App.swing*sdur*.6;
   let pat=p0,pi=ch?ch[0]:first,local=kk;
   if(ch){const tot=ch.reduce((a,i)=>a+m.pats[i].len,0)||1;let r=((kk%tot)+tot)%tot;for(const i of ch){const L=m.pats[i].len;if(r<L){pat=m.pats[i];pi=i;local=r+Math.floor(kk/tot)*L;break;}r-=L;}m.playPat=pi;}else m.playPat=fixed?-1:first;
   const len=Math.max(1,pat.len),idx=sqIdx(local,len,pat.dir|0),it=Math.floor(local/len);m.playIdx=idx;
@@ -44,12 +45,12 @@ function sqTick(m,g,t,dur,fixed,gBase){
 /* ---- 녹음: 벨로시티, 길이(손을 뗄 때), 세게 친 음은 액센트. 녹음을 켤 때마다 되돌리기 지점 ---- */
 function sqSnap(m){const u=m.sq.undo||(m.sq.undo=[]);u.push({i:m.cur,p:JSON.stringify(m.pats[m.cur])});if(u.length>16)u.shift();}
 function sqUndo(m){const u=m.sq.undo;if(!u||!u.length){toast('되돌릴 것이 없음');return;}const s=u.pop();m.pats[s.i]=JSON.parse(s.p);m.cur=s.i;toast('패턴 '+(s.i+1)+' 되돌림');}
-function recordStep(m,n,v){if(!m._recPass){sqSnap(m);m._recPass=true;}const L=sl();const p=posAt(X.currentTime);const pat=m.pats[m.cur];const spd=SQSPD[pat.spd??3];
- const gf=p/L*spd,g=Math.round(gf);const idx=sqIdx(g,pat.len,pat.dir|0);const st=pat.st[idx];const was=st.n.length;if(!st.n.includes(n))st.n.push(n);
+function recordStep(m,n,v){if(!m._recPass){sqSnap(m);m._recPass=true;}const p=posAt(X.currentTime);const pat=m.pats[m.cur];const spd=SQSPD[pat.spd??3];
+ const gf=stepOfPos(p)*spd,g=Math.round(gf);const idx=sqIdx(g,pat.len,pat.dir|0);const st=pat.st[idx];const was=st.n.length;if(!st.n.includes(n))st.n.push(n);
  /* 세기는 음마다(st.nv), 비어 있던 스텝이면 누른 시각의 어긋남(스텝의 ±0.5)을 st.o에 남긴다. quantize로 지울 수 있다 */
  (st.nv||(st.nv={}))[n]=Math.round((v??.8)*100)/100;if(v>.95)st.a=1;if(!was&&!CFG.recq)st.o=Math.round((gf-g)*100)/100;
  (m._rec||(m._rec={}))[n]={st,t:X.currentTime};}
-function recordEnd(m,n){const r=m._rec&&m._rec[n];if(!r)return;delete m._rec[n];const pat=m.pats[m.cur];const sd=slS()/SQSPD[pat.spd??3];const k=Math.round((X.currentTime-r.t)/sd);if(k>=2){(r.st.nl||(r.st.nl={}))[n]=Math.min(64,k);}}
+function recordEnd(m,n){const r=m._rec&&m._rec[n];if(!r)return;delete m._rec[n];const pat=m.pats[m.cur];const sd=stepSec(Math.floor(stepOfPos(posAt(r.t))))/SQSPD[pat.spd??3];const k=Math.round((X.currentTime-r.t)/sd);if(k>=2){(r.st.nl||(r.st.nl={}))[n]=Math.min(64,k);}}
 /* ---- 패턴 도구 ---- */
 function sqRange(m){const p=m.pats[m.cur];return{p,s:p.st.slice(0,p.len)};}
 function sqShift(m,d){sqSnap(m);const{p,s}=sqRange(m);if(d>0)s.unshift(s.pop());else s.push(s.shift());p.st.splice(0,p.len,...s);}

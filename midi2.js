@@ -9,7 +9,8 @@ UI.kturn=0;UI.lastKnob=0;
 CFG.ccmap=CFG.ccmap||{};
 const SUS=new Map();/* 슬롯별 {on, held:Set} */
 function susOf(m){let s=SUS.get(m);if(!s){s={on:false,held:new Set()};SUS.set(m,s);}return s;}
-function midiIn2(inp,s,a,b){if(CFG.midiIn&&inp.id!==CFG.midiIn)return true;if(s>=0xf0)return true;
+/* ts: 이벤트 시각(ms). 시스템 메시지(클럭·start·stop·SPP)는 timing.js clockIn */
+function midiIn2(inp,s,a,b,ts){if(CFG.midiIn&&inp.id!==CFG.midiIn)return true;if(s>=0xf0){clockIn(s,a,b,ts);return true;}
  const ch=s&15,c=s&0xf0;if(CFG.midiCh>=1&&CFG.midiCh<=16&&ch!==CFG.midiCh-1)return true;
  const m=CFG.midiCh===17?App.rack[ch]:App.rack[App.sel];if(!m)return true;
  if(c===0x90&&b>0){const S=susOf(m);S.held.delete(a);m.live(a,b/127,true);return true;}

@@ -37,7 +37,7 @@ function dmBuild(add,W,H,m){const gap=Math.max(4,W*.005);const pat=m.pats[m.cur]
   add('pad dmi'+(App.selPad===i?' sel':'')+(mu?' mu':''),c*cw+gap/2,r*(ch+gap),cw-gap,ch,lab,{dmi:i,n});}
  const sw=W/16,sy=top+gap,sh=H-sy;const off=UI.spg*16;const ln=dmLane(m);
  for(let c=0;c<16;c++){const i=off+c;const st=pat.st[i];const on=st&&st.n.includes(ln);
-  add('cell dms'+(on?' on':'')+(on&&st.a?' ac':'')+(c%4===0?' b4':'')+(i>=pat.len?' out':''),c*sw+gap/2,sy,sw-gap,sh,`<i>${c%4===0?(i/4+1):''}</i>`,{dms:i});}}
+  add('cell dms'+(on?' on':'')+(on&&st.a?' ac':'')+(i%bstep()===0?' b4':'')+(i>=pat.len?' out':''),c*sw+gap/2,sy,sw-gap,sh,`<i>${i%bstep()===0?(i/bstep()+1):''}</i>`,{dms:i});}}
 function dmStep(m,i){const pat=m.pats[m.cur];if(i>=pat.len)return;const st=pat.st[i];const ln=dmLane(m);sqSnap(m);
  if(DM.acc){if(st.n.includes(ln))st.a=st.a?0:1;return;}
  if(st.n.includes(ln)){st.n=st.n.filter(x=>x!==ln);if(st.nl)delete st.nl[ln];if(st.nv)delete st.nv[ln];}else{st.n.push(ln);m.play(ln,.8,0,.1);}}

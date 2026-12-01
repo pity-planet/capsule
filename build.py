@@ -11,7 +11,7 @@ wtm='const wtFrameM=(()=>{const WTN=256;'+wk_src[i:j]+'return wtFrame;})();'
 # DX7 알고리즘 표는 화면(알고리즘 그림)에서도 쓴다
 dxa=wk_src[wk_src.index('/*DXA*/'):wk_src.index('/*DXA-END*/')]
 wtm+='\n'+dxa
-js='\n'.join(open(f).read() for f in ['awshim.js','defs.js',*DEFF,'fx.js','pedals.js','theory.js','app.js','ui.js','ui2.js','fxchar.js','panels.js','wxscene.js','pianoscene.js','regions.js','ui3.js','workflow.js','syx.js','seq.js','roll.js','drums.js','smpchop.js','setup.js','midi2.js','pwa.js'])
+js='\n'.join(open(f).read() for f in ['awshim.js','defs.js',*DEFF,'fx.js','pedals.js','theory.js','app.js','ui.js','ui2.js','fxchar.js','panels.js','wxscene.js','pianoscene.js','regions.js','ui3.js','workflow.js','syx.js','seq.js','roll.js','drums.js','smpchop.js','setup.js','midi2.js','timing.js','pwa.js'])
 assert '</script' not in wk and '</script' not in js
 # 서버에서 열 때 AudioWorklet이 바로 읽는 파일(index.html 안에도 같은 내용이 들어간다)
 open('worklet.js','w').write(wk)
