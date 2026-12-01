@@ -387,7 +387,7 @@ SCN.islands=c=>{const{g,x,y,w,h,t}=c;const S=c.S(()=>{const r=SR_(1004),p=[];for
  S.rp.forEach(o=>{g.strokeStyle=`rgba(200,140,255,${o.a*.4})`;g.lineWidth=1;g.beginPath();g.ellipse(x+o.x*w,y+o.y*h,o.r*w,o.r*w*.6,0,0,Math.PI*2);g.stroke();});T_(g,'1004',x+w*.98,y+h*.95,h*.05,'#7a5aa8','right',1);};
 /* ---------- lcd touch ---------- */
 function bindLcd(){const cv=$('cv');let drag=null;const pt=e=>{const r=cv.getBoundingClientRect();return[(e.clientX-r.left)/r.width*cv.width,(e.clientY-r.top)/r.height*cv.height];};
- cv.addEventListener('pointerdown',e=>{e.preventDefault();ensure();cv.setPointerCapture(e.pointerId);const[px,py]=pt(e);const W=cv.width,H=cv.height,Ly=lay(W,H);const hit=(UI.hits||[]).find(q=>px>=q.x&&px<=q.x+q.w&&py>=q.y&&py<=q.y+q.h);const m=App.rack[App.sel];if(hit&&hit.fn){hit.fn();return;}
+ cv.addEventListener('pointerdown',e=>{e.preventDefault();ensure();cv.setPointerCapture(e.pointerId);const[px,py]=pt(e);const W=cv.width,H=cv.height,Ly=lay(W,H);const hit=(UI.hits||[]).find(q=>px>=q.x&&px<=q.x+q.w&&py>=q.y&&py<=q.y+q.h);const m=App.rack[App.sel];if(hit&&hit.fn){hit.fn();return;}if(hit&&hit.drag){drag={k:'hd',h:hit,px,py};hit.drag(px,py,1);return;}/* 장면이 준 끌기(샘플 조각 표식 등) */
   if(hit&&hit.chainPick&&UI.mode==='fx'){targetBrowser();return;}
   if(hit&&hit.modelPick&&UI.mode==='rack'){modelBrowser(App.sel);return;}
   if(hit&&hit.tabStep){tabStep(hit.tabStep);drag={k:'tabs',x0:px,acc:0};return;}if(hit&&hit.tab!=null){UI.page[UI.mode]=hit.tab;drag={k:'tabs',x0:px,acc:0};return;}
@@ -400,7 +400,7 @@ function bindLcd(){const cv=$('cv');let drag=null;const pt=e=>{const r=cv.getBou
    if(hit&&hit.dxsel!=null){UI.dxSel=hit.dxsel;return;}if(hit&&hit.dxop!=null){UI.dxOp=hit.dxop-1;const m=App.rack[App.sel];if(m){const pg=m.model.pages,cur=pg[Math.min(UI.page.rack,pg.length-1)];if(!cur||!cur[1]||!cur[1].some(k=>k&&k.includes('#'))){const k=pg.findIndex(p=>p[1]&&p[1].some(q=>q&&q.includes('#')));if(k>=0)UI.page.rack=k;}}renderPerf&&renderPerf();return;}if(hit&&hit.dxslider){drag={k:'dx',y0:py,h:hit};return;}
    if(hit&&hit.ctl){const[tp,k]=hit.ctl;const s=m.spec(k);if(!s)return;if(tp==='w'){const v=m.p[k]>=s.mx?s.mn:Math.round(m.p[k])+1;m.setP(k,v);m.preset=-1;return;}drag={k:'ctl',key:k,s,y0:py,n0:norm(s,m.p[k]),hh:hit.h};return;}
    if(py>=Ly.sy&&py<=Ly.sy+Ly.sh&&m.model.xy){drag={k:'xy',Ly};xyMove(m,px,py,Ly);}}});
- cv.addEventListener('pointermove',e=>{if(!drag)return;const[px,py]=pt(e);const m=App.rack[App.sel];
+ cv.addEventListener('pointermove',e=>{if(!drag)return;const[px,py]=pt(e);const m=App.rack[App.sel];if(drag.k==='hd'){drag.h.drag(px,py,0);drag.px=px;drag.py=py;return;}
   if(drag.k==='dev'){const st=cv.height*.2;const d=Math.trunc((px-drag.x0)/st);if(d){const C=chainOf(UI.ch);const dv=C.devs[UI.dv];const nb=C.devs[UI.dv+Math.sign(d)];if(dv&&nb&&dv.k===nb.k&&dv.k!=='inst'){devMove(UI.dv,Math.sign(d));drag.x0=px;}}return;}
   if(drag.k==='tabs'){const st=cv.width*.07;const d=Math.trunc((drag.x0-px)/st);if(d!==drag.acc){tabStep(d-drag.acc);drag.acc=d;}return;}
   if(drag.k==='pk'){const v=Math.max(0,Math.min(10,drag.v0+(drag.y0-py)/(cv.height*.28)*10));drag.f.set(drag.key,v);UI.kt=null;return;}
@@ -410,7 +410,7 @@ function bindLcd(){const cv=$('cv');let drag=null;const pt=e=>{const r=cv.getBou
   else if(drag.k==='ctl'){const n=drag.n0+(drag.y0-py)/(Math.max(drag.hh,cv.height*.25)*1.6);m.setP(drag.key,denorm(drag.s,n));m.preset=-1;}
   else if(drag.k==='dx'){const q=curItems()[UI.dxSel||0];if(q&&q.s){const n=1-(py-drag.h.y)/drag.h.h;q.set(denorm(q.s,n));}}
   else if(drag.k==='xy')xyMove(m,px,py,drag.Ly);});
- const up=()=>{if(drag&&drag.k==='ped'){clearTimeout(drag.lp);if(!drag.done)pbToggle(drag.f,drag.s);}drag=null;UI.touchXY=null;};cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);}
+ const up=()=>{if(drag&&drag.k==='hd'){const q=drag;drag=null;q.h.drag(q.px,q.py,2);return;}if(drag&&drag.k==='ped'){clearTimeout(drag.lp);if(!drag.done)pbToggle(drag.f,drag.s);}drag=null;UI.touchXY=null;};cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);}
 function xyMove(m,px,py,Ly){const x=Math.max(0,Math.min(1,(px-Ly.sx)/Ly.sw)),y=Math.max(0,Math.min(1,1-(py-Ly.sy)/Ly.sh));m.setXY(x,y);UI.touchXY={m,p:[x,y]};}
 /* ---------- chrome ---------- */
 /* 버튼 글자가 넘치면 글자 크기를 줄여 맞춘다(말줄임표로 자르지 않음) */
