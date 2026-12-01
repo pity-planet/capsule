@@ -1954,6 +1954,43 @@ HOOK.ep2={prep(S,p,k){k.e2tc=1-Math.exp(-2*Math.PI*Math.min(SR*.45,p.tone??8000)
    if(md<2){/* 서스펜스 앰프 스테레오 트레몰로(팬): 좌우 반대 위상 */L[i]=x*.7071*(1+dep*s);R[i]=x*.7071*(1-dep*s);}
    else{const g=1-dep*.5*(1+s);L[i]=R[i]=x*.7071*g;}}}};
 
+/* ---------------- flock (flk): capsule 오리지널, 실제 기기를 본뜨지 않음 ----------------
+   음 하나 = 새 10마리 떼. 새마다 음높이(센트)와 좌우 자리가 있고 떼를 지어 날아다닌다.
+   - 목표 자리: 새 i의 목표 = 화음 칸(chord)의 i번째 음 × perch + 저마다 떠도는 값 × (1 - cohesion)
+     cohesion이 높으면 한 음으로 꽉 모여 굵은 유니즌, 낮으면 반짝이는 무리 소리. perch를 올리면 화음 자리에 내려앉는다
+   - 떠돎(wander): 새마다 천천히 바뀌는 무작위 값(최대 ±4반음). 모드 휠(flock 화면에서 손가락 높이)이 cohesion을 올린다
+   - 날기: 목표를 용수철처럼 따라가며(agility = 걸리는 시간) 서로 6센트 안으로 붙으면 밀어낸다. 빨리 날수록 날갯짓(flap)으로 소리가 떨린다
+   - 처음에는 scatter만큼 흩어진 곳에서 날아 들어오고, 손을 떼면 흩어지며 사라진다
+   - 소리: 새마다 둥근 삼각파(사인에 가까움)와 polyBLEP 톱니를 feather로 섞고, tone 저역 통과. 좌우 자리는 spread
+   새 위치는 32표본마다 계산하고 주파수와 좌우 크기는 그 사이에 그대로 둔다 */
+const FLK_N=10,FLK_C=32;
+const FLK_CH=[[0],[0,1200],[0,700],[0,300,700],[0,400,700],[0,500,700],[0,200,300,500,700],[0,400,700,1100],[0,700,1200,1900]];
+function flkI(v,p){const N=FLK_N;v.x=new Float64Array(N);v.y=new Float64Array(N);v.vx=new Float64Array(N);v.vy=new Float64Array(N);v.wo=new Float64Array(N);v.wt=new Float64Array(N);v.yo=new Float64Array(N);
+ v.ph=new Float64Array(N);v.fp=new Float64Array(N);v.dt=new Float64Array(N);v.gl=new Float64Array(N);v.gr=new Float64Array(N);v.am=new Float64Array(N);
+ const sc=(p.sca??.5)*900;for(let i=0;i<N;i++){v.x[i]=(Math.random()*2-1)*sc;v.y[i]=Math.random()*2-1;v.ph[i]=Math.random();v.fp[i]=Math.random()*6.283;v.wt[i]=Math.random()*2-1;v.wo[i]=v.wt[i];}
+ v.cc=0;v.t=0;v.lm=0;v.ls=0;}
+function flkR(v,p,k,S){const env=tpA(v,k);if(env<0)return 0;const N=FLK_N;
+ if(v.cc--<=0){v.cc=FLK_C-1;const dt=FLK_C*ISR;const nt=tpN(v,p,k,S);const f0=mtof(nt);
+  const coh=v.rel?0:Math.max(p.coh??.5,Math.min(1,S.mw||0)),wnd=(p.wnd??.4)*(v.rel?2.2:1),per=p.per??.6;const CH=FLK_CH[Math.max(0,Math.min(FLK_CH.length-1,Math.round(p.chd??0)))];
+  const tau=.03+(p.agl??.4)*1.2,kk=1/(tau*tau),damp=2/tau,spr=p.spr??.7;
+  for(let i=0;i<N;i++){if(Math.random()<dt*(.6+wnd*2)){v.wt[i]=Math.random()*2-1;}v.wo[i]+=(v.wt[i]-v.wo[i])*Math.min(1,dt*1.5);
+   const tx=CH[i%CH.length]*per+v.wo[i]*wnd*400*(1-coh);let ax=(tx-v.x[i])*kk-v.vx[i]*damp;
+   for(let j=0;j<N;j++){if(j===i)continue;const d=v.x[i]-v.x[j];if(d>-6&&d<6)ax+=(d>=0?1:-1)*(6-Math.abs(d))*kk*.8;}
+   v.vx[i]+=ax*dt;v.x[i]+=v.vx[i]*dt;if(v.x[i]>3600)v.x[i]=3600;if(v.x[i]<-3600)v.x[i]=-3600;
+   const ty=((i/(N-1))*2-1)*spr*(.35+.65*(1-coh))+v.wo[(i+3)%N]*.4*wnd;v.vy[i]+=((ty-v.y[i])*kk*.5-v.vy[i]*damp)*dt;v.y[i]=Math.max(-1,Math.min(1,v.y[i]+v.vy[i]*dt));
+   const f=f0*Math.pow(2,v.x[i]/1200);v.dt[i]=f<SR*.45?f*ISR:0;
+   const sp=Math.min(1,Math.abs(v.vx[i])/1500);v.fp[i]+=dt*(4+sp*14)*6.283;v.am[i]=1-(p.flp??.3)*sp*(.5+.5*Math.sin(v.fp[i]));
+   const pn=v.y[i];v.gl[i]=Math.cos((pn+1)*Math.PI/4);v.gr[i]=Math.sin((pn+1)*Math.PI/4);}
+  v.fc=1-Math.exp(-2*Math.PI*Math.min(SR*.45,250*Math.pow(2,(p.ton??.6)*6.5)*(.7+.6*v.vel))*ISR);}
+ const fth=p.fth??.35;let L=0,R=0;
+ for(let i=0;i<N;i++){const d=v.dt[i];if(!d)continue;let ph=v.ph[i]+d;if(ph>=1)ph-=1;v.ph[i]=ph;
+  /* 둥근 삼각파 */const tr=1-4*Math.abs(ph-.5);const si=tr*(1.5-.5*tr*tr);
+  /* polyBLEP 톱니 */let sw=2*ph-1;if(ph<d){const t=ph/d;sw-=t+t-t*t-1;}else if(ph>1-d){const t=(ph-1)/d;sw-=t*t+t+t+1;}
+  const s=(si*(1-fth)+sw*fth*.8)*v.am[i];L+=s*v.gl[i];R+=s*v.gr[i];}
+ const mid=(L+R)*.5,sd=(L-R)*.5;v.lm+=(mid-v.lm)*v.fc;v.ls+=(sd-v.ls)*v.fc;
+ const g=env*tpVel(v)*.2;v.sd=v.ls*g;v.t+=ISR;return v.lm*g;}
+Object.assign(ENG,{flk:[flkI,flkR]});POLY.flk=8;
+
 /* ===== 이펙트 DSP 공용 부품 (워크릿) =====
  이 폴더의 fx_*.js가 함께 쓴다. 이름 앞에 Fz를 붙여 엔진 파일과 겹치지 않게 한다.
  FXM 모드 클래스 규약: constructor(){this.p={...}} / msg(m) / run(iL,iR,L,R,n)
@@ -3399,6 +3436,36 @@ function opdR(v,p,k,S){const e=v.env.tick(k.ae);if(v.env.st===0){v.dead=true;ret
 HOOK.opd={post(S,p,k,L,R,n){const g=Math.pow(10,(p.gain||0)/20),q=Math.pow(2,cl(p.bits??16,4,16)-1),cut=p.cut??18000;if(!S.opdF)S.opdF=[new SVF(),new SVF()];const F=S.opdF,G=gtan(cut),K=2-2*(p.res||0)*.98;
  for(let i=0;i<n;i++){let a=L[i]*g,b=R[i]*g;if(q<32767){a=Math.round(a*q)/q;b=Math.round(b*q)/q;}if(cut<17500){F[0].run(a,G,K);F[1].run(b,G,K);a=F[0].lp;b=F[1].lp;}L[i]=a;R[i]=b;}}};
 Object.assign(ENG,{opd:[opdI,opdR,opdRel,null]});POLY.opd=16;
+
+/* ---------------- orbit (orb): capsule 오리지널, 실제 기기를 본뜨지 않음 ----------------
+   누른 음 하나 = 태양을 도는 행성 하나. 행성이 정해진 자리(달)를 지날 때마다 종 같은 소리가 울린다.
+   - 궤도 크기: 세기가 셀수록(정원처럼 화면에서는 태양에 가까이 누를수록) 작은 궤도. 반지름 r = 1.3 - 세기
+   - 공전 주기: 케플러 제3법칙 T ∝ r^1.5. period 노브가 가운데 궤도(세기 0.65)의 주기(박자 1/4 – 8)
+     lock을 켜면 주기를 16분음표 배수로 맞춘다(행성끼리 박자가 어긋나지 않음)
+   - 타원(ellipse): 이심률 e. 행성은 근일점(맨 위, 울리는 선)에서 빠르고 멀리서 느리다(케플러 제2법칙).
+     moons가 2 이상이면 한 바퀴에 여러 번 울리고, 타원이면 그 사이 간격이 고르지 않아 저절로 스윙이 생긴다
+     위치는 평균 근점 이각 M = 2πt/T에서 케플러 방정식 E - e·sinE = M을 뉴턴법으로 풀어 참 근점 이각 θ를 얻는다
+   - 울림: 2연산자 FM 종(metal = 변조 비율·세기), ring = 울림 길이. 왼쪽·오른쪽은 궤도 위치(sinθ)
+   - 허밍(hum): 행성이 내는 사인 음. 듣는 사람이 아래에 있다고 보고 다가오면 올라가고 멀어지면 내려간다(도플러, doppler)
+   행성 위치는 32표본마다 계산하므로 울림 시각 오차는 0.7ms 이하 */
+const ORB_C=32;
+function orbI(v,p){v.t=0;v.cc=0;v.cnt=-1;v.pg=[];v.hp=0;v.th=0;v.rs=(Math.random()*4294967295)|0;v.T=1;v.e=0;}
+function orbKep(M,e){let E=e<.8?M:Math.PI;for(let i=0;i<6;i++){const f=E-e*Math.sin(E)-M;E-=f/(1-e*Math.cos(E));}return 2*Math.atan2(Math.sqrt(1+e)*Math.sin(E/2),Math.sqrt(1-e)*Math.cos(E/2));}
+/* 주기(초): 화면과 같은 식(garden.js 쪽 orbT와 같게 유지) */
+function orbPeriod(p,vel){const bpm=p.bpm||120,beat=60/bpm;const r=Math.max(.25,1.3-vel);let T=beat*Math.pow(2,-2+(p.per??.5)*5)*Math.pow(r/.65,1.5);if((p.lck??1)>.5){const q=beat/4;T=Math.max(q,Math.round(T/q)*q);}return T;}
+function orbPing(v,p,f,amp,pan){if(v.pg.length>=6)v.pg.shift();const mt=p.mtl??.35;const ratio=1.4+Math.round(mt*6)*.5+(mt>.85?.07:0);const ring=.05*Math.pow(2,(p.rng??.5)*6);
+ v.pg.push({c:Math.random(),m:Math.random(),f,fr:f*ratio,a:amp,ix:1+mt*7,d:Math.exp(-6.9/(ring*SR)),di:Math.exp(-6.9/(ring*.35*SR)),pl:Math.cos((pan+1)*Math.PI/4),pr:Math.sin((pan+1)*Math.PI/4)});}
+function orbR(v,p,k,S){const env=tpA(v,k);if(env<0)return 0;
+ if(v.cc--<=0){v.cc=ORB_C-1;const nt=tpN(v,p,k,S);v.f=mtof(nt);
+  v.T=orbPeriod(p,v.vel);v.e=Math.min(.85,p.ecc??.2);const orbits=Math.floor(v.t/v.T),M=2*Math.PI*(v.t/v.T-orbits);const th=orbKep(M,v.e);v.th=th;
+  const mo=Math.max(1,Math.min(4,Math.round(p.mon??1)));const idx=orbits*mo+Math.floor(((th+2*Math.PI)%(2*Math.PI))*mo/(2*Math.PI)+1e-9);
+  /* 손을 떼면 더 울리지 않는다 */if(idx>v.cnt&&!v.rel){const kk=idx%mo;orbPing(v,p,v.f*(kk&&mo>2&&kk%2?2:1),(kk?.62:1)*tpVel(v),Math.sin(th));}v.cnt=Math.max(v.cnt,idx);
+  /* 도플러: 아래에서 듣는다. 위아래 속도 성분 ∝ -sinθ·(가까울수록 빠름) */const sp=(1+v.e*Math.cos(th))/Math.sqrt(1-v.e*v.e);v.dop=1+(p.dop??.3)*.025*Math.sin(th)*sp;v.hg=(.75-.25*Math.cos(th));}
+ let l=0,r=0;for(let i=v.pg.length-1;i>=0;i--){const q=v.pg[i];q.m+=q.fr*ISR;if(q.m>=1)q.m-=1;q.c+=q.f*ISR;if(q.c>=1)q.c-=1;const s=Math.sin(2*Math.PI*(q.c+q.ix*.16*Math.sin(2*Math.PI*q.m)))*q.a;q.a*=q.d;q.ix*=q.di;l+=s*q.pl;r+=s*q.pr;if(q.a<1e-5)v.pg.splice(i,1);}
+ const hum=p.hum??.15;let hm=0;if(hum>0){v.hp+=v.f*v.dop*ISR;if(v.hp>=1)v.hp-=1;hm=Math.sin(2*Math.PI*v.hp)*hum*.35*v.hg*env;}
+ v.t+=ISR;const g=.8;v.sd=(l-r)*.5*g;let out=((l+r)*.5+hm)*g;
+ if(v.rel&&!v.pg.length&&env<.02)v.dead=true;return out;}
+Object.assign(ENG,{orb:[orbI,orbR]});POLY.orb=8;
 
 /* ---------------- Sequential Prophet-5 Rev 3 (p5) ----------------
    기준: Sequential Prophet-5 Users Guide(2020, Rev4 재발매판, Rev3 모드 설명 포함), sdiy.info Prophet-5 항목(Rev3 부품표: CEM3340 VCO, CEM3320 VCF, CEM3310 EG, CA3280 VCA)

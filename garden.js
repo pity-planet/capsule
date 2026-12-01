@@ -13,7 +13,9 @@ function gdnPetal(p,k,age,vel){const N=12,grow=gdnGrow(p),lif=p.lif??.6,life=lif
  const tilt=(p.tlt??.45)*2-((vel??.8)-.6)*.6;let a=Math.min(1,u/rise)*Math.exp(-u/(life/(1+.18*k)));a*=Math.pow(k,-tilt*2.2*.5);if(k%2===0)a*=1-(p.shp??0)*.92;return a;}
 function gdnX(n){/* 음 → 칸 가운데(0–1). 스케일 밖 음은 가장 가까운 칸 */let best=0,bd=1e9;for(let i=0;i<GDN_COLS;i++){const d=Math.abs(scaleNote(i,App.oct*12)-n);if(d<bd){bd=d;best=i;}}
  if(bd>6){const o=Math.round((n-scaleNote(7,App.oct*12))/12)*12;return gdnX(n-o);}return(best+.5)/GDN_COLS;}
-function gardenBuild(s,W,H){const cv=h('canvas');cv.id='scv';cv.dataset.gdn=1;cv.width=W*2;cv.height=H*2;cv.style.cssText='left:0;top:0;width:100%;height:100%';cv.setAttribute('role','img');cv.setAttribute('aria-label','garden: tap to plant a note, raise for wind, release to scatter pollen');s.appendChild(cv);}
+/* 오리지널 악기 전용 화면 목록. 모델의 surf 이름으로 찾는다: build 없이 캔버스 하나, touch(누름·끌기), up(뗌), has(이 손가락이 내 것인지), draw(매 프레임), bar(바에 붙일 버튼 html), label(화면 읽기용 설명) */
+const SURF={},SFA={};/* SFA: 전용 화면 바 버튼 동작 */
+function surfCanvas(s,W,H,name){const cv=h('canvas');cv.id='scv';cv.dataset.surf=name;cv.width=W*2;cv.height=H*2;cv.style.cssText='left:0;top:0;width:100%;height:100%';cv.setAttribute('role','img');cv.setAttribute('aria-label',SURF[name].label||name);s.appendChild(cv);}
 function gdnMw(m){let w=0;GDN.t.forEach(q=>{w=Math.max(w,q.w||0);});m.node.port.postMessage({t:'mw',v:w});}
 function gardenTouch(st,cv,x,y,first,m){const deg=Math.min(GDN_COLS-1,Math.floor(x*GDN_COLS));const n=scaleNote(deg,App.oct*12);let q=GDN.t.get(st.id);const now=performance.now()/1000;
  if(!q){const v=.35+(1-y)*.65;q={n,v,y0:y,w:0,pl:null};GDN.t.set(st.id,q);m.live(n,v,true);q.pl={x:(deg+.5)/GDN_COLS,y,n,v,t0:now,te:null,seed:Math.random()*9,big:1};GDN.pl.push(q.pl);}
@@ -48,3 +50,5 @@ SCN.bloom=c=>{const{g,x,y,w,h,m,t}=c;const P=m.p;g.strokeStyle='#2a2a2a';g.lineW
   for(let k=1;k<=12;k++){const a=gdnPetal(P,k,e.age,e.v);if(a<.01)continue;const an=-Math.PI/2+(k-1)/12*Math.PI*2+Math.sin(t*2+k)*.06*wind;g.strokeStyle=k===1?'#ff6c30':LC[k%4];g.lineWidth=k===1?2.2:1.2;g.beginPath();g.moveTo(px+Math.cos(an)*R*.2,py+Math.sin(an)*R*.2);g.lineTo(px+Math.cos(an)*R*(.35+Math.sqrt(a)*.9),py+Math.sin(an)*R*(.35+Math.sqrt(a)*.9));g.stroke();}
   g.fillStyle='#ff6c30';Ci(g,px,py,R*.12,1);g.globalAlpha=1;});
  T_(g,'grow '+gdnGrow(P).toFixed(2)+' s',x+w*.02,y+h*.95,h*.045,'#7a7a7a');T_(g,'bloom · capsule original',x+w*.98,y+h*.95,h*.045,'#7a7a7a','right');};
+
+SURF.garden={touch:gardenTouch,up:gardenUp,has:id=>GDN.t.has(id),draw:drawGarden,label:'garden: tap to plant a note, raise for wind, release to scatter pollen'};

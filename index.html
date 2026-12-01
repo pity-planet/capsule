@@ -2218,6 +2218,43 @@ HOOK.ep2={prep(S,p,k){k.e2tc=1-Math.exp(-2*Math.PI*Math.min(SR*.45,p.tone??8000)
    if(md<2){/* 서스펜스 앰프 스테레오 트레몰로(팬): 좌우 반대 위상 */L[i]=x*.7071*(1+dep*s);R[i]=x*.7071*(1-dep*s);}
    else{const g=1-dep*.5*(1+s);L[i]=R[i]=x*.7071*g;}}}};
 
+/* ---------------- flock (flk): capsule 오리지널, 실제 기기를 본뜨지 않음 ----------------
+   음 하나 = 새 10마리 떼. 새마다 음높이(센트)와 좌우 자리가 있고 떼를 지어 날아다닌다.
+   - 목표 자리: 새 i의 목표 = 화음 칸(chord)의 i번째 음 × perch + 저마다 떠도는 값 × (1 - cohesion)
+     cohesion이 높으면 한 음으로 꽉 모여 굵은 유니즌, 낮으면 반짝이는 무리 소리. perch를 올리면 화음 자리에 내려앉는다
+   - 떠돎(wander): 새마다 천천히 바뀌는 무작위 값(최대 ±4반음). 모드 휠(flock 화면에서 손가락 높이)이 cohesion을 올린다
+   - 날기: 목표를 용수철처럼 따라가며(agility = 걸리는 시간) 서로 6센트 안으로 붙으면 밀어낸다. 빨리 날수록 날갯짓(flap)으로 소리가 떨린다
+   - 처음에는 scatter만큼 흩어진 곳에서 날아 들어오고, 손을 떼면 흩어지며 사라진다
+   - 소리: 새마다 둥근 삼각파(사인에 가까움)와 polyBLEP 톱니를 feather로 섞고, tone 저역 통과. 좌우 자리는 spread
+   새 위치는 32표본마다 계산하고 주파수와 좌우 크기는 그 사이에 그대로 둔다 */
+const FLK_N=10,FLK_C=32;
+const FLK_CH=[[0],[0,1200],[0,700],[0,300,700],[0,400,700],[0,500,700],[0,200,300,500,700],[0,400,700,1100],[0,700,1200,1900]];
+function flkI(v,p){const N=FLK_N;v.x=new Float64Array(N);v.y=new Float64Array(N);v.vx=new Float64Array(N);v.vy=new Float64Array(N);v.wo=new Float64Array(N);v.wt=new Float64Array(N);v.yo=new Float64Array(N);
+ v.ph=new Float64Array(N);v.fp=new Float64Array(N);v.dt=new Float64Array(N);v.gl=new Float64Array(N);v.gr=new Float64Array(N);v.am=new Float64Array(N);
+ const sc=(p.sca??.5)*900;for(let i=0;i<N;i++){v.x[i]=(Math.random()*2-1)*sc;v.y[i]=Math.random()*2-1;v.ph[i]=Math.random();v.fp[i]=Math.random()*6.283;v.wt[i]=Math.random()*2-1;v.wo[i]=v.wt[i];}
+ v.cc=0;v.t=0;v.lm=0;v.ls=0;}
+function flkR(v,p,k,S){const env=tpA(v,k);if(env<0)return 0;const N=FLK_N;
+ if(v.cc--<=0){v.cc=FLK_C-1;const dt=FLK_C*ISR;const nt=tpN(v,p,k,S);const f0=mtof(nt);
+  const coh=v.rel?0:Math.max(p.coh??.5,Math.min(1,S.mw||0)),wnd=(p.wnd??.4)*(v.rel?2.2:1),per=p.per??.6;const CH=FLK_CH[Math.max(0,Math.min(FLK_CH.length-1,Math.round(p.chd??0)))];
+  const tau=.03+(p.agl??.4)*1.2,kk=1/(tau*tau),damp=2/tau,spr=p.spr??.7;
+  for(let i=0;i<N;i++){if(Math.random()<dt*(.6+wnd*2)){v.wt[i]=Math.random()*2-1;}v.wo[i]+=(v.wt[i]-v.wo[i])*Math.min(1,dt*1.5);
+   const tx=CH[i%CH.length]*per+v.wo[i]*wnd*400*(1-coh);let ax=(tx-v.x[i])*kk-v.vx[i]*damp;
+   for(let j=0;j<N;j++){if(j===i)continue;const d=v.x[i]-v.x[j];if(d>-6&&d<6)ax+=(d>=0?1:-1)*(6-Math.abs(d))*kk*.8;}
+   v.vx[i]+=ax*dt;v.x[i]+=v.vx[i]*dt;if(v.x[i]>3600)v.x[i]=3600;if(v.x[i]<-3600)v.x[i]=-3600;
+   const ty=((i/(N-1))*2-1)*spr*(.35+.65*(1-coh))+v.wo[(i+3)%N]*.4*wnd;v.vy[i]+=((ty-v.y[i])*kk*.5-v.vy[i]*damp)*dt;v.y[i]=Math.max(-1,Math.min(1,v.y[i]+v.vy[i]*dt));
+   const f=f0*Math.pow(2,v.x[i]/1200);v.dt[i]=f<SR*.45?f*ISR:0;
+   const sp=Math.min(1,Math.abs(v.vx[i])/1500);v.fp[i]+=dt*(4+sp*14)*6.283;v.am[i]=1-(p.flp??.3)*sp*(.5+.5*Math.sin(v.fp[i]));
+   const pn=v.y[i];v.gl[i]=Math.cos((pn+1)*Math.PI/4);v.gr[i]=Math.sin((pn+1)*Math.PI/4);}
+  v.fc=1-Math.exp(-2*Math.PI*Math.min(SR*.45,250*Math.pow(2,(p.ton??.6)*6.5)*(.7+.6*v.vel))*ISR);}
+ const fth=p.fth??.35;let L=0,R=0;
+ for(let i=0;i<N;i++){const d=v.dt[i];if(!d)continue;let ph=v.ph[i]+d;if(ph>=1)ph-=1;v.ph[i]=ph;
+  /* 둥근 삼각파 */const tr=1-4*Math.abs(ph-.5);const si=tr*(1.5-.5*tr*tr);
+  /* polyBLEP 톱니 */let sw=2*ph-1;if(ph<d){const t=ph/d;sw-=t+t-t*t-1;}else if(ph>1-d){const t=(ph-1)/d;sw-=t*t+t+t+1;}
+  const s=(si*(1-fth)+sw*fth*.8)*v.am[i];L+=s*v.gl[i];R+=s*v.gr[i];}
+ const mid=(L+R)*.5,sd=(L-R)*.5;v.lm+=(mid-v.lm)*v.fc;v.ls+=(sd-v.ls)*v.fc;
+ const g=env*tpVel(v)*.2;v.sd=v.ls*g;v.t+=ISR;return v.lm*g;}
+Object.assign(ENG,{flk:[flkI,flkR]});POLY.flk=8;
+
 /* ===== 이펙트 DSP 공용 부품 (워크릿) =====
  이 폴더의 fx_*.js가 함께 쓴다. 이름 앞에 Fz를 붙여 엔진 파일과 겹치지 않게 한다.
  FXM 모드 클래스 규약: constructor(){this.p={...}} / msg(m) / run(iL,iR,L,R,n)
@@ -3663,6 +3700,36 @@ function opdR(v,p,k,S){const e=v.env.tick(k.ae);if(v.env.st===0){v.dead=true;ret
 HOOK.opd={post(S,p,k,L,R,n){const g=Math.pow(10,(p.gain||0)/20),q=Math.pow(2,cl(p.bits??16,4,16)-1),cut=p.cut??18000;if(!S.opdF)S.opdF=[new SVF(),new SVF()];const F=S.opdF,G=gtan(cut),K=2-2*(p.res||0)*.98;
  for(let i=0;i<n;i++){let a=L[i]*g,b=R[i]*g;if(q<32767){a=Math.round(a*q)/q;b=Math.round(b*q)/q;}if(cut<17500){F[0].run(a,G,K);F[1].run(b,G,K);a=F[0].lp;b=F[1].lp;}L[i]=a;R[i]=b;}}};
 Object.assign(ENG,{opd:[opdI,opdR,opdRel,null]});POLY.opd=16;
+
+/* ---------------- orbit (orb): capsule 오리지널, 실제 기기를 본뜨지 않음 ----------------
+   누른 음 하나 = 태양을 도는 행성 하나. 행성이 정해진 자리(달)를 지날 때마다 종 같은 소리가 울린다.
+   - 궤도 크기: 세기가 셀수록(정원처럼 화면에서는 태양에 가까이 누를수록) 작은 궤도. 반지름 r = 1.3 - 세기
+   - 공전 주기: 케플러 제3법칙 T ∝ r^1.5. period 노브가 가운데 궤도(세기 0.65)의 주기(박자 1/4 – 8)
+     lock을 켜면 주기를 16분음표 배수로 맞춘다(행성끼리 박자가 어긋나지 않음)
+   - 타원(ellipse): 이심률 e. 행성은 근일점(맨 위, 울리는 선)에서 빠르고 멀리서 느리다(케플러 제2법칙).
+     moons가 2 이상이면 한 바퀴에 여러 번 울리고, 타원이면 그 사이 간격이 고르지 않아 저절로 스윙이 생긴다
+     위치는 평균 근점 이각 M = 2πt/T에서 케플러 방정식 E - e·sinE = M을 뉴턴법으로 풀어 참 근점 이각 θ를 얻는다
+   - 울림: 2연산자 FM 종(metal = 변조 비율·세기), ring = 울림 길이. 왼쪽·오른쪽은 궤도 위치(sinθ)
+   - 허밍(hum): 행성이 내는 사인 음. 듣는 사람이 아래에 있다고 보고 다가오면 올라가고 멀어지면 내려간다(도플러, doppler)
+   행성 위치는 32표본마다 계산하므로 울림 시각 오차는 0.7ms 이하 */
+const ORB_C=32;
+function orbI(v,p){v.t=0;v.cc=0;v.cnt=-1;v.pg=[];v.hp=0;v.th=0;v.rs=(Math.random()*4294967295)|0;v.T=1;v.e=0;}
+function orbKep(M,e){let E=e<.8?M:Math.PI;for(let i=0;i<6;i++){const f=E-e*Math.sin(E)-M;E-=f/(1-e*Math.cos(E));}return 2*Math.atan2(Math.sqrt(1+e)*Math.sin(E/2),Math.sqrt(1-e)*Math.cos(E/2));}
+/* 주기(초): 화면과 같은 식(garden.js 쪽 orbT와 같게 유지) */
+function orbPeriod(p,vel){const bpm=p.bpm||120,beat=60/bpm;const r=Math.max(.25,1.3-vel);let T=beat*Math.pow(2,-2+(p.per??.5)*5)*Math.pow(r/.65,1.5);if((p.lck??1)>.5){const q=beat/4;T=Math.max(q,Math.round(T/q)*q);}return T;}
+function orbPing(v,p,f,amp,pan){if(v.pg.length>=6)v.pg.shift();const mt=p.mtl??.35;const ratio=1.4+Math.round(mt*6)*.5+(mt>.85?.07:0);const ring=.05*Math.pow(2,(p.rng??.5)*6);
+ v.pg.push({c:Math.random(),m:Math.random(),f,fr:f*ratio,a:amp,ix:1+mt*7,d:Math.exp(-6.9/(ring*SR)),di:Math.exp(-6.9/(ring*.35*SR)),pl:Math.cos((pan+1)*Math.PI/4),pr:Math.sin((pan+1)*Math.PI/4)});}
+function orbR(v,p,k,S){const env=tpA(v,k);if(env<0)return 0;
+ if(v.cc--<=0){v.cc=ORB_C-1;const nt=tpN(v,p,k,S);v.f=mtof(nt);
+  v.T=orbPeriod(p,v.vel);v.e=Math.min(.85,p.ecc??.2);const orbits=Math.floor(v.t/v.T),M=2*Math.PI*(v.t/v.T-orbits);const th=orbKep(M,v.e);v.th=th;
+  const mo=Math.max(1,Math.min(4,Math.round(p.mon??1)));const idx=orbits*mo+Math.floor(((th+2*Math.PI)%(2*Math.PI))*mo/(2*Math.PI)+1e-9);
+  /* 손을 떼면 더 울리지 않는다 */if(idx>v.cnt&&!v.rel){const kk=idx%mo;orbPing(v,p,v.f*(kk&&mo>2&&kk%2?2:1),(kk?.62:1)*tpVel(v),Math.sin(th));}v.cnt=Math.max(v.cnt,idx);
+  /* 도플러: 아래에서 듣는다. 위아래 속도 성분 ∝ -sinθ·(가까울수록 빠름) */const sp=(1+v.e*Math.cos(th))/Math.sqrt(1-v.e*v.e);v.dop=1+(p.dop??.3)*.025*Math.sin(th)*sp;v.hg=(.75-.25*Math.cos(th));}
+ let l=0,r=0;for(let i=v.pg.length-1;i>=0;i--){const q=v.pg[i];q.m+=q.fr*ISR;if(q.m>=1)q.m-=1;q.c+=q.f*ISR;if(q.c>=1)q.c-=1;const s=Math.sin(2*Math.PI*(q.c+q.ix*.16*Math.sin(2*Math.PI*q.m)))*q.a;q.a*=q.d;q.ix*=q.di;l+=s*q.pl;r+=s*q.pr;if(q.a<1e-5)v.pg.splice(i,1);}
+ const hum=p.hum??.15;let hm=0;if(hum>0){v.hp+=v.f*v.dop*ISR;if(v.hp>=1)v.hp-=1;hm=Math.sin(2*Math.PI*v.hp)*hum*.35*v.hg*env;}
+ v.t+=ISR;const g=.8;v.sd=(l-r)*.5*g;let out=((l+r)*.5+hm)*g;
+ if(v.rel&&!v.pg.length&&env<.02)v.dead=true;return out;}
+Object.assign(ENG,{orb:[orbI,orbR]});POLY.orb=8;
 
 /* ---------------- Sequential Prophet-5 Rev 3 (p5) ----------------
    기준: Sequential Prophet-5 Users Guide(2020, Rev4 재발매판, Rev3 모드 설명 포함), sdiy.info Prophet-5 항목(Rev3 부품표: CEM3340 VCO, CEM3320 VCF, CEM3310 EG, CA3280 VCA)
@@ -8250,6 +8317,43 @@ HOOK.ep2={prep(S,p,k){k.e2tc=1-Math.exp(-2*Math.PI*Math.min(SR*.45,p.tone??8000)
    if(md<2){/* 서스펜스 앰프 스테레오 트레몰로(팬): 좌우 반대 위상 */L[i]=x*.7071*(1+dep*s);R[i]=x*.7071*(1-dep*s);}
    else{const g=1-dep*.5*(1+s);L[i]=R[i]=x*.7071*g;}}}};
 
+/* ---------------- flock (flk): capsule 오리지널, 실제 기기를 본뜨지 않음 ----------------
+   음 하나 = 새 10마리 떼. 새마다 음높이(센트)와 좌우 자리가 있고 떼를 지어 날아다닌다.
+   - 목표 자리: 새 i의 목표 = 화음 칸(chord)의 i번째 음 × perch + 저마다 떠도는 값 × (1 - cohesion)
+     cohesion이 높으면 한 음으로 꽉 모여 굵은 유니즌, 낮으면 반짝이는 무리 소리. perch를 올리면 화음 자리에 내려앉는다
+   - 떠돎(wander): 새마다 천천히 바뀌는 무작위 값(최대 ±4반음). 모드 휠(flock 화면에서 손가락 높이)이 cohesion을 올린다
+   - 날기: 목표를 용수철처럼 따라가며(agility = 걸리는 시간) 서로 6센트 안으로 붙으면 밀어낸다. 빨리 날수록 날갯짓(flap)으로 소리가 떨린다
+   - 처음에는 scatter만큼 흩어진 곳에서 날아 들어오고, 손을 떼면 흩어지며 사라진다
+   - 소리: 새마다 둥근 삼각파(사인에 가까움)와 polyBLEP 톱니를 feather로 섞고, tone 저역 통과. 좌우 자리는 spread
+   새 위치는 32표본마다 계산하고 주파수와 좌우 크기는 그 사이에 그대로 둔다 */
+const FLK_N=10,FLK_C=32;
+const FLK_CH=[[0],[0,1200],[0,700],[0,300,700],[0,400,700],[0,500,700],[0,200,300,500,700],[0,400,700,1100],[0,700,1200,1900]];
+function flkI(v,p){const N=FLK_N;v.x=new Float64Array(N);v.y=new Float64Array(N);v.vx=new Float64Array(N);v.vy=new Float64Array(N);v.wo=new Float64Array(N);v.wt=new Float64Array(N);v.yo=new Float64Array(N);
+ v.ph=new Float64Array(N);v.fp=new Float64Array(N);v.dt=new Float64Array(N);v.gl=new Float64Array(N);v.gr=new Float64Array(N);v.am=new Float64Array(N);
+ const sc=(p.sca??.5)*900;for(let i=0;i<N;i++){v.x[i]=(Math.random()*2-1)*sc;v.y[i]=Math.random()*2-1;v.ph[i]=Math.random();v.fp[i]=Math.random()*6.283;v.wt[i]=Math.random()*2-1;v.wo[i]=v.wt[i];}
+ v.cc=0;v.t=0;v.lm=0;v.ls=0;}
+function flkR(v,p,k,S){const env=tpA(v,k);if(env<0)return 0;const N=FLK_N;
+ if(v.cc--<=0){v.cc=FLK_C-1;const dt=FLK_C*ISR;const nt=tpN(v,p,k,S);const f0=mtof(nt);
+  const coh=v.rel?0:Math.max(p.coh??.5,Math.min(1,S.mw||0)),wnd=(p.wnd??.4)*(v.rel?2.2:1),per=p.per??.6;const CH=FLK_CH[Math.max(0,Math.min(FLK_CH.length-1,Math.round(p.chd??0)))];
+  const tau=.03+(p.agl??.4)*1.2,kk=1/(tau*tau),damp=2/tau,spr=p.spr??.7;
+  for(let i=0;i<N;i++){if(Math.random()<dt*(.6+wnd*2)){v.wt[i]=Math.random()*2-1;}v.wo[i]+=(v.wt[i]-v.wo[i])*Math.min(1,dt*1.5);
+   const tx=CH[i%CH.length]*per+v.wo[i]*wnd*400*(1-coh);let ax=(tx-v.x[i])*kk-v.vx[i]*damp;
+   for(let j=0;j<N;j++){if(j===i)continue;const d=v.x[i]-v.x[j];if(d>-6&&d<6)ax+=(d>=0?1:-1)*(6-Math.abs(d))*kk*.8;}
+   v.vx[i]+=ax*dt;v.x[i]+=v.vx[i]*dt;if(v.x[i]>3600)v.x[i]=3600;if(v.x[i]<-3600)v.x[i]=-3600;
+   const ty=((i/(N-1))*2-1)*spr*(.35+.65*(1-coh))+v.wo[(i+3)%N]*.4*wnd;v.vy[i]+=((ty-v.y[i])*kk*.5-v.vy[i]*damp)*dt;v.y[i]=Math.max(-1,Math.min(1,v.y[i]+v.vy[i]*dt));
+   const f=f0*Math.pow(2,v.x[i]/1200);v.dt[i]=f<SR*.45?f*ISR:0;
+   const sp=Math.min(1,Math.abs(v.vx[i])/1500);v.fp[i]+=dt*(4+sp*14)*6.283;v.am[i]=1-(p.flp??.3)*sp*(.5+.5*Math.sin(v.fp[i]));
+   const pn=v.y[i];v.gl[i]=Math.cos((pn+1)*Math.PI/4);v.gr[i]=Math.sin((pn+1)*Math.PI/4);}
+  v.fc=1-Math.exp(-2*Math.PI*Math.min(SR*.45,250*Math.pow(2,(p.ton??.6)*6.5)*(.7+.6*v.vel))*ISR);}
+ const fth=p.fth??.35;let L=0,R=0;
+ for(let i=0;i<N;i++){const d=v.dt[i];if(!d)continue;let ph=v.ph[i]+d;if(ph>=1)ph-=1;v.ph[i]=ph;
+  /* 둥근 삼각파 */const tr=1-4*Math.abs(ph-.5);const si=tr*(1.5-.5*tr*tr);
+  /* polyBLEP 톱니 */let sw=2*ph-1;if(ph<d){const t=ph/d;sw-=t+t-t*t-1;}else if(ph>1-d){const t=(ph-1)/d;sw-=t*t+t+t+1;}
+  const s=(si*(1-fth)+sw*fth*.8)*v.am[i];L+=s*v.gl[i];R+=s*v.gr[i];}
+ const mid=(L+R)*.5,sd=(L-R)*.5;v.lm+=(mid-v.lm)*v.fc;v.ls+=(sd-v.ls)*v.fc;
+ const g=env*tpVel(v)*.2;v.sd=v.ls*g;v.t+=ISR;return v.lm*g;}
+Object.assign(ENG,{flk:[flkI,flkR]});POLY.flk=8;
+
 /* ===== 이펙트 DSP 공용 부품 (워크릿) =====
  이 폴더의 fx_*.js가 함께 쓴다. 이름 앞에 Fz를 붙여 엔진 파일과 겹치지 않게 한다.
  FXM 모드 클래스 규약: constructor(){this.p={...}} / msg(m) / run(iL,iR,L,R,n)
@@ -9695,6 +9799,36 @@ function opdR(v,p,k,S){const e=v.env.tick(k.ae);if(v.env.st===0){v.dead=true;ret
 HOOK.opd={post(S,p,k,L,R,n){const g=Math.pow(10,(p.gain||0)/20),q=Math.pow(2,cl(p.bits??16,4,16)-1),cut=p.cut??18000;if(!S.opdF)S.opdF=[new SVF(),new SVF()];const F=S.opdF,G=gtan(cut),K=2-2*(p.res||0)*.98;
  for(let i=0;i<n;i++){let a=L[i]*g,b=R[i]*g;if(q<32767){a=Math.round(a*q)/q;b=Math.round(b*q)/q;}if(cut<17500){F[0].run(a,G,K);F[1].run(b,G,K);a=F[0].lp;b=F[1].lp;}L[i]=a;R[i]=b;}}};
 Object.assign(ENG,{opd:[opdI,opdR,opdRel,null]});POLY.opd=16;
+
+/* ---------------- orbit (orb): capsule 오리지널, 실제 기기를 본뜨지 않음 ----------------
+   누른 음 하나 = 태양을 도는 행성 하나. 행성이 정해진 자리(달)를 지날 때마다 종 같은 소리가 울린다.
+   - 궤도 크기: 세기가 셀수록(정원처럼 화면에서는 태양에 가까이 누를수록) 작은 궤도. 반지름 r = 1.3 - 세기
+   - 공전 주기: 케플러 제3법칙 T ∝ r^1.5. period 노브가 가운데 궤도(세기 0.65)의 주기(박자 1/4 – 8)
+     lock을 켜면 주기를 16분음표 배수로 맞춘다(행성끼리 박자가 어긋나지 않음)
+   - 타원(ellipse): 이심률 e. 행성은 근일점(맨 위, 울리는 선)에서 빠르고 멀리서 느리다(케플러 제2법칙).
+     moons가 2 이상이면 한 바퀴에 여러 번 울리고, 타원이면 그 사이 간격이 고르지 않아 저절로 스윙이 생긴다
+     위치는 평균 근점 이각 M = 2πt/T에서 케플러 방정식 E - e·sinE = M을 뉴턴법으로 풀어 참 근점 이각 θ를 얻는다
+   - 울림: 2연산자 FM 종(metal = 변조 비율·세기), ring = 울림 길이. 왼쪽·오른쪽은 궤도 위치(sinθ)
+   - 허밍(hum): 행성이 내는 사인 음. 듣는 사람이 아래에 있다고 보고 다가오면 올라가고 멀어지면 내려간다(도플러, doppler)
+   행성 위치는 32표본마다 계산하므로 울림 시각 오차는 0.7ms 이하 */
+const ORB_C=32;
+function orbI(v,p){v.t=0;v.cc=0;v.cnt=-1;v.pg=[];v.hp=0;v.th=0;v.rs=(Math.random()*4294967295)|0;v.T=1;v.e=0;}
+function orbKep(M,e){let E=e<.8?M:Math.PI;for(let i=0;i<6;i++){const f=E-e*Math.sin(E)-M;E-=f/(1-e*Math.cos(E));}return 2*Math.atan2(Math.sqrt(1+e)*Math.sin(E/2),Math.sqrt(1-e)*Math.cos(E/2));}
+/* 주기(초): 화면과 같은 식(garden.js 쪽 orbT와 같게 유지) */
+function orbPeriod(p,vel){const bpm=p.bpm||120,beat=60/bpm;const r=Math.max(.25,1.3-vel);let T=beat*Math.pow(2,-2+(p.per??.5)*5)*Math.pow(r/.65,1.5);if((p.lck??1)>.5){const q=beat/4;T=Math.max(q,Math.round(T/q)*q);}return T;}
+function orbPing(v,p,f,amp,pan){if(v.pg.length>=6)v.pg.shift();const mt=p.mtl??.35;const ratio=1.4+Math.round(mt*6)*.5+(mt>.85?.07:0);const ring=.05*Math.pow(2,(p.rng??.5)*6);
+ v.pg.push({c:Math.random(),m:Math.random(),f,fr:f*ratio,a:amp,ix:1+mt*7,d:Math.exp(-6.9/(ring*SR)),di:Math.exp(-6.9/(ring*.35*SR)),pl:Math.cos((pan+1)*Math.PI/4),pr:Math.sin((pan+1)*Math.PI/4)});}
+function orbR(v,p,k,S){const env=tpA(v,k);if(env<0)return 0;
+ if(v.cc--<=0){v.cc=ORB_C-1;const nt=tpN(v,p,k,S);v.f=mtof(nt);
+  v.T=orbPeriod(p,v.vel);v.e=Math.min(.85,p.ecc??.2);const orbits=Math.floor(v.t/v.T),M=2*Math.PI*(v.t/v.T-orbits);const th=orbKep(M,v.e);v.th=th;
+  const mo=Math.max(1,Math.min(4,Math.round(p.mon??1)));const idx=orbits*mo+Math.floor(((th+2*Math.PI)%(2*Math.PI))*mo/(2*Math.PI)+1e-9);
+  /* 손을 떼면 더 울리지 않는다 */if(idx>v.cnt&&!v.rel){const kk=idx%mo;orbPing(v,p,v.f*(kk&&mo>2&&kk%2?2:1),(kk?.62:1)*tpVel(v),Math.sin(th));}v.cnt=Math.max(v.cnt,idx);
+  /* 도플러: 아래에서 듣는다. 위아래 속도 성분 ∝ -sinθ·(가까울수록 빠름) */const sp=(1+v.e*Math.cos(th))/Math.sqrt(1-v.e*v.e);v.dop=1+(p.dop??.3)*.025*Math.sin(th)*sp;v.hg=(.75-.25*Math.cos(th));}
+ let l=0,r=0;for(let i=v.pg.length-1;i>=0;i--){const q=v.pg[i];q.m+=q.fr*ISR;if(q.m>=1)q.m-=1;q.c+=q.f*ISR;if(q.c>=1)q.c-=1;const s=Math.sin(2*Math.PI*(q.c+q.ix*.16*Math.sin(2*Math.PI*q.m)))*q.a;q.a*=q.d;q.ix*=q.di;l+=s*q.pl;r+=s*q.pr;if(q.a<1e-5)v.pg.splice(i,1);}
+ const hum=p.hum??.15;let hm=0;if(hum>0){v.hp+=v.f*v.dop*ISR;if(v.hp>=1)v.hp-=1;hm=Math.sin(2*Math.PI*v.hp)*hum*.35*v.hg*env;}
+ v.t+=ISR;const g=.8;v.sd=(l-r)*.5*g;let out=((l+r)*.5+hm)*g;
+ if(v.rel&&!v.pg.length&&env<.02)v.dead=true;return out;}
+Object.assign(ENG,{orb:[orbI,orbR]});POLY.orb=8;
 
 /* ---------------- Sequential Prophet-5 Rev 3 (p5) ----------------
    기준: Sequential Prophet-5 Users Guide(2020, Rev4 재발매판, Rev3 모드 설명 포함), sdiy.info Prophet-5 항목(Rev3 부품표: CEM3340 VCO, CEM3320 VCF, CEM3310 EG, CA3280 VCA)
@@ -13102,6 +13236,21 @@ function tpModel(id,e,def,pages,pres,info,xy){const m=dedModel(id,e,Object.assig
  PANEL.rhodes.sec=[['suitcase',[['k','vol','volume'],['k','tone','treble'],['k','trm','vibrato'],['k','trr','rate'],['k','drv','drive']]],['action',[['k','hard','hammer'],['k','bell','bell'],['k','bark','pickup'],['k','voic','voicing'],['k','dec','sustain'],['w','em','model']]]];
  PANEL.wurli.sec=[['200a',[['k','vol','volume'],['k','trm','vibrato'],['k','tone','tone'],['k','drv','drive']]],['action',[['k','hard','attack'],['k','bark','reed bark'],['k','bell','click'],['k','voic','voicing'],['k','dec','decay']]]];})();
 
+/* ---- flock (flk): capsule 오리지널 악기. 엔진은 eng/flk.js, 전용 화면은 flock.js ---- */
+(()=>{dedSP('flk',{coh:['cohesion',0,1,.5],wnd:['wander',0,1,.4],agl:['agility',0,1,.4],sca:['scatter',0,1,.5],
+  chd:['chord',0,8,0,'sel',['unison','octave','fifth','minor','major','sus4','cluster','maj7','stack']],per:['perch',0,1,.6],spr:['spread',0,1,.7],flp:['flap',0,1,.3],fth:['feather',0,1,.35],ton:['tone',0,1,.6]});
+ EK.flk=['coh','wnd','agl','sca','chd','per','spr','flp','fth','ton',...TP_EK];
+ const m=mm('flock','FLK–1','flock','capsule originals','flk',{coh:.5,wnd:.4,agl:.4,sca:.5,chd:0,per:.6,spr:.7,flp:.3,fth:.35,ton:.6,a:.05,d:1,s:1,r:1.2,vol:.8,gl:.12},
+  [['flock',['coh','wnd','agl','sca']],['perch',['chd','per','spr','flp']],['voice',['fth','ton']],TP_ENV,TP_PLAY],{scene:'flock',surf:'flock',orig:1,xy:['coh','wnd'],fx:null});
+ MODEL.flock=m;if(!CATS.includes(m.cat))CATS.push(m.cat);
+ pre(m,[['starlings',{}],
+  ['murmuration',{coh:.25,wnd:.8,agl:.6,sca:.9,chd:0,per:.3,fth:.5,a:.4,r:2}],
+  ['swallow chord',{coh:.7,wnd:.25,agl:.25,chd:3,per:1,fth:.3,ton:.55}],
+  ['gull unison',{coh:.95,wnd:.15,agl:.15,sca:.3,chd:0,fth:.85,ton:.7,flp:.1}],
+  ['dawn chorus',{coh:.4,wnd:.6,agl:.35,chd:8,per:.8,fth:.15,ton:.8,flp:.6,a:.6,r:2.5}],
+  ['crow bass',{coh:.85,wnd:.2,agl:.2,sca:.2,chd:1,per:1,fth:.9,ton:.35,a:.01,d:.5,s:.7,r:.3}],
+  ['night swarm',{coh:.1,wnd:1,agl:.8,sca:1,chd:6,per:.5,fth:.6,ton:.45,flp:.8,a:1,r:3}]]);})();
+
 /* ---- Jupiter-8 (회로 재현) ---- 엔진은 eng/jp8.js. 슬라이더는 실기처럼 0–10 */
 (()=>{const OF=['off','on'],RG=["16'","8'","4'","2'"];
  dedSP('jp8',{lfr:K10('lfo rate'),lfd:K10('lfo delay',0),lfw:['lfo wave',0,3,0,'sel',['tri','saw','square','random']],
@@ -13480,6 +13629,20 @@ function tpModel(id,e,def,pages,pres,info,xy){const m=dedModel(id,e,Object.assig
    ['arp chip',P(0,4,[[1,6,30,15,3,3,6,1],[1,1,0,15,2,3,6,1]],{arpf:1})]],
   '리듬 모드와 노트 셀렉트는 없다. 4오퍼레이터 연결에서 남는 2오퍼레이터 채널은 쓰지 않는다');
  const m=DED.opl3;if(m){m.code='OPL3';m.name='yamaha ymf262 opl3';m.xy=['tl1','fb'];}})();
+
+/* ---- orbit (orb): capsule 오리지널 악기. 엔진은 eng/orb.js, 전용 화면은 orbit.js ---- */
+(()=>{dedSP('orb',{per:['period',0,1,.5],lck:['lock',0,1,1,'sel',['off','on']],ecc:['ellipse',0,.85,.2],mon:['moons',1,4,1,'int'],mtl:['metal',0,1,.35],rng:['ring',0,1,.5],hum:['hum',0,1,.15],dop:['doppler',0,1,.3]});
+ EK.orb=['per','lck','ecc','mon','mtl','rng','hum','dop',...TP_EK];
+ const m=mm('orbit','ORB–1','orbit','capsule originals','orb',{per:.5,lck:1,ecc:.2,mon:1,mtl:.35,rng:.5,hum:.15,dop:.3,a:.005,d:1,s:1,r:1.5,vol:.8},
+  [['orbit',['per','ecc','mon','lck']],['bell',['mtl','rng','hum','dop']],TP_ENV,TP_PLAY],{scene:'orbit',surf:'orbit',orig:1,xy:['per','ecc'],fx:null});
+ MODEL.orbit=m;if(!CATS.includes(m.cat))CATS.push(m.cat);
+ pre(m,[['solar system',{}],
+  ['clockwork',{per:.35,ecc:0,mon:4,mtl:.6,rng:.25,hum:0}],
+  ['comet swing',{per:.55,ecc:.65,mon:3,mtl:.3,rng:.45,hum:.1}],
+  ['gamelan moons',{per:.6,ecc:.3,mon:2,mtl:.9,rng:.7,hum:.05}],
+  ['kalimba planets',{per:.4,ecc:.1,mon:2,mtl:.05,rng:.3,hum:0}],
+  ['free drift',{lck:0,per:.5,ecc:.4,mon:2,rng:.6,hum:.3,dop:.8}],
+  ['deep space',{per:.8,ecc:.5,mon:1,mtl:.15,rng:.9,hum:.45,dop:1,a:.4,r:3}]]);})();
 
 /* ---- Sequential Prophet-5 Rev 3 (p5) ---- 패널 단위: 노브 0–10, FREQUENCY는 반음, 스위치 off/on */
 (()=>{const OF=['off','on'];
@@ -14807,7 +14970,7 @@ async function audioInit(){X=new (window.AudioContext||window.webkitAudioContext
    (예전에는 어디서나 2.5초라, 느리면 화면 스레드 대체 엔진으로 넘어가 연주를 많이 할수록 소리가 늦어졌다) */
  let inFrame=true;try{inFrame=window.top!==window;}catch(e){}const TMO=inFrame?2500:20000;
  const tryM=u=>Promise.race([X.audioWorklet.addModule(u),new Promise((_,r)=>setTimeout(()=>r(new Error('timeout')),TMO))]);
- if(X.audioWorklet&&window.AudioWorkletNode&&!/[?&#]sp\b/.test(location.href)){if(location.protocol.startsWith('http')){try{await tryM('worklet.js?v=d7c88ce940');ok=true;}catch(e){}/* worklet.js = build.py가 wk.js와 eng/*.js를 합친 파일. ?v는 build.py가 내용 해시로 채워, 캐시에 남은 예전 worklet.js와 새 index.html이 섞이지 않게 한다 */}if(!ok){try{await tryM(URL.createObjectURL(new Blob([src],{type:'application/javascript'})));ok=true;}catch(e){}}if(!ok){try{await tryM('data:application/javascript;charset=utf-8,'+encodeURIComponent(src));ok=true;}catch(e){}}}
+ if(X.audioWorklet&&window.AudioWorkletNode&&!/[?&#]sp\b/.test(location.href)){if(location.protocol.startsWith('http')){try{await tryM('worklet.js?v=369c22022e');ok=true;}catch(e){}/* worklet.js = build.py가 wk.js와 eng/*.js를 합친 파일. ?v는 build.py가 내용 해시로 채워, 캐시에 남은 예전 worklet.js와 새 index.html이 섞이지 않게 한다 */}if(!ok){try{await tryM(URL.createObjectURL(new Blob([src],{type:'application/javascript'})));ok=true;}catch(e){}}if(!ok){try{await tryM('data:application/javascript;charset=utf-8,'+encodeURIComponent(src));ok=true;}catch(e){}}}
  if(ok)AWN=window.AudioWorkletNode;else{AWN=awShim(X);App.shim=true;console.warn('audio worklet blocked, main-thread engine');setTimeout(()=>{try{toast('오디오 엔진을 대체 모드로 돌립니다  ·  소리가 늦을 수 있어 새로 고침을 권함');}catch(e){}},2500);}
  App.rackBus=G();App.tapeSum=G();App.mIn=G();App.rackBus.connect(App.mIn);
  App.tapeStyle=G();App.tsA=SH('tape',.0);App.tsL=BQ('lowpass',20000);App.tsC=CMP({threshold:0,ratio:1,attack:.01,release:.2,knee:6});chain(App.tapeStyle,App.tsA,App.tsL,App.tsC,App.mIn);
@@ -16381,7 +16544,7 @@ function isDrum(m){return m&&(m.model.drum||m.model.samp==='drum'||(m.model.samp
 function renderPerf(){const m=App.rack[App.sel];const dv=$('dev');const fm=UI.perf==='roll';if(dv.classList.contains('fac')!==fm){dv.classList.toggle('fac',fm);sizeCanvas();}const pb=$('pbar');const GR=PGR.find(g=>g.s.includes(UI.perf))||PGR[0];UI.gsub=UI.gsub||{};UI.gsub[GR.id]=UI.perf;PREF.set('perf',UI.perf);let b=PGR.map(g=>`<div class="pb tab grp ${g===GR?'on':''}" data-a="grp:${g.id}">${g.n}</div>`).join('');if(UI.fold){pb.innerHTML=b;foldBtn();return;}
  if(GR.s.length>1)b+=GR.s.map((t,i)=>`<div class="pb sub ${UI.perf===t?'on':''} ${i===0?'sep':''}" data-a="tab:${t}">${PSN[t]||t}</div>`).join('');const sc=SCALES[App.scale][0];
  const kk=`<div class="pb sep" data-a="oct-">oct −</div><div class="pb" data-a="oct+">${App.oct-1} +</div><div class="pb" data-a="key">key ${NOTE[App.key]}</div><div class="pb" data-a="scale">${sc}</div>`;
- if(UI.perf==='keys'&&m&&m.model.surf==='garden')b+=`<div class="pb sep ${UI.gkeys?'':'on'}" data-a="garden">garden</div>`;
+ if(UI.perf==='keys'&&m&&m.model.surf&&SURF[m.model.surf])b+=`<div class="pb sep ${UI.gkeys?'':'on'}" data-a="garden">${m.model.surf}</div>`+(SURF[m.model.surf].bar?SURF[m.model.surf].bar(m):'');
  if(UI.perf==='keys')b+=kk+`<div class="pb sep ${UI.kfold?'on':''}" data-a="kfold">fold</div><div class="pb ${UI.kglide?'on':''}" data-a="kglide">glide</div><div class="pb ${UI.klatch?'on':''}" data-a="klatch">latch</div>`;
  if(UI.perf==='launch')b+=kk+`<div class="pb sep" data-a="grow">rows +${UI.grow||3}</div>`;
  if(UI.perf==='pads')b+=['play','step','roll','xy'].map(p=>`<div class="pb ${UI.pmode===p?'on o':''} ${p==='play'?'sep':''}" data-a="pmode:${p}">${p}</div>`).join('')+(UI.pmode==='step'&&m?dmBarHtml(m):kk);
@@ -16416,7 +16579,7 @@ function perfAction(a){const m=App.rack[App.sel];const[c,v]=a.split(':');switch(
  case 'chq':UI.chq=(UI.chq+1)%5;break;case 'cinv':UI.cinv=(UI.cinv+1)%3;break;case 'cbass':UI.cbass^=1;break;case 'strum':UI.strum^=1;break;case 'cadd':CP.add^=1;break;case 'crh':CP.rh=(CP.rh+1)%CRH.length;break;case 'cpre':openPick('cpre');return;case 'cdice':cpSetDeg(diceChords());break;
  case 'son':SONG.on=!SONG.on;if(SONG.on&&!isRunning())seqFree(true);break;case 'br':SONG.brush=+v;break;case 'slen-':SONG.len=Math.max(1,SONG.len-1);break;case 'slen+':SONG.len=Math.min(SMAX,SONG.len+1);break;case 'slen':openPick('slen');return;case 'sscr':{/* 쪽은 곡 길이 + 한 쪽(최소 4쪽, SMAX까지) */const n=Math.min(SMAX/16,Math.max(4,Math.ceil(SONG.len/16)+1));UI.sscroll=(UI.sscroll+16)%(n*16);break;}
  case 'sdice':{for(let s=0;s<8;s++){for(let b=0;b<SONG.len;b++)songSet(s,b,Math.random()<(s<2?.85:.45)?(Math.random()<.5?0:1):-1);}break;}
- default:if(TEA[c]){TEA[c](v);break;}if(c==='sqtools'){openPick('sqtools');return;}if(c==='prseq'&&m){if(m.seqType!==0){m.seqType=0;m.soft();}setSeq(m,!m.seqOn);break;}if(CHA[c]){CHA[c](m,v);break;}if(PRA[c]&&m){PRA[c](m,v);break;}if(DMA[c]&&m){DMA[c](m,v);break;}if(SQA[c]&&m)SQA[c](m,v);}
+ default:if(typeof SFA!=='undefined'&&SFA[c]&&m){SFA[c](m,v);break;}if(TEA[c]){TEA[c](v);break;}if(c==='sqtools'){openPick('sqtools');return;}if(c==='prseq'&&m){if(m.seqType!==0){m.seqType=0;m.soft();}setSeq(m,!m.seqOn);break;}if(CHA[c]){CHA[c](m,v);break;}if(PRA[c]&&m){PRA[c](m,v);break;}if(DMA[c]&&m){DMA[c](m,v);break;}if(SQA[c]&&m)SQA[c](m,v);}
  renderPerf();}
 /* 입력 면 높이: 줄 높이가 움직이는 중(접기, roll 전환)에도 도착할 크기로 짓는다 */
 function surfH(s){const d=$('dev');if(UI.fold||matchMedia('(orientation:portrait)').matches)return s.clientHeight;const cs=getComputedStyle(d);const A=d.clientHeight-parseFloat(cs.paddingTop)-parseFloat(cs.paddingBottom)-2*(parseFloat(cs.rowGap)||0);const pf=d.classList.contains('fac')?.495:.385;return Math.max(0,A*pf-$('ptop').offsetHeight-(parseFloat(getComputedStyle($('perf')).rowGap)||0));}
@@ -16427,7 +16590,7 @@ function buildSurface(){const s=$('surf');s.innerHTML='';const W=s.clientWidth,H
   nw=nw||15;const kw=w/nw,base=oct*12,WH=[0,2,4,5,7,9,11];const uh=hh*.44,lh=hh-uh-gap;
   for(let i=0;i<nw;i++){const n=base+Math.floor(i/7)*12+WH[i%7];add('ky'+mark(n),x0+i*kw+gap/2,y0+uh+gap,kw-gap,lh,n%12===0?nn(n):'',{n});}
   for(let i=0;i<nw-1;i++){const d=i%7;if(d===2||d===6)continue;const n=base+Math.floor(i/7)*12+WH[d]+1;add('ky bl'+mark(n),x0+(i+.5)*kw+gap/2,y0,kw-gap,uh,'',{n});}};
- if(UI.perf==='keys'&&m&&m.model.surf==='garden'&&!UI.gkeys){gardenBuild(s,W,H);}
+ if(UI.perf==='keys'&&m&&m.model.surf&&SURF[m.model.surf]&&!UI.gkeys){surfCanvas(s,W,H,m.model.surf);}
  else if(UI.perf==='keys'){const rw=Math.max(34,W*.04);const e=add('rib',0,0,rw,H,'<i></i><span>bend</span>',{rib:'bend'});e.querySelector('i').style.top=(H/2-2)+'px';keyboard(rw+gap,0,W-rw-gap,H,App.oct,W>900?15:10);}
  else if(UI.perf==='pads'){if(UI.pmode==='step'&&m){dmBuild(add,W,H,m);return;}if(UI.pmode==='xy'){const cv=h('canvas');cv.id='scv';cv.dataset.xy=1;cv.style.cssText='left:0;top:0;width:100%;height:100%';cv.width=W*2;cv.height=H*2;s.appendChild(cv);return;}
   const dr=isDrum(m);const cw=(W-gap*3)/4,ch=(H-gap*3)/4;for(let i=0;i<16;i++){const c=i%4,r=3-Math.floor(i/4);const n=dr?gmNote(m,i):scaleNote(i,App.oct*12);const lab=dr?padName(m,i):nn(n);
@@ -16563,13 +16726,13 @@ function bindSurface(){const s=$('surf');const P=new Map();
 function rollDiv(ry){return ry<.25?8:ry<.5?6:ry<.75?4:2;}
 const XYT=new Map();
 function canvasDraw(st,cv,e,first){const m=App.rack[App.sel];if(!m)return;const r=cv.getBoundingClientRect();const x=Math.max(0,Math.min(.999,(e.clientX-r.left)/r.width)),y=Math.max(0,Math.min(1,(e.clientY-r.top)/r.height));
- if(cv.dataset.gdn){gardenTouch(st,cv,x,y,first,m);return;}
+ if(cv.dataset.surf){SURF[cv.dataset.surf].touch(st,cv,x,y,first,m);return;}
  if(cv.dataset.xy){const deg=Math.floor(x*15);const n=scaleNote(deg,App.oct*12);const v=.4+(1-y)*.6;m.node.port.postMessage({t:'mw',v:1-y});let q=XYT.get(st.id);if(!q){q={n,trail:[]};XYT.set(st.id,q);m.live(n,v,true);}else if(q.n!==n){m.noteOn(n,v,0,{sl:true});m.noteOff(q.n);q.n=n;}q.x=x;q.y=y;q.trail.push([x,y,performance.now()]);if(q.trail.length>40)q.trail.shift();return;}
  if(cv.dataset.sk){const i=Math.max(0,Math.min(m.sq.skLen-1,Math.floor(x*m.sq.skLen)));const deg=Math.round((1-y)*13);m.sq.sketch[i]=y>.97?-1:scaleNote(deg,App.oct*12);if(first||m.sq._lastSk!==i)m.play(m.sq.sketch[i],.6,0,.08);m.sq._lastSk=i;}
  else if(m.seqType===2&&first){tomAdd(m,scaleNote(Math.floor(Math.random()*8),App.oct*12),.8);if(!m.seqOn)setSeq(m,true);}}
-function canvasUp(st){const m=App.rack[App.sel];if(GDN.t.has(st.id)){gardenUp(st,m);return;}const q=XYT.get(st.id);if(q&&m){m.live(q.n,0,false);m.node.port.postMessage({t:'mw',v:0});}XYT.delete(st.id);}
+function canvasUp(st){const m=App.rack[App.sel];for(const k in SURF)if(SURF[k].has(st.id)){SURF[k].up(st,m);return;}const q=XYT.get(st.id);if(q&&m){m.live(q.n,0,false);m.node.port.postMessage({t:'mw',v:0});}XYT.delete(st.id);}
 function refreshCells(){const m=App.rack[App.sel];if(!m||UI.perf!=='seq'||m.seqType!==0)return;const pat=m.pats[m.cur];document.querySelectorAll('#surf [data-st]').forEach(el=>{const i=+el.dataset.st,n=+el.dataset.n;el.classList.toggle('on',!!(pat.st[i]&&pat.st[i].n.includes(n)));});}
-function drawSeqCanvas(cv,m){if(cv.dataset.gdn){drawGarden(cv,m);return;}const g=cv.getContext('2d');const W=cv.width,H=cv.height;g.fillStyle='#e9e7e2';g.fillRect(0,0,W,H);
+function drawSeqCanvas(cv,m){if(cv.dataset.surf){SURF[cv.dataset.surf].draw(cv,m);return;}const g=cv.getContext('2d');const W=cv.width,H=cv.height;g.fillStyle='#e9e7e2';g.fillRect(0,0,W,H);
  if(cv.dataset.xy){for(let i=0;i<15;i++){const n=scaleNote(i,App.oct*12);const r=((n-App.key)%12+12)%12;g.fillStyle=r===0?'#dedcd5':i%2?'#e9e7e2':'#e3e1db';g.fillRect(i*W/15,0,W/15,H);g.font=FONT(H*.05);g.fillStyle='#9a978f';g.fillText(nn(n),i*W/15+8,H-12);}
   const now=performance.now();XYT.forEach(q=>{q.trail.forEach(([x,y,t],k)=>{const a=1-(now-t)/600;if(a<=0)return;g.fillStyle=`rgba(239,90,34,${a*.5})`;g.beginPath();g.arc(x*W,y*H,H*.02*(k/q.trail.length+.3),0,7);g.fill();});g.fillStyle='#ef5a22';g.beginPath();g.arc(q.x*W,q.y*H,H*.06,0,7);g.fill();});
   g.font=FONT(H*.05);g.fillStyle='#8d8b86';g.fillText('xy · 좌우 음높이(스케일), 위아래 음색 · 문지르면 이어서 미끄러짐',12,H*.08);return;}
@@ -17478,7 +17641,9 @@ function gdnPetal(p,k,age,vel){const N=12,grow=gdnGrow(p),lif=p.lif??.6,life=lif
  const tilt=(p.tlt??.45)*2-((vel??.8)-.6)*.6;let a=Math.min(1,u/rise)*Math.exp(-u/(life/(1+.18*k)));a*=Math.pow(k,-tilt*2.2*.5);if(k%2===0)a*=1-(p.shp??0)*.92;return a;}
 function gdnX(n){/* 음 → 칸 가운데(0–1). 스케일 밖 음은 가장 가까운 칸 */let best=0,bd=1e9;for(let i=0;i<GDN_COLS;i++){const d=Math.abs(scaleNote(i,App.oct*12)-n);if(d<bd){bd=d;best=i;}}
  if(bd>6){const o=Math.round((n-scaleNote(7,App.oct*12))/12)*12;return gdnX(n-o);}return(best+.5)/GDN_COLS;}
-function gardenBuild(s,W,H){const cv=h('canvas');cv.id='scv';cv.dataset.gdn=1;cv.width=W*2;cv.height=H*2;cv.style.cssText='left:0;top:0;width:100%;height:100%';cv.setAttribute('role','img');cv.setAttribute('aria-label','garden: tap to plant a note, raise for wind, release to scatter pollen');s.appendChild(cv);}
+/* 오리지널 악기 전용 화면 목록. 모델의 surf 이름으로 찾는다: build 없이 캔버스 하나, touch(누름·끌기), up(뗌), has(이 손가락이 내 것인지), draw(매 프레임), bar(바에 붙일 버튼 html), label(화면 읽기용 설명) */
+const SURF={},SFA={};/* SFA: 전용 화면 바 버튼 동작 */
+function surfCanvas(s,W,H,name){const cv=h('canvas');cv.id='scv';cv.dataset.surf=name;cv.width=W*2;cv.height=H*2;cv.style.cssText='left:0;top:0;width:100%;height:100%';cv.setAttribute('role','img');cv.setAttribute('aria-label',SURF[name].label||name);s.appendChild(cv);}
 function gdnMw(m){let w=0;GDN.t.forEach(q=>{w=Math.max(w,q.w||0);});m.node.port.postMessage({t:'mw',v:w});}
 function gardenTouch(st,cv,x,y,first,m){const deg=Math.min(GDN_COLS-1,Math.floor(x*GDN_COLS));const n=scaleNote(deg,App.oct*12);let q=GDN.t.get(st.id);const now=performance.now()/1000;
  if(!q){const v=.35+(1-y)*.65;q={n,v,y0:y,w:0,pl:null};GDN.t.set(st.id,q);m.live(n,v,true);q.pl={x:(deg+.5)/GDN_COLS,y,n,v,t0:now,te:null,seed:Math.random()*9,big:1};GDN.pl.push(q.pl);}
@@ -17513,5 +17678,99 @@ SCN.bloom=c=>{const{g,x,y,w,h,m,t}=c;const P=m.p;g.strokeStyle='#2a2a2a';g.lineW
   for(let k=1;k<=12;k++){const a=gdnPetal(P,k,e.age,e.v);if(a<.01)continue;const an=-Math.PI/2+(k-1)/12*Math.PI*2+Math.sin(t*2+k)*.06*wind;g.strokeStyle=k===1?'#ff6c30':LC[k%4];g.lineWidth=k===1?2.2:1.2;g.beginPath();g.moveTo(px+Math.cos(an)*R*.2,py+Math.sin(an)*R*.2);g.lineTo(px+Math.cos(an)*R*(.35+Math.sqrt(a)*.9),py+Math.sin(an)*R*(.35+Math.sqrt(a)*.9));g.stroke();}
   g.fillStyle='#ff6c30';Ci(g,px,py,R*.12,1);g.globalAlpha=1;});
  T_(g,'grow '+gdnGrow(P).toFixed(2)+' s',x+w*.02,y+h*.95,h*.045,'#7a7a7a');T_(g,'bloom · capsule original',x+w*.98,y+h*.95,h*.045,'#7a7a7a','right');};
+
+SURF.garden={touch:gardenTouch,up:gardenUp,has:id=>GDN.t.has(id),draw:drawGarden,label:'garden: tap to plant a note, raise for wind, release to scatter pollen'};
+
+/* ===== orbit: orbit 악기 전용 연주 화면 =====
+   가운데 태양, 위쪽 주황 선이 울리는 선. 둘레 15칸이 지금 스케일의 음(시계 방향).
+   - 누른 자리의 방향 = 음, 태양에서 거리 = 궤도 크기(가까울수록 작고 빠르다). 누르는 동안 행성이 돌며 선을 지날 때마다 울린다
+   - 바의 hold를 켜면 손을 떼도 계속 돈다. 돌고 있는 행성을 다시 누르면 멈춘다. clear는 모두 멈춤
+   - 행성 위치는 엔진(eng/orb.js)과 같은 식: 주기 T ∝ r^1.5(lock이면 16분음표 배수), 케플러 방정식으로 타원 위 위치 */
+const ORB={pl:[],t:new Map(),hold:false,fx:[]};
+function orbKepU(M,e){let E=e<.8?M:Math.PI;for(let i=0;i<6;i++){const f=E-e*Math.sin(E)-M;E-=f/(1-e*Math.cos(E));}return 2*Math.atan2(Math.sqrt(1+e)*Math.sin(E/2),Math.sqrt(1-e)*Math.cos(E/2));}
+function orbT(p,vel){const beat=60/(App.bpm||120);const r=Math.max(.25,1.3-vel);let T=beat*Math.pow(2,-2+(p.per??.5)*5)*Math.pow(r/.65,1.5);if((p.lck??1)>.5){const q=beat/4;T=Math.max(q,Math.round(T/q)*q);}return T;}
+/* 화면이 가로로 길면 궤도면을 비스듬히 본 것처럼 세로로 눌러(sq) 넓게 쓴다 */function orbGeo(W,H){const sq=W/H>1.6?.5:1;return{cx:W/2,cy:H*.52,R:Math.min(W*.44,H*.42/sq),sq};}
+/* 행성의 지금 위치: θ(근일점=위에서 시계 방향), 화면 좌표, 몇 번째 울림인지 */
+function orbPos(p,pl,now,G){const T=orbT(p,pl.vel),e=Math.min(.85,p.ecc??.2),t=Math.max(0,now-pl.t0);const k=Math.floor(t/T),th=orbKepU(2*Math.PI*(t/T-k),e);
+ const r=Math.max(.25,1.3-pl.vel),a=G.R*(r/1.05)/(1+e*.45),d=a*(1-e*e)/(1+e*Math.cos(th));const mo=Math.max(1,Math.min(4,Math.round(p.mon??1)));
+ return{th,e,a,x:G.cx+d*Math.sin(th),y:G.cy-d*Math.cos(th)*(G.sq||1),idx:k*mo+Math.floor(((th+2*Math.PI)%(2*Math.PI))*mo/(2*Math.PI)+1e-9),mo};}
+function orbitTouch(st,cv,x,y,first,m){if(!first)return;const W=cv.width,H=cv.height,G=orbGeo(W,H);const px=x*W,py=y*H,dx=px-G.cx,dy=(py-G.cy)/G.sq;const now=performance.now()/1000;
+ /* hold 중 돌고 있는 행성을 누르면 멈춘다. 태양을 누르면 모두 멈춘다 */
+ if(Math.hypot(dx,dy)<G.R*.12){orbClear(m);return;}
+ if(ORB.hold){const hit=ORB.pl.find(pl=>!pl.te&&pl.own&&(()=>{const q=orbPos(m.p,pl,now,G);return Math.hypot(q.x-px,q.y-py)<W*.035;})());if(hit){m.live(hit.n,0,false);hit.te=now;return;}}
+ let an=Math.atan2(dx,-dy);if(an<0)an+=2*Math.PI;const deg=Math.min(14,Math.floor(an/(2*Math.PI)*15));const n=scaleNote(deg,App.oct*12);
+ const dn=Math.max(.15,Math.min(1,Math.hypot(dx,dy)/G.R));const vel=Math.max(.25,Math.min(1,1.3-(.3+.75*(dn-.15)/.85)));
+ ORB.pl.filter(pl=>pl.n===n&&!pl.te).forEach(pl=>{pl.te=now;});m.live(n,0,false);
+ const pl={n,vel,t0:now,te:null,own:1,last:-1};ORB.pl.push(pl);ORB.t.set(st.id,pl);m.live(n,vel,true);}
+function orbitUp(st,m){const pl=ORB.t.get(st.id);ORB.t.delete(st.id);if(!pl||ORB.hold||pl.te)return;m.live(pl.n,0,false);pl.te=performance.now()/1000;}
+function orbClear(m){const now=performance.now()/1000;ORB.pl.forEach(pl=>{if(!pl.te){if(pl.own)m.live(pl.n,0,false);pl.te=now;}});}
+function drawOrbit(cv,m){const g=cv.getContext('2d');const W=cv.width,H=cv.height,P=m.p,G=orbGeo(W,H);const now=performance.now()/1000;g.fillStyle='#e9e7e2';g.fillRect(0,0,W,H);
+ /* 둘레의 음 칸 */g.font=FONT(H*.036);for(let i=0;i<15;i++){const a=(i+.5)/15*2*Math.PI,n=scaleNote(i,App.oct*12),rt=((n-App.key)%12+12)%12===0;const rx=G.cx+Math.sin(a)*G.R*1.1,ry=G.cy-Math.cos(a)*G.R*1.1*G.sq;g.fillStyle=rt?'#ef5a22':'#9a978f';g.textAlign='center';g.fillText(nn(n),rx,ry+H*.012);
+  const b=i/15*2*Math.PI;g.strokeStyle='#d6d3cc';g.lineWidth=Math.max(1,W*.0008);g.beginPath();g.moveTo(G.cx+Math.sin(b)*G.R*.16,G.cy-Math.cos(b)*G.R*.16*G.sq);g.lineTo(G.cx+Math.sin(b)*G.R*1.05,G.cy-Math.cos(b)*G.R*1.05*G.sq);g.stroke();}g.textAlign='left';
+ /* 시퀀서·MIDI 음은 잠깐 도는 행성으로 */(m.evq||[]).forEach(e=>{if(e.oseen)return;e.oseen=1;if(ORB.pl.some(pl=>pl.n===e.n&&!pl.te&&pl.own))return;ORB.pl.push({n:e.n,vel:e.v||.7,t0:now,te:now+Math.min(1.5,orbT(P,e.v||.7)*.9),own:0,last:-1});});
+ const flash=ORB.fx.reduce((a,f)=>Math.max(a,1-(now-f.t)/.25),0);
+ g.strokeStyle='#ef5a22';g.globalAlpha=.35+.65*Math.max(0,flash);g.lineWidth=Math.max(1.5,W*.0016)*(1+Math.max(0,flash));g.beginPath();g.moveTo(G.cx,G.cy);g.lineTo(G.cx,G.cy-G.R*1.05*G.sq);g.stroke();g.globalAlpha=1;
+ g.fillStyle='#ef5a22';g.beginPath();g.arc(G.cx,G.cy,Math.min(G.R*.05,H*.035)*(1+.25*Math.max(0,flash)),0,7);g.fill();
+ ORB.pl=ORB.pl.filter(pl=>{const f=pl.te?1-(now-pl.te)/.9:1;if(f<=0)return false;const q=orbPos(P,pl,now,G);
+  g.globalAlpha=Math.max(0,f);g.strokeStyle='#b9b6ae';g.lineWidth=Math.max(1,W*.0009);g.beginPath();for(let i=0;i<=72;i++){const th=i/72*2*Math.PI,d=q.a*(1-q.e*q.e)/(1+q.e*Math.cos(th));const xx=G.cx+d*Math.sin(th),yy=G.cy-d*Math.cos(th)*G.sq;if(i)g.lineTo(xx,yy);else g.moveTo(xx,yy);}g.stroke();
+  /* 달(울리는 자리) */for(let k=0;k<q.mo;k++){const th=k/q.mo*2*Math.PI,d=q.a*(1-q.e*q.e)/(1+q.e*Math.cos(th));g.fillStyle=k?'#7d7a73':'#ef5a22';g.beginPath();g.arc(G.cx+d*Math.sin(th),G.cy-d*Math.cos(th)*G.sq,W*.0028,0,7);g.fill();}
+  if(q.idx>pl.last&&!pl.te){if(pl.last>=0||q.idx===0)ORB.fx.push({x:q.x,y:q.y,t:now,k:q.idx%q.mo});pl.last=q.idx;}
+  g.fillStyle='#2b2a27';g.beginPath();g.arc(q.x,q.y,W*(.0035+.005*pl.vel),0,7);g.fill();g.globalAlpha=1;return true;});
+ ORB.fx=ORB.fx.filter(f=>{const a=(now-f.t)/.6;if(a>=1)return false;g.strokeStyle=f.k?'#7d7a73':'#ef5a22';g.globalAlpha=1-a;g.lineWidth=Math.max(1,W*.0012);g.beginPath();g.arc(f.x,f.y,W*(.01+a*.04),0,7);g.stroke();g.globalAlpha=1;return true;});
+ if(ORB.pl.length>40)ORB.pl.splice(0,ORB.pl.length-40);
+ if(!ORB.pl.length){g.font=FONT(H*.045);g.fillStyle='#8d8b86';g.fillText('orbit · 누른 방향이 음, 태양에 가까울수록 작고 빠른 궤도 · hold로 띄워 두기 · 태양을 누르면 멈춤',12,H*.06);}}
+SURF.orbit={touch:orbitTouch,up:orbitUp,has:id=>ORB.t.has(id),draw:drawOrbit,label:'orbit: tap a direction for the note, nearer the sun for a faster orbit; each pass over the top line rings',
+ bar:m=>`<div class="pb ${ORB.hold?'on':''}" data-a="orbhold">hold</div><div class="pb" data-a="orbclr">clear</div>`};
+SFA.orbhold=m=>{ORB.hold=!ORB.hold;if(!ORB.hold)orbClear(m);};SFA.orbclr=m=>orbClear(m);
+/* 액정: 누르고 있는 음과 막 친 음의 궤도 */
+SCN.orbit=c=>{const{g,x,y,w,h,m,t}=c;const P=m.p;const G={cx:x+w/2,cy:y+h*.5,R:Math.min(w*.4,h*.38/.55),sq:.55};const held=m.held||new Set(),seen=new Set();
+ g.strokeStyle='#ff6c30';g.lineWidth=1;g.beginPath();g.moveTo(G.cx,G.cy);g.lineTo(G.cx,G.cy-G.R*1.1*G.sq);g.stroke();g.fillStyle='#ff6c30';Ci(g,G.cx,G.cy,h*.025,1);
+ c.evs.slice().sort((a,b)=>a.age-b.age).forEach((e,i)=>{if(seen.has(e.n))return;seen.add(e.n);const on=held.has(e.n);if(!on&&e.age>1.2)return;const pl={vel:e.v||.7,t0:t-e.age};const q=orbPos(P,pl,t,G);
+  g.globalAlpha=on?1:Math.max(0,1-e.age/1.2);g.strokeStyle='#333';g.beginPath();for(let k=0;k<=48;k++){const th=k/48*2*Math.PI,d=q.a*(1-q.e*q.e)/(1+q.e*Math.cos(th));const xx=G.cx+d*Math.sin(th),yy=G.cy-d*Math.cos(th)*G.sq;if(k)g.lineTo(xx,yy);else g.moveTo(xx,yy);}g.stroke();
+  g.fillStyle=LC[e.n%4];Ci(g,q.x,q.y,h*(.012+.014*pl.vel),1);g.globalAlpha=1;});
+ T_(g,'T '+orbT(P,.65).toFixed(2)+' s  ·  e '+(P.ecc??.2).toFixed(2),x+w*.02,y+h*.95,h*.045,'#7a7a7a');T_(g,'orbit · capsule original',x+w*.98,y+h*.95,h*.045,'#7a7a7a','right');};
+
+/* ===== flock: flock 악기 전용 연주 화면 =====
+   하늘에 새 떼. 가로 15칸이 지금 스케일의 음, 손가락이 떼가 날아갈 자리.
+   - 누르면 그 음에 새 떼가 날아들고, 손가락이 높을수록 꽉 모인다(모드 휠 = cohesion). 낮으면 흩어져 반짝이는 소리
+   - 옆으로 끌면 떼가 이웃 음으로 날아가며 미끄러진다(glide). 떼면 흩어져 사라진다
+   - perch와 chord가 있으면 새들이 화음 음의 칸으로 갈라져 앉는다(한 칸 ≈ 스케일 한 음 ≈ 171센트로 그림, 근사)
+   - 시퀀서·MIDI 음은 잠깐 날아오는 작은 떼 */
+const FLK={fl:[],t:new Map()};
+const FLK_CHU=[[0],[0,1200],[0,700],[0,300,700],[0,400,700],[0,500,700],[0,200,300,500,700],[0,400,700,1100],[0,700,1200,1900]];
+function flkNew(x,y,n,small){const b=[];for(let i=0;i<10;i++){const a=Math.random()*6.283,r=.15+Math.random()*.3;b.push({x:x+Math.cos(a)*r,y:y+Math.sin(a)*r*.6,vx:0,vy:0,wx:Math.random()*2-1,wy:Math.random()*2-1,tx:Math.random()*2-1,ty:Math.random()*2-1,fp:Math.random()*6.283});}
+ return{x,y,n,b,te:null,small:!!small,w:0};}
+function flockTouch(st,cv,x,y,first,m){const deg=Math.min(14,Math.floor(x*15));const n=scaleNote(deg,App.oct*12);let q=FLK.t.get(st.id);
+ if(!q){q=flkNew(x,y,n);FLK.fl.push(q);FLK.t.set(st.id,q);m.live(n,.8,true);}
+ else if(q.n!==n){m.noteOn(n,.8,0,{sl:true});m.noteOff(q.n);q.n=n;}
+ q.x=x;q.y=y;q.w=Math.max(0,Math.min(1,1-y));let w=0;FLK.t.forEach(f=>{w=Math.max(w,f.w);});m.node.port.postMessage({t:'mw',v:w});}
+function flockUp(st,m){const q=FLK.t.get(st.id);FLK.t.delete(st.id);if(!q)return;m.live(q.n,0,false);q.te=performance.now()/1000;q.b.forEach(b=>{const a=Math.random()*6.283;b.vx+=Math.cos(a)*.8;b.vy+=Math.sin(a)*.5-.3;});let w=0;FLK.t.forEach(f=>{w=Math.max(w,f.w);});m.node.port.postMessage({t:'mw',v:w});}
+/* 새 한 마리: 날개 두 장(V자), 날갯짓으로 각도가 바뀐다 */
+function flkBird(g,x,y,vx,vy,s,fp,col){const an=Math.atan2(vy,vx||1e-6),fl=.55+.45*Math.sin(fp);g.strokeStyle=col;g.beginPath();
+ g.moveTo(x+Math.cos(an+Math.PI-fl)*s,y+Math.sin(an+Math.PI-fl)*s);g.lineTo(x,y);g.lineTo(x+Math.cos(an+Math.PI+fl)*s,y+Math.sin(an+Math.PI+fl)*s);g.stroke();}
+function flkStep(q,P,W,H,dt,now){const coh=q.te?0:Math.max(P.coh??.5,q.w),wnd=(P.wnd??.4)*(q.te?2.2:1),per=P.per??.6;const CH=FLK_CHU[Math.max(0,Math.min(8,Math.round(P.chd??0)))];
+ const tau=.06+(P.agl??.4)*.9,kk=1/(tau*tau),damp=2/tau,cw=1/15/171;
+ q.b.forEach((b,i)=>{if(Math.random()<dt*(.6+wnd*2)){b.tx=Math.random()*2-1;b.ty=Math.random()*2-1;}b.wx+=(b.tx-b.wx)*Math.min(1,dt*1.5);b.wy+=(b.ty-b.wy)*Math.min(1,dt*1.5);
+  const gx=q.x+CH[i%CH.length]*per*cw+b.wx*wnd*.07*(1-coh)+b.wx*.016,gy=q.y+b.wy*wnd*.14*(1-coh)+b.wy*.06;
+  if(q.te){b.vy-=dt*.4;b.vx*=1-dt*.5;}else{b.vx+=((gx-b.x)*kk-b.vx*damp)*dt;b.vy+=((gy-b.y)*kk-b.vy*damp)*dt;}b.x+=b.vx*dt;b.y+=b.vy*dt;b.fp+=dt*(8+Math.min(1,Math.hypot(b.vx,b.vy)*3)*18);});}
+function drawFlock(cv,m){const g=cv.getContext('2d');const W=cv.width,H=cv.height,P=m.p;const now=performance.now()/1000,dt=Math.min(.05,UI.dt||.016);g.fillStyle='#e9e7e2';g.fillRect(0,0,W,H);
+ for(let i=0;i<15;i++){const n=scaleNote(i,App.oct*12);const r=((n-App.key)%12+12)%12;if(r===0||i%2){g.fillStyle=r===0?'#e1dfd8':'#e5e3dd';g.fillRect(i*W/15,0,W/15,H);}g.font=FONT(H*.042);g.fillStyle='#9a978f';g.fillText(nn(n),i*W/15+8,H*.97);}
+ /* 위쪽일수록 꽉 모임 */g.font=FONT(H*.036);g.fillStyle='#b4b1a9';g.fillText('tight',W-W*.05,H*.06);g.fillText('loose',W-W*.05,H*.9);
+ (m.evq||[]).forEach(e=>{if(e.fseen)return;e.fseen=1;if([...FLK.t.values()].some(q=>q.n===e.n))return;const x=(gdnX(e.n)),q=flkNew(x,.45,e.n,1);q.w=.5;q.te=null;q.auto=now+.5;FLK.fl.push(q);});
+ const s=Math.max(6,W*.011);g.lineWidth=Math.max(1.5,W*.0016);g.lineCap='round';
+ FLK.fl=FLK.fl.filter(q=>{if(q.auto&&!q.te&&now>q.auto)q.te=now;const f=q.te?1-(now-q.te)/1.1:1;if(f<=0)return false;flkStep(q,P,W,H,dt,now);g.globalAlpha=Math.max(0,f);
+  q.b.forEach((b,i)=>flkBird(g,b.x*W,b.y*H,b.vx,b.vy,s*(q.small?.7:1),b.fp,i===0?'#ef5a22':'#2b2a27'));
+  if(!q.te&&!q.small){g.strokeStyle='#ef5a22';g.globalAlpha=.4;g.beginPath();g.arc(q.x*W,q.y*H,W*.01,0,7);g.stroke();
+   /* 화음 자리(perch) 표시 */const CH=FLK_CHU[Math.max(0,Math.min(8,Math.round(P.chd??0)))],per=P.per??.6;if(CH.length>1&&per>.05){g.strokeStyle='#b4b1a9';g.globalAlpha=.8;CH.forEach(c=>{const px=(q.x+c*per/15/171)*W;g.beginPath();g.moveTo(px,q.y*H+H*.07);g.lineTo(px,q.y*H+H*.1);g.stroke();});}}g.globalAlpha=1;return true;});
+ if(FLK.fl.length>24)FLK.fl.splice(0,FLK.fl.length-24);g.lineCap='butt';
+ if(!FLK.fl.length){g.font=FONT(H*.05);g.fillStyle='#8d8b86';g.fillText('flock · 누른 자리로 새 떼가 날아듭니다 · 높이 누를수록 꽉 모임 · 옆으로 끌면 따라 날아감',12,H*.08);}}
+SURF.flock={touch:flockTouch,up:flockUp,has:id=>FLK.t.has(id),draw:drawFlock,label:'flock: touch where the flock should fly; higher is tighter, lower scatters; drag sideways to glide'};
+/* 액정: 울리는 음마다 작은 새 떼 */
+SCN.flock=c=>{const{g,x,y,w,h,m,t}=c;const P=m.p;const S=c.S(()=>({f:new Map()}));const held=m.held||new Set(),seen=new Set();const dt=Math.min(.05,c.dt||.016);
+ c.evs.slice().sort((a,b)=>a.age-b.age).forEach(e=>{if(seen.has(e.n))return;seen.add(e.n);const on=held.has(e.n);if(!on&&e.age>1.4)return;let q=S.f.get(e.n);
+  const fx=.08+.84*Math.max(0,Math.min(1,(e.n-40)/44));if(!q||q.t0<t-e.age-.01){q=flkNew(fx,.5,e.n,1);q.t0=t-e.age;S.f.set(e.n,q);}q.x=fx;q.y=.45;q.w=.4;q.te=on?null:(q.te||t);flkStep(q,P,w,h,dt,t);
+  g.globalAlpha=on?1:Math.max(0,1-e.age/1.4);g.lineWidth=1.2;q.b.forEach((b,i)=>flkBird(g,x+b.x*w,y+b.y*h,b.vx,b.vy,h*.025,b.fp,i===0?'#ff6c30':LC[(e.n+i)%4]));g.globalAlpha=1;});
+ S.f.forEach((q,n)=>{if(!seen.has(n))S.f.delete(n);});
+ T_(g,'cohesion '+(P.coh??.5).toFixed(2)+'  ·  '+['unison','octave','fifth','minor','major','sus4','cluster','maj7','stack'][Math.round(P.chd??0)],x+w*.02,y+h*.95,h*.045,'#7a7a7a');T_(g,'flock · capsule original',x+w*.98,y+h*.95,h*.045,'#7a7a7a','right');};
 </script>
 </body></html>
