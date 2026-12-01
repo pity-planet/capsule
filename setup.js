@@ -72,6 +72,7 @@ function setupPages(){const sel=(l,k,list,get,set)=>it(l,S(k,0,Math.max(0,list.l
  {n:'count-in',it:[it('count-in',S('cb',0,3,1,'sel',['off','1 bar','2 bars','4 bars']),()=>Math.max(0,[0,1,2,4].indexOf(CFG.cin)),v=>{CFG.cin=[0,1,2,4][v|0];cfgSave();}),
   it('when',S('cw',0,1,0,'sel',['rec armed','every play']),()=>CFG.cinWhen,v=>{CFG.cinWhen=v|0;cfgSave();}),
   it('rec mode',S('rm',0,1,0,'sel',['replace','overdub']),()=>T.rmode,v=>{T.rmode=v;sendRec();}),
+  it('seq rec timing',S('rq',0,1,0,'sel',['as played','quantize']),()=>CFG.recq|0,v=>{CFG.recq=v|0;cfgSave();}),
   it('in latency',S('lat',0,200,0,'int'),()=>T.lat,v=>{T.lat=v;sendRec();},v=>v+'ms')]},
  {n:'audio',it:[sel('output','od',DEV.out,()=>devIdx(DEV.out,CFG.outDev),v=>setOutDev(v|0)),sel('input','id',DEV.in,()=>devIdx(DEV.in,CFG.inDev),v=>setInDev(v|0)),
   it('monitor',S('mon',0,1,0,'sel',['off','on']),()=>CFG.mon,v=>setMonitor(v)),null]},

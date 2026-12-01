@@ -1,0 +1,38 @@
+# 엔진·이펙트 NaN 복구, 음별 세기와 녹음 타이밍, 단축키(cmd+z, cmd+s), 서비스 워커. 서버 8765
+import os,asyncio,json
+from playwright.async_api import async_playwright
+BASE=os.environ.get('BASE','http://localhost:8765')
+JS=r"""
+async()=>{const sleep=ms=>new Promise(r=>setTimeout(r,ms));const out={};CFG.cin=0;const A=App.rack;
+ // 1) 신스: 컷오프에 NaN을 넣었다가 되돌리면 다시 소리가 나야 한다
+ const m=A.find(x=>x&&!isDrum(x)&&'cut' in x.p&&x.model.e!=='rom');out.eng=m.e;let nan=0;const oh=m.node.port.onmessage;m.node.port.onmessage=e=>{if(e.data.t==='nan')nan++;oh(e);};
+ const key=Object.keys(m.p).find(k=>k==='cut')||'cut';const keep=m.p[key];
+ m.node.port.postMessage({t:'pa',k:key,v:NaN});m.live(60,.9,true);await sleep(150);m.live(60,0,false);
+ m.node.port.postMessage({t:'pa',k:key,v:keep});await sleep(400);m.live(62,.9,true);await sleep(250);out.levelAfter=+m.level.toFixed(4);m.live(62,0,false);out.nanMsgs=nan+(m.nanN||0);
+ // 2) 이펙트: remix 필터 공진에 NaN
+ const o=X.createOscillator();o.frequency.value=220;const f=WK('remix',{filt:.5,res:.3});const an=X.createAnalyser();an.fftSize=2048;o.connect(f);f.connect(an);o.start();let fn=0;f.port.onmessage=e=>{if(e.data.t==='nan')fn++;};
+ await sleep(100);f.set('res',NaN);await sleep(150);f.set('res',.3);await sleep(300);const buf=new Float32Array(2048);an.getFloatTimeDomainData(buf);let pk=0,bad=0;for(const x of buf){if(!isFinite(x))bad++;else pk=Math.max(pk,Math.abs(x));}o.stop();o.disconnect();f.disconnect();
+ out.fx={nanMsgs:fn,peak:+pk.toFixed(3),bad};
+ // 3) 음별 세기: 녹음한 두 음의 세기가 따로 남고, 재생 때 그대로 쓰인다
+ const s=A[1];s.pats[s.cur]=newPat(16);s.seqType=0;const st=s.pats[s.cur].st[0];st.n=[60,64];st.nv={60:.3,64:.95};const got={};const op=s.play.bind(s);s.play=(n,v,...r)=>{got[n]=+v.toFixed(2);return op(n,v,...r);};
+ sqPlayStep(s,st,0,X.currentTime+.05,.125);s.play=op;out.vel=got;
+ PRA.prv();out.vm=PR.vm;PRA.prv();
+ // 4) 단축키: 패턴을 바꾸고 cmd+z로 되돌리기, cmd+s로 자동 저장 칸에 저장
+ App.sel=1;sqSnap(s);s.pats[s.cur].st[3].n=[72];const ev=k=>window.dispatchEvent(new KeyboardEvent('keydown',{key:k,metaKey:true,bubbles:true}));ev('z');out.undo=s.pats[s.cur].st[3].n.join(',')||'empty';
+ const db=await idb();await new Promise(r=>{const tx=db.transaction('p','readwrite');tx.objectStore('p').delete('slotauto');tx.oncomplete=r;});UI.lastSlot=null;ev('s');await sleep(800);
+ out.saved=await new Promise(r=>{const q=db.transaction('p').objectStore('p').get('slotauto');q.onsuccess=()=>r(!!q.result);q.onerror=()=>r(false);});
+ // 5) 서비스 워커
+ const reg=navigator.serviceWorker&&await navigator.serviceWorker.getRegistration();out.sw=!!reg;
+ return out;}
+"""
+async def main():
+    async with async_playwright() as p:
+        b=await p.chromium.launch(args=['--autoplay-policy=no-user-gesture-required'])
+        pg=await b.new_page(viewport={'width':1133,'height':744});errs=[]
+        pg.on('pageerror',lambda e:errs.append('PAGEERR: '+str(e)))
+        await pg.route('**/*',lambda r:r.abort() if 'fonts.g' in r.request.url else r.continue_())
+        await pg.goto(BASE+'/index.html');await pg.mouse.click(1060,410);await pg.wait_for_function('()=>typeof App!=="undefined"&&App.started',timeout=60000);await pg.wait_for_timeout(1500)
+        r=await pg.evaluate(JS);print(json.dumps(r));print('errors',errs[:10])
+        ok=r['levelAfter']>0.005 and r['nanMsgs']>0 and r['fx']['nanMsgs']>0 and r['fx']['bad']==0 and r['fx']['peak']>0.01 and r['vel']=={'60':0.3,'64':0.95} and r['undo']=='empty' and r['saved'] and r['sw'] and not errs
+        print('OK' if ok else 'FAIL');await b.close()
+asyncio.run(main())

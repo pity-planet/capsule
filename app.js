@@ -28,7 +28,7 @@ class Machine{constructor(slot,id){this.slot=slot;this.uid=++MID;this.node=new A
   this.st={vol:.8,pan:0,mute:0,solo:0,lo:0,mid:0,hi:0,sa:0,sb:.1};this.midi=[];this.mods=[{type:0,k:'cut',d:.3,rate:1,sh:0},{type:0,k:'vol',d:.3,rate:4,sh:0}];
   this.pats=[...Array(8)].map(()=>newPat());this.cur=0;this.seqOn=false;this.seqType=0;this.sq={endless:[],epos:0,erate:1,sketch:Array(32).fill(-1),skLen:32,arp:{mode:0,oct:1,rate:1,gate:.6,latch:1},tom:{sides:6,rot:.35,grav:.4,size:.12,balls:[]},finger:-1,hold:new Set()};
   this.level=0;this.nv=0;this.held=new Set();this.reg=null;this.song=null;this.act=Array(16).fill(0);this.slideNext=false;this.precord=false;this.arpHeld=[];this.arpI=0;this.lastNotes=[];
-  this.node.port.onmessage=e=>{if(e.data.t==='m'){this.level=e.data.v;this.nv=e.data.nv;}};
+  this.node.port.onmessage=e=>{if(e.data.t==='m'){this.level=e.data.v;this.nv=e.data.nv;this.nanN=e.data.nan||0;}else if(e.data.t==='nan'){const t=performance.now();if(!(t-(UI.nanT||0)<8000)){UI.nanT=t;toast((this.slot+1)+'번 악기 계산이 튀어서 잠깐 소리를 비웠습니다');}}};
   this.setModel(id,true);}
  spec(k){if(this.model.e==='rom'){if(k==='prog'){const L=this.model.rom==='gm'?GMN:M1N;return{k,l:'program',mn:0,mx:L.length-1,d:0,c:'sel',o:L};}return spec(k,'va');}return spec(k,this.e);}
  setModel(id,init,keepP){const md=MODEL[id]||MODEL.dsynth;this.model=md;this._eks=null;this.id=md.id;this.preset=-1;

@@ -26,8 +26,9 @@ function sqPlayStep(m,st,it,tt,sdur){
  if(pl)for(const k in pl){m.node.port.postMessage({t:'pa',k,v:pl[k],at:t0});m._pl[k]=1;}
  const sl2=m.slideNext;const r=Math.max(1,Math.min(4,st.r|0||1));const vel=st.v!=null?st.v:(st.a?1:.78);
  const d=st.l?sdur*st.l*.96:st.s?sdur*1.05+.01:sdur*(m.gate||.55);
- if(r===1)ns.forEach(n=>m.play(n,vel,t0,st.nl&&st.nl[n]?sdur*st.nl[n]*.96:d,{sl:sl2,ac:st.a}));
- else for(let j=0;j<r;j++){const tj=t0+j*sdur/r;ns.forEach(n=>m.play(n,Math.max(.1,vel*(1-.12*j)),tj,sdur/r*.8,{ac:st.a&&j===0}));}
+ const nv=n=>st.nv&&st.nv[n]!=null?st.nv[n]:vel;
+ if(r===1)ns.forEach(n=>m.play(n,nv(n),t0,st.nl&&st.nl[n]?sdur*st.nl[n]*.96:d,{sl:sl2,ac:st.a}));
+ else for(let j=0;j<r;j++){const tj=t0+j*sdur/r;ns.forEach(n=>m.play(n,Math.max(.1,nv(n)*(1-.12*j)),tj,sdur/r*.8,{ac:st.a&&j===0}));}
  m.slideNext=!!st.s;}
 /* 격자 한 칸(g)에 해당하는 이 기기의 스텝들. 패턴 속도가 1이 아니면 한 칸에 0개, 1개 또는 여러 개 */
 function sqTick(m,g,t,dur,fixed,gBase){
@@ -44,13 +45,15 @@ function sqTick(m,g,t,dur,fixed,gBase){
 function sqSnap(m){const u=m.sq.undo||(m.sq.undo=[]);u.push({i:m.cur,p:JSON.stringify(m.pats[m.cur])});if(u.length>16)u.shift();}
 function sqUndo(m){const u=m.sq.undo;if(!u||!u.length){toast('되돌릴 것이 없음');return;}const s=u.pop();m.pats[s.i]=JSON.parse(s.p);m.cur=s.i;toast('패턴 '+(s.i+1)+' 되돌림');}
 function recordStep(m,n,v){if(!m._recPass){sqSnap(m);m._recPass=true;}const L=sl();const p=posAt(X.currentTime);const pat=m.pats[m.cur];const spd=SQSPD[pat.spd??3];
- const g=Math.round(p/L*spd);const idx=sqIdx(g,pat.len,pat.dir|0);const st=pat.st[idx];if(!st.n.includes(n))st.n.push(n);st.v=Math.round((v??.8)*100)/100;if(v>.95)st.a=1;
+ const gf=p/L*spd,g=Math.round(gf);const idx=sqIdx(g,pat.len,pat.dir|0);const st=pat.st[idx];const was=st.n.length;if(!st.n.includes(n))st.n.push(n);
+ /* 세기는 음마다(st.nv), 비어 있던 스텝이면 누른 시각의 어긋남(스텝의 ±0.5)을 st.o에 남긴다. quantize로 지울 수 있다 */
+ (st.nv||(st.nv={}))[n]=Math.round((v??.8)*100)/100;if(v>.95)st.a=1;if(!was&&!CFG.recq)st.o=Math.round((gf-g)*100)/100;
  (m._rec||(m._rec={}))[n]={st,t:X.currentTime};}
-function recordEnd(m,n){const r=m._rec&&m._rec[n];if(!r)return;delete m._rec[n];const pat=m.pats[m.cur];const sd=slS()/SQSPD[pat.spd??3];const k=Math.round((X.currentTime-r.t)/sd);if(k>=2)r.st.l=Math.min(16,k);}
+function recordEnd(m,n){const r=m._rec&&m._rec[n];if(!r)return;delete m._rec[n];const pat=m.pats[m.cur];const sd=slS()/SQSPD[pat.spd??3];const k=Math.round((X.currentTime-r.t)/sd);if(k>=2){(r.st.nl||(r.st.nl={}))[n]=Math.min(64,k);}}
 /* ---- 패턴 도구 ---- */
 function sqRange(m){const p=m.pats[m.cur];return{p,s:p.st.slice(0,p.len)};}
 function sqShift(m,d){sqSnap(m);const{p,s}=sqRange(m);if(d>0)s.unshift(s.pop());else s.push(s.shift());p.st.splice(0,p.len,...s);}
-function sqTrans(m,d){sqSnap(m);const{s}=sqRange(m);const dr=isDrum(m);s.forEach(st=>{const f=n=>dr?n:Math.max(0,Math.min(127,n+d));if(st.nl){const o={};for(const k in st.nl)o[f(+k)]=st.nl[k];st.nl=o;}st.n=st.n.map(f);});}
+function sqTrans(m,d){sqSnap(m);const{s}=sqRange(m);const dr=isDrum(m);s.forEach(st=>{const f=n=>dr?n:Math.max(0,Math.min(127,n+d));['nl','nv'].forEach(q=>{if(st[q]){const o={};for(const k in st[q])o[f(+k)]=st[q][k];st[q]=o;}});st.n=st.n.map(f);});}
 function sqRev(m){sqSnap(m);const{p,s}=sqRange(m);s.reverse();p.st.splice(0,p.len,...s);}
 function sqDouble(m){sqSnap(m);const p=m.pats[m.cur];const L=p.len;if(L>32){toast('64칸이 최대');return;}for(let i=0;i<L;i++)p.st[i+L]=JSON.parse(JSON.stringify(p.st[i]));p.len=L*2;}
 function sqHuman(m){sqSnap(m);const{s}=sqRange(m);s.forEach(st=>{if(!st.n.length)return;st.o=Math.round((Math.random()-.5)*.16*100)/100;st.v=Math.round(Math.max(.3,Math.min(1,(st.v??.78)+(Math.random()-.5)*.25))*100)/100;});}
@@ -60,7 +63,7 @@ function sqEuclid(m,k){sqSnap(m);const{s}=sqRange(m);const n=isDrum(m)?gmNote(m,
 /* ---- 스텝 편집 페이지(노브 4개 × 2): 고른 스텝의 벨로시티·확률·래칫·마이크로, 길이·조건·패턴 속도·방향 ---- */
 function sqSel(m){const p=m.pats[m.cur];const i=Math.max(0,Math.min(p.len-1,UI.selStep|0));return{p,i,st:p.st[i]};}
 function seqPages(m){if(!m||m.seqType!==0)return[];const S_=(l,mn,mx,d,c,o)=>S(l,mn,mx,d,c,o);const g=()=>sqSel(m);
- return[{n:'step',it:[it('velocity',S_('sv',.05,1,.78),()=>g().st.v??(g().st.a?1:.78),v=>{g().st.v=Math.round(v*100)/100;},v=>(v*100|0)+''),
+ return[{n:'step',it:[it('velocity',S_('sv',.05,1,.78),()=>g().st.v??(g().st.a?1:.78),v=>{const st=g().st;st.v=Math.round(v*100)/100;delete st.nv;/* 스텝 세기를 바꾸면 음별 세기는 지운다 */},v=>(v*100|0)+''),
    it('chance',S_('sp',0,1,1),()=>g().st.p??1,v=>{g().st.p=Math.round(v*100)/100;},v=>(v*100|0)+'%'),
    it('ratchet',S_('sr',1,4,1,'int'),()=>g().st.r||1,v=>{g().st.r=v|0;},v=>'×'+(v|0)),
    it('nudge',S_('so',-.5,.5,0),()=>g().st.o||0,v=>{g().st.o=Math.round(v*100)/100;},v=>(v>0?'+':'')+(v*100|0)+'%')]},

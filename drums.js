@@ -24,7 +24,7 @@ function gmPad(m,n){const p=drumMap(m).g2p.get(n);return p==null?-1:p;}
 /* 패드 이름 옆에 붙일 GM 이름(짧게) */
 function gmName(n){return GMDR[n]||String(n);}
 /* 예전 프로젝트(드럼 음이 36+패드였던 것)를 GM 음으로 옮긴다 */
-function drumMigrate(m){const f=n=>n>=36&&n<52?gmNote(m,n-36):n;m.pats.forEach(p=>p.st.forEach(st=>{st.n=st.n.map(f);if(st.nl){const o={};for(const k in st.nl)o[f(+k)]=st.nl[k];st.nl=o;}}));if(m.sq&&m.sq.endless)m.sq.endless=m.sq.endless.map(n=>n<0?n:f(n));}
+function drumMigrate(m){const f=n=>n>=36&&n<52?gmNote(m,n-36):n;m.pats.forEach(p=>p.st.forEach(st=>{st.n=st.n.map(f);['nl','nv'].forEach(q=>{if(st[q]){const o={};for(const k in st[q])o[f(+k)]=st[q][k];st[q]=o;}});}));if(m.sq&&m.sq.endless)m.sq.endless=m.sq.endless.map(n=>n<0?n:f(n));}
 
 /* ===== 드럼 머신 스텝 모드: pad 탭의 step =====
    위 두 줄: 악기 16개(누르면 고르고 소리, 길게 누르면 그 줄 뮤트). 아래 줄: 고른 악기의 16스텝(누르면 켜고 끔)
@@ -40,7 +40,7 @@ function dmBuild(add,W,H,m){const gap=Math.max(4,W*.005);const pat=m.pats[m.cur]
   add('cell dms'+(on?' on':'')+(on&&st.a?' ac':'')+(c%4===0?' b4':'')+(i>=pat.len?' out':''),c*sw+gap/2,sy,sw-gap,sh,`<i>${c%4===0?(i/4+1):''}</i>`,{dms:i});}}
 function dmStep(m,i){const pat=m.pats[m.cur];if(i>=pat.len)return;const st=pat.st[i];const ln=dmLane(m);sqSnap(m);
  if(DM.acc){if(st.n.includes(ln))st.a=st.a?0:1;return;}
- if(st.n.includes(ln)){st.n=st.n.filter(x=>x!==ln);if(st.nl)delete st.nl[ln];}else{st.n.push(ln);m.play(ln,.8,0,.1);}}
+ if(st.n.includes(ln)){st.n=st.n.filter(x=>x!==ln);if(st.nl)delete st.nl[ln];if(st.nv)delete st.nv[ln];}else{st.n.push(ln);m.play(ln,.8,0,.1);}}
 function dmMute(m,n){m.lmute=m.lmute||new Set();if(m.lmute.has(n))m.lmute.delete(n);else m.lmute.add(n);}
 function dmBarHtml(m){const p=m.pats[m.cur];const pb=(a,l,on,o)=>`<div class="pb${on?' on':''}${o?' o':''}" data-a="${a}">${l}</div>`;
  return pb('prseq','seq '+(m.seqOn&&m.seqType===0?'on':'off'),m.seqOn&&m.seqType===0)+pb('sqpat','P'+(m.cur+1),0,1)+pb('sqlen',p.len+' st',0,1)+(p.len>16?pb('spg','pg '+(UI.spg+1)):'')

@@ -840,7 +840,7 @@ class SynthP extends AudioWorkletProcessor{
    this.lfoTick();
    if(arp&&this.held.length){this.aC+=p.arp*ISR;if(this.aC>=1){this.aC-=1;this.aI++;const v=this.vs.find(x=>!x.rel&&!x.dead&&!x.kill);if(v){const nn=this.held[this.aI%this.held.length];v.cn=v.tn=nn;}}}
    let l=0,r=0;
-   for(let j=this.vs.length-1;j>=0;j--){const v=this.vs[j];let s=R_(v,p,k,this);if(v.kill){s*=1-v.kill/96;if(++v.kill>=96)v.dead=true;}if(v.dead){this.vs.splice(j,1);continue;}l+=s*v.pl;r+=s*v.pr;if(v.sd){l+=v.sd;r-=v.sd;v.sd=0;}}
+   for(let j=this.vs.length-1;j>=0;j--){const v=this.vs[j];let s=R_(v,p,k,this);if(!(s<1e4&&s>-1e4)){/* 엔진이 NaN·발산을 내면 그 보이스만 버린다 */s=0;v.dead=true;this.nanV=(this.nanV||0)+1;}if(v.kill){s*=1-v.kill/96;if(++v.kill>=96)v.dead=true;}if(v.dead){this.vs.splice(j,1);continue;}l+=s*v.pl;r+=s*v.pr;if(v.sd){l+=v.sd;r-=v.sd;v.sd=0;}}
    if(this.e==='inp'&&inp){const x=inp[i]*(p.ig||1);l+=x*0.7071;r+=x*0.7071;}
    if(this.tk){const a=this.tk.run(p.sync>0,p.bpm||120,p.sep??0.6,p.interp>0);l+=a[0]*0.5;r+=a[1]*0.5;}
    L[i]=l;R[i]=r;}
@@ -857,7 +857,8 @@ class SynthP extends AudioWorkletProcessor{
   {const H=HOOK[this.e];if(H&&H.post)H.post(this,p,k,L,R,n);}
   if(this.e==='dx7'){/* 출력단 커플링 콘덴서: 피드백·비대칭 변조로 생기는 직류를 뺀다 */for(let i=0;i<n;i++){const x=L[i],y=R[i];this.dxl=x-(this.dxlx||0)+.9987*(this.dxl||0);this.dxlx=x;this.dxr=y-(this.dxrx||0)+.9987*(this.dxr||0);this.dxrx=y;L[i]=this.dxl;R[i]=this.dxr;}}
   const vol=p.vol??0.8;for(let i=0;i<n;i++){L[i]*=vol;R[i]*=vol;const a=Math.abs(L[i])+Math.abs(R[i]);if(a>pk)pk=a;}
-  this.meter=Math.max(pk*0.5,this.meter*0.9);if(++this.mc%12===0)this.port.postMessage({t:'m',v:this.meter,nv:this.vs.length});
+  if(!(pk<1e4)){/* 블록 전체가 NaN·발산이면 무음으로 바꾸고 보이스와 후처리 상태를 비운다 */L.fill(0);R.fill(0);pk=0;this.vs=[];scrub(this,0);this.nanB=(this.nanB||0)+1;if(!(currentTime-(this.nt??-9)<.5)){this.nt=currentTime;this.port.postMessage({t:'nan',e:this.e});}}
+  this.meter=Math.max(pk*0.5,this.meter*0.9);if(++this.mc%12===0)this.port.postMessage({t:'m',v:this.meter,nv:this.vs.length,nan:(this.nanV||0)+(this.nanB||0)});
   return true;}}
 registerProcessor('synth',SynthP);
 
@@ -934,7 +935,11 @@ const FXM={
   run(iL,iR,L,R,n){let pk=0;for(let i=0;i<n;i++){L[i]=iL[i];R[i]=iR[i];const a=Math.abs(iL[i]);if(a>pk)pk=a;}if(this.on&&this.n<this.max){if(this.st){this.buf.push(Float32Array.from(iL.subarray(0,n)));this.bufR.push(Float32Array.from(iR.subarray(0,n)));}else{const c=new Float32Array(n);for(let i=0;i<n;i++)c[i]=(iL[i]+iR[i])*0.5;this.buf.push(c);}this.n+=n;}
    this.pk=Math.max(pk,this.pk*0.9);if(++this.pc%10===0&&this.port)this.port.postMessage({t:'lvl',v:this.pk});}},
 };
+/* NaN 복구: 객체의 숫자 필드, 타입 배열, 한 단계 아래 객체까지 NaN·무한대를 0으로 */
+function scrub(o,d){if(!o||d>3)return;for(const key of Object.keys(o)){const x=o[key];if(typeof x==='number'){if(!isFinite(x))o[key]=0;}else if(x&&(x instanceof Float32Array||x instanceof Float64Array)){for(let i=0;i<x.length;i++)if(!isFinite(x[i]))x[i]=0;}
+ else if(Array.isArray(x)){if(key!=='q'&&key!=='vs')x.forEach(y=>{if(y&&typeof y==='object')scrub(y,d+1);});}else if(x&&typeof x==='object'&&key!=='port'&&key!=='p'&&key!=='song')scrub(x,d+1);}}
 class FxP extends AudioWorkletProcessor{constructor(o){super();const m=(o.processorOptions||{}).mode;const C=FXM[m]||FXM.crush;this.d=new C();this.d.port=this.port;this.d.pc=0;
   this.port.onmessage=e=>{const d=e.data;if(d.t==='p')this.d.p[d.k]=d.v;else if(d.t==='ps')Object.assign(this.d.p,d.p);else if(this.d.msg)this.d.msg(d,this.port);};}
- process(ins,outs){const i=ins[0],o=outs[0];const L=o[0],R=o[1]||o[0];const n=L.length;const iL=(i&&i[0])||ZERO,iR=(i&&i[1])||iL;this.d.run(iL,iR,L,R,n);return true;}}
+ process(ins,outs){const i=ins[0],o=outs[0];const L=o[0],R=o[1]||o[0];const n=L.length;const iL=(i&&i[0])||ZERO,iR=(i&&i[1])||iL;this.d.run(iL,iR,L,R,n);
+  /* 이펙트가 NaN·발산을 내면 입력을 그대로 통과시키고 내부 상태를 비운다 */let ok=true;for(let j=0;j<n;j+=16)if(!(Math.abs(L[j])+Math.abs(R[j])<1e4)){ok=false;break;}if(ok&&!(Math.abs(L[n-1])+Math.abs(R[n-1])<1e4))ok=false;if(!ok){L.set(iL.subarray(0,n));if(R!==L)R.set(iR.subarray(0,n));scrub(this.d,0);if(!(currentTime-(this.nt??-9)<.5)){this.nt=currentTime;this.port.postMessage({t:'nan'});}}return true;}}
 registerProcessor('fxp',FxP);
