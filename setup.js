@@ -76,8 +76,9 @@ function setupPages(){const sel=(l,k,list,get,set)=>it(l,S(k,0,Math.max(0,list.l
  {n:'audio',it:[sel('output','od',DEV.out,()=>devIdx(DEV.out,CFG.outDev),v=>setOutDev(v|0)),sel('input','id',DEV.in,()=>devIdx(DEV.in,CFG.inDev),v=>setInDev(v|0)),
   it('monitor',S('mon',0,1,0,'sel',['off','on']),()=>CFG.mon,v=>setMonitor(v)),null]},
  {n:'midi',it:[sel('midi in','mi',DEV.midi,()=>devIdx(DEV.midi,CFG.midiIn),v=>{CFG.midiIn=(DEV.midi[v|0]||DEV.midi[0]).id;cfgSave();}),
-  it('channel',S('ch',0,16,0,'sel',['omni',...[...Array(16)].map((_,i)=>String(i+1))]),()=>CFG.midiCh,v=>{CFG.midiCh=v|0;cfgSave();}),
-  it('clock out',S('co',0,1,0,'sel',['off','on']),()=>CFG.clk,v=>{CFG.clk=v|0;cfgSave();}),null]}];}
+  it('channel',S('ch',0,17,0,'sel',['omni',...[...Array(16)].map((_,i)=>String(i+1)),'multi']),()=>CFG.midiCh,v=>{CFG.midiCh=v|0;cfgSave();}),
+  it('clock out',S('co',0,1,0,'sel',['off','on']),()=>CFG.clk,v=>{CFG.clk=v|0;cfgSave();}),
+  it('cc learn',S('cl',0,2,0,'sel',['off','next cc','clear all']),()=>CFG.learn|0,v=>{v|=0;if(v===2){CFG.ccmap={};CFG.learn=0;toast('cc 연결을 모두 지움');}else{CFG.learn=v;if(v)toast('노브를 하나 돌린 뒤 컨트롤러의 노브를 움직이세요');}cfgSave();})]}];}
 /* 닫기는 왼쪽 모드 키나 액정 오른쪽 위 bpm을 다시 누르면 된다 */
 function setupSoftDefs(){return[['tap','stap'],['− 1','sm1'],['+ 1','sp1'],['÷ 2','shalf'],['× 2','sdbl']];}
 function setupSoft(a){switch(a){case 'stap':tapTempo();break;case 'sm1':setBpm(Math.round(App.bpm)-1);break;case 'sp1':setBpm(Math.round(App.bpm)+1);break;case 'shalf':setBpm(App.bpm/2);break;case 'sdbl':setBpm(App.bpm*2);break;}}
@@ -97,7 +98,7 @@ function drawSetup(g,W,H,Ly){const x0=Ly.sx,y0=Ly.sy,w=Ly.sw,h=Ly.sh,u=Ly.u;cons
  di('swing',(App.swing*100).toFixed(0)+'%');
  di('out',(DEV.out[devIdx(DEV.out,CFG.outDev)]||{n:'?'}).n+(DEV.sink?'':'  (fixed)'));
  di('in',(DEV.in[devIdx(DEV.in,CFG.inDev)]||{n:'?'}).n+(CFG.mon?'  ·  monitor':''));
- di('midi',(DEV.midi[devIdx(DEV.midi,CFG.midiIn)]||{n:'?'}).n+'  ·  '+(CFG.midiCh?'ch '+CFG.midiCh:'omni')+(CFG.clk?'  ·  clock out':''));
+ di('midi',(DEV.midi[devIdx(DEV.midi,CFG.midiIn)]||{n:'?'}).n+'  ·  '+(CFG.midiCh===17?'multi (ch 1–8 → slot 1–8)':CFG.midiCh?'ch '+CFG.midiCh:'omni')+(Object.keys(CFG.ccmap||{}).length?'  ·  cc '+Object.keys(CFG.ccmap).length:'')+(CFG.clk?'  ·  clock out':''));
  if(X){const lat=((X.baseLatency||0)+(X.outputLatency||0))*1000;di('engine',(X.sampleRate/1000).toFixed(1)+' kHz  ·  '+(lat>0?lat.toFixed(0)+' ms':'—'));}}
 
 /* ---------- 악기 LFO 박자 동기 ----------
