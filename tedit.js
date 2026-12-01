@@ -9,7 +9,7 @@ function teBarHtml(){const[i,o]=tapeRange();const bt=sl()*4;return`<div class="p
  `<div class="pb sep" data-a="te:rev">reverse</div><div class="pb" data-a="te:ins">insert</div><div class="pb" data-a="te:del">delete</div><div class="pb sep" data-a="te:undo">undo ${T.us.u}</div>`;}
 const TEA={te(v){switch(v){case 'all':TE.all^=1;break;case 'sel':{/* 범위가 없으면 지금 마디로 */const[i,o]=tapeRange();T.loop.i=i;T.loop.o=o;sendLoop();break;}
  case 'sh':TE.sh=(TE.sh+1)%3;break;case 'dbm':TE.db=Math.max(-24,TE.db-1);break;case 'dbp':TE.db=Math.min(24,TE.db+1);break;case 'undo':tapeOp('undo');setTimeout(renderPerf,80);break;
- default:tapeEdit(v);toast((TE.all?'all tracks':'track '+(T.track+1))+' · '+({fin:'fade in',fout:'fade out',gain:'gain '+TE.db+' db',norm:'normalize',rev:'reverse',ins:'insert time',del:'delete time'}[v]||v));setTimeout(renderPerf,80);}}};
+ default:tapeEdit(v);UI.undoFn=()=>{tapeOp('undo');setTimeout(renderPerf,80);};/* cmd+z가 이 편집을 되돌린다 */toast((TE.all?'all tracks':'track '+(T.track+1))+' · '+({fin:'fade in',fout:'fade out',gain:'gain '+TE.db+' db',norm:'normalize',rev:'reverse',ins:'insert time',del:'delete time'}[v]||v));setTimeout(renderPerf,80);}}};
 /* 면: 8트랙 줄. 보이는 구간은 LCD 줌과 같은 길이, 재생 위치가 화면을 벗어나면 넘어간다 */
 const TEV={s:0,drag:null};
 function teBuild(s,W,H){const cv=h('canvas');cv.id='tec';cv.style.cssText=`position:absolute;left:0;top:0;width:${W}px;height:${H}px;border-radius:6px;background:#000;touch-action:none`;const d=UI.dpr||Math.min(2,window.devicePixelRatio||1);cv.width=Math.round(W*d);cv.height=Math.round(H*d);s.appendChild(cv);
