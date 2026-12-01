@@ -93,7 +93,7 @@ App.getMic=function(){if(App.mic)return Promise.resolve(App.mic);if(App.micP)ret
 async function audioInit(){X=new (window.AudioContext||window.webkitAudioContext)({latencyHint:'interactive'});FRQ=new Float32Array(200);for(let i=0;i<200;i++)FRQ[i]=20*Math.pow(1000,i/199);
  try{if(navigator.audioSession)navigator.audioSession.type='playback';}catch(e){}
  const src=document.getElementById('wk').textContent;let ok=false;const tryM=u=>Promise.race([X.audioWorklet.addModule(u),new Promise((_,r)=>setTimeout(()=>r(new Error('timeout')),2500))]);
- if(X.audioWorklet&&window.AudioWorkletNode&&!/[?&#]sp\b/.test(location.href)){if(location.protocol.startsWith('http')){try{await tryM('worklet.js');ok=true;}catch(e){}/* worklet.js = build.py가 wk.js와 eng/*.js를 합친 파일 */}if(!ok){try{await tryM(URL.createObjectURL(new Blob([src],{type:'application/javascript'})));ok=true;}catch(e){}}if(!ok){try{await tryM('data:application/javascript;charset=utf-8,'+encodeURIComponent(src));ok=true;}catch(e){}}}
+ if(X.audioWorklet&&window.AudioWorkletNode&&!/[?&#]sp\b/.test(location.href)){if(location.protocol.startsWith('http')){try{await tryM('worklet.js?v=/*WKV*/');ok=true;}catch(e){}/* worklet.js = build.py가 wk.js와 eng/*.js를 합친 파일. ?v는 build.py가 내용 해시로 채워, 캐시에 남은 예전 worklet.js와 새 index.html이 섞이지 않게 한다 */}if(!ok){try{await tryM(URL.createObjectURL(new Blob([src],{type:'application/javascript'})));ok=true;}catch(e){}}if(!ok){try{await tryM('data:application/javascript;charset=utf-8,'+encodeURIComponent(src));ok=true;}catch(e){}}}
  if(ok)AWN=window.AudioWorkletNode;else{AWN=awShim(X);App.shim=true;console.warn('audio worklet blocked, main-thread engine');}
  App.rackBus=G();App.tapeSum=G();App.mIn=G();App.rackBus.connect(App.mIn);
  App.tapeStyle=G();App.tsA=SH('tape',.0);App.tsL=BQ('lowpass',20000);App.tsC=CMP({threshold:0,ratio:1,attack:.01,release:.2,knee:6});chain(App.tapeStyle,App.tsA,App.tsL,App.tsC,App.mIn);
@@ -116,7 +116,7 @@ async function audioInit(){X=new (window.AudioContext||window.webkitAudioContext
  /* 마스터 녹음: 마스터 처리와 안전 리미터 뒤, 스피커로 나가는 소리 그대로 */App.mcap=WK('cap');App.safe.connect(App.mcap);App.mcap.connect(App.capSink);App.mcap.port.onmessage=e=>{if(e.data.t==='cap'&&e.data.r)App.onMCap&&App.onMCap(e.data.d,e.data.r);};App.cap.port.onmessage=e=>{if(e.data.t==='cap')App.onCap&&App.onCap(e.data.d);if(e.data.t==='lvl')App.capLvl=e.data.v;};
  const init=['dbox','gwangju','mokpo','damyang','juno','gokseong','sinan','dx7'];init.forEach((id,i)=>App.rack[i]=new Machine(i,id));
  App.rack[0].pats[0]=demoBeat();App.rack[1].pats[0]=demoBass();
- routeRec();setInterval(sched,25);setInterval(modTick,33);
+ routeRec();schedTimer();setInterval(modTick,33);
  X.addEventListener&&X.addEventListener('statechange',()=>{});
  initMidi();App.started=true;}
 function demoBeat(){const p=newPat(16);[0,4,8,12].forEach(i=>p.st[i].n.push(36));[4,12].forEach(i=>p.st[i].n.push(38));[2,6,10,14].forEach(i=>p.st[i].n.push(42));p.st[15].n.push(39);return p;}
@@ -140,6 +140,7 @@ function selMachine(i){App.sel=i;routeRec();}
 function tapeMsg(m){switch(m.t){
  case 'pos':if(T.playing&&m.time<(T.startAt||0)+0.005)break;if(T.playing){T.aPos=m.pos;T.aTime=m.time;T.spd=m.spd;if(!m.play&&!T.brakeWait){T.playing=false;T.stopPos=m.pos;if(!T.free)stopAll(true);}else if(!m.play&&T.brakeWait){T.playing=false;T.brakeWait=false;T.stopPos=m.pos;stopAll(true);}}else{T.stopPos=m.pos;}break;
  case 'pk':m.items.forEach(([t,pg,o])=>T.peaks[t].set(o,pg*8));break;case 'pkall':m.pk.forEach((a,t)=>T.peaks[t].set(a));break;
+ case 'cpu':{const v=Math.max(0,m.v);App.cpuPk=Math.max(v,(App.cpuPk||0)*.8);App.cpu=App.cpu==null?v:App.cpu*.6+v*.4;App.cpuT=performance.now();if(v>.95&&!(App.cpuT-(UI.cpuWarn||0)<15000)){UI.cpuWarn=App.cpuT;toast&&toast('cpu '+Math.round(v*100)+'%  ·  소리가 끊길 수 있음');}break;}
  case 'us':T.us={u:m.u,r:m.r};break;case 'clip':T.clip=m.n;break;case 'end':T.ended=true;break;case 'tracks':App.onTracks&&App.onTracks(m);break;}}
 function posAt(t){if(T.clock==='free'){return T.aPos+(t-T.aTime)*X.sampleRate;}if(!T.playing)return T.stopPos;let p=T.aPos+(t-T.aTime)*X.sampleRate*T.spd;const L=T.loop;if(L.on&&L.o>L.i&&T.aPos<L.o&&p>=L.o){p=L.i+((p-L.o)%(L.o-L.i));}return p;}
 function tapePos(){return T.playing?(X.currentTime<(T.startAt||0)?T.aPos:posAt(X.currentTime)):T.stopPos;}
@@ -149,7 +150,7 @@ function sendLoop(){App.tape.port.postMessage({t:'loop',on:T.loop.on,i:T.loop.i,
 function startClock(at,clock,pos){T.clock=clock;T.aPos=pos;T.aTime=at;T.sUp=at-1e-4;App.rack.forEach(m=>{if(!m)return;m.epos=0;if(m.model.trk&&(m.seqOn||SONG.on))m.node.port.postMessage({t:'ev',k:'tplay',at});m.chain.fx.forEach(f=>f.sync());});[App.master,App.sendA,App.sendB].forEach(c=>c.fx.forEach(f=>f.sync()));}
 function play(at0){if(!App.started)return;if(T.playing)return;T.ended=false;const at=at0||X.currentTime+0.06;T.playing=true;T.startAt=at;T.spd=T.tspd;App.tape.port.postMessage({t:'play',at,pos:Math.round(T.stopPos)});startClock(at,'tape',T.stopPos);T.free=false;}
 function stop(){if(T.playing){App.tape.port.postMessage({t:'stop',brake:T.style===3});if(T.style===3&&X.currentTime>=(T.startAt||0)){T.brakeWait=true;}else{T.playing=false;T.stopPos=X.currentTime<(T.startAt||0)?T.aPos:posAt(X.currentTime);}}(T.cinN||[]).forEach(o=>{try{o.stop(0);}catch(e){}});T.cinN=null;T.free=false;stopAll();}
-function stopAll(){App.rack.forEach(m=>{if(!m)return;m.soft();if(m.model.trk)m.node.port.postMessage({t:'ev',k:'tstop',at:0});m.slideNext=false;});}
+function stopAll(){/* 미리 걸어 둔 메트로놈 소리도 지운다 */const now=X.currentTime;CLK.forEach(o=>{try{o.stop(now);}catch(e){}});CLK.clear();App.rack.forEach(m=>{if(!m)return;m.soft();if(m.model.trk)m.node.port.postMessage({t:'ev',k:'tstop',at:0});m.slideNext=false;});}
 function setSeq(m,on){m.seqOn=on;if(on){if(!isRunning())seqFree(true);}else{m.soft();if(T.free&&!App.rack.some(x=>x&&x.seqOn)&&!SONG.on)seqFree(false);}}
 function seqFree(on){if(on===undefined)on=!isRunning();if(on){if(T.playing)return;T.free=true;startClock(X.currentTime+0.05,'free',0);}else{if(T.playing)stop();T.free=false;stopAll();}}
 function locate(p){p=Math.max(0,Math.min(T.len-1,Math.round(p)));T.stopPos=p;App.tape.port.postMessage({t:'loc',pos:p});if(T.playing){T.aPos=p;T.aTime=X.currentTime;T.sUp=X.currentTime;}}
@@ -170,7 +171,12 @@ function tapeStrip(t,k,v){const tr=T.tr[t];if(v!=null)tr[k]=v;v=tr[k];const q=Ap
 function setSpeed(v){T.tspd=v;const wow=T.style===1?1:T.style===2?.4:0;App.tape&&App.tape.port.postMessage({t:'spd',v,wow});}
 function setStyle(v){T.style=v;/* studio는 테이프 색 입히기를 아예 거치지 않는다(예전에는 여기서도 tanh가 걸려 있었음) */try{App.tapeSum.disconnect();}catch(e){}App.tapeSum.connect(v?App.tapeStyle:App.mIn);const S=[[0,20000,0,1],[.35,11000,-14,2.5],[.2,8500,-20,4],[.15,14000,-8,1.5]][v]||[0,20000,0,1];App.tsA.curve=curve('tape',S[0]);App.tsL.frequency.value=S[1];App.tsC.threshold.value=S[2];App.tsC.ratio.value=S[3];setSpeed(T.tspd);}
 /* ---------- scheduler ---------- */
-function sched(){if(!App.started||!isRunning())return;const now=X.currentTime;schedSpan(Math.max(T.sUp,now-0.02),now+0.12);}
+/* 스케줄러: 앞으로 0.12초 안의 칸을 미리 시각을 붙여 워크릿에 보낸다(소리 시각은 표본 단위로 정확).
+   화면이 꺼지거나 다른 탭으로 가면 브라우저가 타이머를 늦추므로, 타이머는 워커에서 돌리고(덜 늦춰진다) 숨겨진 동안은 1초 앞까지 미리 보낸다 */
+function schedAhead(){return document.visibilityState==='hidden'?1:.12;}
+function sched(){if(!App.started||!isRunning())return;const now=X.currentTime;schedSpan(Math.max(T.sUp,now-0.02),now+schedAhead());}
+function schedTimer(){let ok=false;try{const u=URL.createObjectURL(new Blob(['setInterval(()=>postMessage(0),25)'],{type:'application/javascript'}));const w=new Worker(u);w.onmessage=sched;w.onerror=()=>{if(!App.schedIv)App.schedIv=setInterval(sched,25);};App.schedW=w;ok=true;}catch(e){}
+ if(!ok)App.schedIv=setInterval(sched,25);document.addEventListener('visibilitychange',()=>{try{sched();}catch(e){}});}
 /* t부터 end까지 격자 칸(16분음표)을 찾아 fireStep. 칸 위치는 템포 맵(stepOfPos/posOfStep)으로 계산 */
 function schedSpan(t,end){
  const spd=T.clock==='tape'?T.spd:1;if(T.clock==='tape'&&(spd<=0.05||T.brakeWait)){T.sUp=end;return;}const rate=X.sampleRate*spd;let p=posAt(t);let guard=0;
@@ -181,7 +187,8 @@ function schedSpan(t,end){
 /* 칸 하나: 곡 끝, 템포 맵, 메트로놈(박마다, 마디 첫 박은 높은 음), 기기들 */
 function fireStep(g,t){if(songEnd(g,t))return;tmFollow(g,t);const dur=stepSec(g)/(T.clock==='tape'?Math.max(.1,T.spd):1);const B=spb(),gi=((g%B)+B)%B;
  if(T.metro&&(!(typeof CFG!=='undefined'&&CFG.mRec)||T.armed)&&gi%bstep()===0)click(t,gi===0);App.rack.forEach(m=>{if(m)stepMachine(m,g,t,dur);});UI.step=g;}
-function click(t,acc){const o=X.createOscillator(),g=X.createGain();o.frequency.value=acc?1800:1100;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.5,t+.001);g.gain.exponentialRampToValueAtTime(.001,t+.04);o.connect(g);g.connect(App.click);o.start(t);o.stop(t+.05);return o;}
+const CLK=new Set();
+function click(t,acc){const o=X.createOscillator(),g=X.createGain();CLK.add(o);o.onended=()=>CLK.delete(o);o.frequency.value=acc?1800:1100;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.5,t+.001);g.gain.exponentialRampToValueAtTime(.001,t+.04);o.connect(g);g.connect(App.click);o.start(t);o.stop(t+.05);return o;}
 function stepMachine(m,g,t,dur){let tt=t;if(g%2===1)tt+=App.swing*dur*0.6;
  m.midi.forEach(f=>{if(!f.byp&&f.tick)f.tick(g,tt,dur,m);});
  if(m.seqType===4&&m.seqOn){arpTick(m,g,tt,dur);return;}

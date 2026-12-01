@@ -23,6 +23,9 @@ async()=>{const sleep=ms=>new Promise(r=>setTimeout(r,ms));const out={};CFG.cin=
  out.saved=await new Promise(r=>{const q=db.transaction('p').objectStore('p').get('slotauto');q.onsuccess=()=>r(!!q.result);q.onerror=()=>r(false);});
  // 5) 서비스 워커
  const reg=navigator.serviceWorker&&await navigator.serviceWorker.getRegistration();out.sw=!!reg;
+ /* CPU 부하, 접근성 이름, 워커 타이머 */
+ await new Promise(r=>setTimeout(r,1200));out.cpu=App.cpu;out.btn=document.querySelectorAll('[role=button][aria-label]').length;out.sl=[...document.querySelectorAll('[role=slider]')].map(k=>k.getAttribute('aria-label')).join(',');out.toastLive=document.getElementById('toast').getAttribute('aria-live');out.worker=!!App.schedW;
+ {const kb=document.querySelector('.knob[data-i="3"]');const v0=kb.getAttribute('aria-valuetext');turn(3,-60);a11yScan();out.knob=[v0,kb.getAttribute('aria-valuetext')];}
  return out;}
 """
 async def main():
@@ -33,6 +36,6 @@ async def main():
         await pg.route('**/*',lambda r:r.abort() if 'fonts.g' in r.request.url else r.continue_())
         await pg.goto(BASE+'/index.html');await pg.mouse.click(1060,410);await pg.wait_for_function('()=>typeof App!=="undefined"&&App.started',timeout=60000);await pg.wait_for_timeout(1500)
         r=await pg.evaluate(JS);print(json.dumps(r));print('errors',errs[:10])
-        ok=r['levelAfter']>0.005 and r['nanMsgs']>0 and r['fx']['nanMsgs']>0 and r['fx']['bad']==0 and r['fx']['peak']>0.01 and r['vel']=={'60':0.3,'64':0.95} and r['undo']=='empty' and r['saved'] and r['sw'] and not errs
+        ok=r['levelAfter']>0.005 and r['nanMsgs']>0 and r['fx']['nanMsgs']>0 and r['fx']['bad']==0 and r['fx']['peak']>0.01 and r['vel']=={'60':0.3,'64':0.95} and r['undo']=='empty' and r['saved'] and r['sw'] and r['cpu'] is not None and 0<r['cpu']<1 and r['btn']>50 and r['toastLive']=='polite' and r['worker'] and r['knob'][0]!=r['knob'][1] and not errs
         print('OK' if ok else 'FAIL');await b.close()
 asyncio.run(main())

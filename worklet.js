@@ -1,5 +1,9 @@
 /* ===== OR–4 dsp worklet ===== */
 const SR=sampleRate, ISR=1/sampleRate;
+/* CPU 부하(근사): 모든 처리기의 process 시간을 더해 오디오 시간 대비 비율로 낸다. 워크릿에 performance가 없으면 Date.now(1ms 단위)라 블록마다는 0 또는 1이지만 0.5초 평균은 맞는다 */
+const CPU={t:0,t0:-1};const cpuNow=(typeof performance!=='undefined'&&performance.now)?()=>performance.now():()=>Date.now();
+function regP(name,C,rep){const P=C.prototype.process;C.prototype.process=function(i,o,pp){const a=cpuNow();const r=P.call(this,i,o,pp);const d=cpuNow()-a;CPU.t+=d;
+  if(rep){if(CPU.t0<0)CPU.t0=currentTime;const el=currentTime-CPU.t0;if(el>=.5){const v=CPU.t/(el*1000);this.port.postMessage({t:'cpu',v});CPU.t=0;CPU.t0=currentTime;}}return r;};registerProcessor(name,C);}
 const SIN=new Float32Array(4097);for(let i=0;i<=4096;i++)SIN[i]=Math.sin(i/4096*Math.PI*2);
 function sn(p){p-=Math.floor(p);const x=p*4096,i=x|0;return SIN[i]+(SIN[i+1]-SIN[i])*(x-i);}
 const mtof=n=>440*Math.pow(2,(n-69)/12);
@@ -172,7 +176,7 @@ class TapeP extends AudioWorkletProcessor{
   if(++this.cnt%3===0)this.report(t0+n*ISR);
   if(this.cnt%10===0)this.flush();
   return true;}}
-registerProcessor('tape',TapeP);
+regP('tape',TapeP,1);
 
 /* ===================== SYNTH ===================== */
 const FMR=[0.5,1,1.5,2,2.5,3,3.5,4,4.5,5,6,7,8,9,10,11,12,13,14,15,16];
@@ -390,23 +394,6 @@ function pnR(v,p,k,S){v.t++;let y=0;const O=v.O;for(let i=0;i<O.length;i++){cons
  if(v.t<SR*.03){y+=Math.sin(v.t*ISR*2*Math.PI*70)*Math.exp(-v.t*ISR*90)*.25*v.vel*(p.nz??.3);}
  y*=v.g;v.tl+=(y-v.tl)*v.tc;y=v.tl;
  const a=Math.abs(y);if(a<2e-5&&v.t>SR*.2){if(++v.q>SR*.1)v.dead=true;}else v.q=0;if(v.kill&&!v.rel){}return y;}
-/* --- wtx: dual wavetable engine (industry style) --- */
-function wxWarp(m,a,ph,ob){switch(m){case 1:return Math.pow(ph,1+a*4);case 2:return 1-Math.pow(1-ph,1+a*4);case 3:{const r=1+a*7;return(ph*r)%1;}case 4:{const q=ph<.5?ph*2:2-ph*2;return ph*(1-a)+q*.5*a;}
- case 5:{const w=.5-a*.47;return ph<w?ph/(2*w):.5+(ph-w)/(2*(1-w));}case 7:{let x=ph+a*ob*.6;return x-Math.floor(x);}default:return ph;}}
-function wxI(v,p){v.pa=new Float64Array(8);v.pb=new Float64Array(8);for(let j=0;j<8;j++){v.pa[j]=Math.random();v.pb[j]=Math.random();}v.ps=0;v.f=new Ladder();v.sv=new SVF();v.ob=0;v.sl=0;v.slp=0;v.dr=Math.random()*2-1;}
-function wxOsc(v,ph,n,f,ud,t,pos,wm,wa,isB,o){let c=0,sd=0;const ob=v.ob;for(let j=0;j<n;j++){const u=n>1?(j/(n-1)*2-1):0;const fj=f*Math.pow(2,u*ud*.5/12+u*Math.abs(u)*ud*.25/12);ph[j]+=fj*ISR;if(ph[j]>=1)ph[j]-=1;
-  const x=wtRead(t,pos,wxWarp(wm,wa,ph[j],isB?0:ob),fj);let y=x;if(wm===6){const st=Math.max(2,Math.round(32-wa*30));y=Math.round(x*st)/st;}c+=y;if(n>1)sd+=y*u;}
- const g=1/Math.sqrt(n);o.s=sd*g;return c*g;}
-function wxR(v,p,k,S){glide(v,p,k);const ae=v.env.tick(k.ae);if(v.env.st===0){v.dead=true;return 0;}const fe=v.fenv.tick(k.fe);const lfo=S.lfo;
- const nt=v.cn+p.tune+lfo*p.vib+S.bend+v.dr*.04;const f=mtof(nt);const o={s:0};
- let out=0,side=0;
- if(p.lvb>0){const fb=f*Math.pow(2,((p.ocb|0)+(p.fib||0)/100)/12);const pos=cl(p.pb+fe*p.peb+lfo*p.lpb,0,1);v.ob=wxOsc(v,v.pb,Math.max(1,p.uvb|0),fb,p.udb,p.wb|0,pos,p.wmb|0,p.wwb,true,o);out+=v.ob*p.lvb;side+=o.s*p.lvb;}else v.ob=0;
- if(p.lva>0){const fa=f*Math.pow(2,(p.oca|0)/12);const pos=cl(p.pa+fe*p.pea+lfo*p.lpa,0,1);out+=wxOsc(v,v.pa,Math.max(1,p.uva|0),fa,p.uda,p.wa|0,pos,p.wma|0,p.wwa,false,o)*p.lva;side+=o.s*p.lva;}
- if(p.sub>0){v.ps+=f*.5*ISR;if(v.ps>=1)v.ps-=1;out+=sn(v.ps)*p.sub*.8;}
- if(p.nz>0)out+=(Math.random()*2-1)*p.nz*.5;
- let fc=p.cut*Math.pow(2,fe*p.fe*7+p.kt*(v.cn-60)/12+lfo*p.lcut*3+(v.vel-.7)*p.vc*4+S.mw*2);const g=gtan(fc);const ft=p.ft|0;let y;
- if(ft===1||ft===2)y=v.f.run(out,g,p.res,1+p.drv*3,ft===1?4:3);else{const xx=p.drv>0?th(out*(1+p.drv*3)):out;v.sv.run(xx,g,2-2*p.res*.985);y=ft===0?v.sv.lp:ft===3?v.sv.hp:ft===4?v.sv.bp:(v.sv.lp+v.sv.hp);}
- const a=1-Math.exp(-2*Math.PI*Math.min(fc,SR*.45)*ISR);v.slp+=(side*(p.wid??.7)-v.slp)*a;const amp=ae*vel(v)*.3;v.sd=(v.sd||0)+v.slp*amp;return y*amp;}
 /* --- acoustic physical models: string, bowed, modal, blown --- */
 class DLn{constructor(n){this.b=new Float32Array(n);this.n=n;this.w=0;this.o=0;}
  tick(x,d){this.b[this.w]=x;let r=this.w-d;while(r<0)r+=this.n;const i=r|0,f=r-i;const a=this.b[i],b=this.b[(i+1)%this.n];this.o=a+(b-a)*f;this.w=(this.w+1)%this.n;return this.o;}}
@@ -734,8 +721,8 @@ function dxR(v,p,k,S){glide(v,p,k);const A=DXA[(p.dalg|0)&31];const fbs=p.dfb|0;
 /* 엔진 확장: eng/*.js 파일이 빌드 때 이 뒤에 붙어 ENG, POLY, HOOK에 자기 엔진을 등록한다.
    HOOK[엔진] = {prep(S,p,k,n): 블록마다, lfo(S,p,k): 샘플마다(보이스 렌더 전), post(S,p,k,L,R,n): 블록 후처리} */
 const HOOK={};
-const ENG={dx7:[dxI,dxR,dxRel,dxRT],sh1:[shI,shR,shRel,shRT],ms2:[msI,msR,msRel,msRT],jn6:[jnI,jnR,jnRel,jnRT],tb3:[t3I,t3R,t3Rel,t3RT],mgd:[mgI,mgR,mgRel,mgRT],va:[vaI,vaR],fm6:[fmI,fmR,fmRel,fmRT],opl:[oplI,oplR,fmRel,fmRT],sid:[sidI,sidR],psg:[psgI,psgR],organ:[orgI,orgR,orgRel],ep:[epI,epR],pluck:[plI,plR],smp:[smpI,smpR],trk:[trkI,trkR],inp:[inpI,inpR],drum:[null,drR],acou:[acI,acR,null,acRT],piano:[pnI,pnR,pnRel],wtx:[wxI,wxR]};
-const POLY={dx7:16,sh1:1,ms2:1,jn6:6,tb3:1,mgd:1,piano:10,wtx:8,acou:10,va:10,fm6:12,opl:12,sid:6,psg:6,organ:14,ep:12,pluck:12,smp:16,trk:8,inp:1};
+const ENG={dx7:[dxI,dxR,dxRel,dxRT],sh1:[shI,shR,shRel,shRT],ms2:[msI,msR,msRel,msRT],jn6:[jnI,jnR,jnRel,jnRT],tb3:[t3I,t3R,t3Rel,t3RT],mgd:[mgI,mgR,mgRel,mgRT],va:[vaI,vaR],fm6:[fmI,fmR,fmRel,fmRT],opl:[oplI,oplR,fmRel,fmRT],sid:[sidI,sidR],psg:[psgI,psgR],organ:[orgI,orgR,orgRel],ep:[epI,epR],pluck:[plI,plR],smp:[smpI,smpR],trk:[trkI,trkR],inp:[inpI,inpR],drum:[null,drR],acou:[acI,acR,null,acRT],piano:[pnI,pnR,pnRel]};
+const POLY={dx7:16,sh1:1,ms2:1,jn6:6,tb3:1,mgd:1,piano:10,acou:10,va:10,fm6:12,opl:12,sid:6,psg:6,organ:14,ep:12,pluck:12,smp:16,trk:8,inp:1};
 
 /* --- MOD player --- */
 class Trk{constructor(s){this.s=s;this.reset();}
@@ -770,7 +757,7 @@ class SynthP extends AudioWorkletProcessor{
   this.bend=0;this.mw=0;this.oplv=0;this.opla=0;this.pL=new SVF();this.pR=new SVF();this.hl=0;this.hr=0;this.hc=0;this.vb=new Float32Array(2048);this.vw=0;this.vph=0;this.meter=0;this.mc=0;
   this.port.onmessage=e=>this.msg(e.data);}
  msg(m){switch(m.t){
-  case 'eng':this.e=m.e;this.vs=[];this.held=[];this.p=Object.assign({},m.p);this.base=Object.assign({},m.p);if(m.e==='wtx'){buildWT(this.p.wa);buildWT(this.p.wb);}if(m.e==='va'||m.e==='inp'){buildWT(this.p.wt);}break;
+  case 'eng':this.e=m.e;this.vs=[];this.held=[];this.p=Object.assign({},m.p);this.base=Object.assign({},m.p);if(m.e==='va'||m.e==='inp'){buildWT(this.p.wt);}break;
   case 'p':this.base[m.k]=m.v;this.p[m.k]=m.v;if(m.k==='wt'||m.k==='wa'||m.k==='wb')buildWT(m.v);break;
   case 'ev':this.q.push(m);if(this.q.length>1)this.q.sort((a,b)=>a.at-b.at);break;
   case 'pa':/* 시간 지정 파라미터(시퀀서 파라미터 락): base는 두고 p만 바꾼다 */if(!m.at){this.p[m.k]=m.v;break;}this.q.push({k:'p',key:m.k,v:m.v,at:m.at});if(this.q.length>1)this.q.sort((a,b)=>a.at-b.at);break;
@@ -786,7 +773,7 @@ class SynthP extends AudioWorkletProcessor{
  prep(){const p=this.p,k=this.k,n=128;
   for(const m of this.mods){let l;if(m.src==='ext'){l=m.v||0;}else{if(m.div>0){/* 박자 동기: 박자 기준(전송 위치)에서 위상을 바로 계산해 마디에 맞물린다 */const B=this.bt;const bt=B?B.b+(currentTime-B.t)*B.bpm/60:currentTime*2;let ph=bt/m.div;ph-=Math.floor(ph);if(ph<m.ph)m.sv=Math.random()*2-1;m.ph=ph;}else{m.ph+=m.rate*n*ISR;if(m.ph>=1){m.ph-=Math.floor(m.ph);m.sv=Math.random()*2-1;}}switch(m.sh|0){case 0:l=sn(m.ph);break;case 1:l=1-4*Math.abs(m.ph-0.5);break;case 2:l=2*m.ph-1;break;case 3:l=m.ph<.5?1:-1;break;case 4:l=m.sv;break;default:{m.lp+=(m.sv-m.lp)*0.05;l=m.lp;}}}
    const b=this.base[m.k];if(b==null)continue;let nv;if(m.c==='exp'){const nb=Math.log(b/m.min)/Math.log(m.max/m.min);nv=m.min*Math.pow(m.max/m.min,cl(nb+l*m.d,0,1));}else nv=cl(b+l*m.d*(m.max-m.min),m.min,m.max);p[m.k]=nv;}
-  ek(p.a,p.d,p.s,p.r,k.ae);ek(p.fa??.01,p.fd??.3,p.fs??0,p.fr??.3,k.fe);k.ae.an=k.fe.an=this.e==='va'||this.e==='wtx'?1:0;
+  ek(p.a,p.d,p.s,p.r,k.ae);ek(p.fa??.01,p.fd??.3,p.fs??0,p.fr??.3,k.fe);k.ae.an=k.fe.an=this.e==='va'?1:0;
   k.gc=p.gl>0?1-Math.exp(-1/(p.gl*SR*0.25)):1;k.slc=1-Math.exp(-1/(0.055*SR*0.25));
   switch(this.e){
   case 'va':{const nn=Math.max(1,p.ssv|0);if(!k.ssf)k.ssf=new Float64Array(9);for(let j=0;j<nn;j++){const o=nn>1?(j/(nn-1)*2-1):0;k.ssf[j]=Math.pow(2,o*Math.abs(o)*p.ssd*60/1200+o*p.ssd*0.012);}k.ssg=1.25/Math.sqrt(nn);
@@ -881,7 +868,7 @@ class SynthP extends AudioWorkletProcessor{
   if(!(pk<1e4)){/* 블록 전체가 NaN·발산이면 무음으로 바꾸고 보이스와 후처리 상태를 비운다 */L.fill(0);R.fill(0);pk=0;this.vs=[];scrub(this,0);this.nanB=(this.nanB||0)+1;if(!(currentTime-(this.nt??-9)<.5)){this.nt=currentTime;this.port.postMessage({t:'nan',e:this.e});}}
   this.meter=Math.max(pk*0.5,this.meter*0.9);if(++this.mc%12===0)this.port.postMessage({t:'m',v:this.meter,nv:this.vs.length,nan:(this.nanV||0)+(this.nanB||0)});
   return true;}}
-registerProcessor('synth',SynthP);
+regP('synth',SynthP);
 
 /* ===================== FX PROCESSOR ===================== */
 class Del{constructor(n){this.b=new Float32Array(n);this.n=n;this.w=0;}push(x){this.b[this.w]=x;this.w=(this.w+1)%this.n;}
@@ -971,7 +958,7 @@ class FxP extends AudioWorkletProcessor{constructor(o){super();const m=(o.proces
  /* 두 번째 입력이 있으면(컴프 사이드체인) this.d.sc로 넘긴다. 연결되지 않은 입력은 채널이 0개 */
  process(ins,outs){const i=ins[0],o=outs[0];const L=o[0],R=o[1]||o[0];const n=L.length;const iL=(i&&i[0])||ZERO,iR=(i&&i[1])||iL;this.d.sc=ins[1];this.d.run(iL,iR,L,R,n);
   /* 이펙트가 NaN·발산을 내면 입력을 그대로 통과시키고 내부 상태를 비운다 */let ok=true;for(let j=0;j<n;j+=16)if(!(Math.abs(L[j])+Math.abs(R[j])<1e4)){ok=false;break;}if(ok&&!(Math.abs(L[n-1])+Math.abs(R[n-1])<1e4))ok=false;if(!ok){L.set(iL.subarray(0,n));if(R!==L)R.set(iR.subarray(0,n));scrub(this.d,0);if(!(currentTime-(this.nt??-9)<.5)){this.nt=currentTime;this.port.postMessage({t:'nan'});}}return true;}}
-registerProcessor('fxp',FxP);
+regP('fxp',FxP);
 
 /* ===================== 아날로그 전용 엔진 공용 부품 (jp8, ps6, mpl, ody, aj2, cs8, mlg) =====================
    이름은 모두 ana로 시작한다(다른 엔진 파일과 겹치지 않게).
