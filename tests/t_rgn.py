@@ -2,7 +2,7 @@
 # python tests/t_rgn.py [포트] [id,id,...]   결과: tests/out/rgn_<id>.png (세 상태 가로 묶음), tests/out/rgn_sheet_*.png
 import os, sys, asyncio, json
 from playwright.async_api import async_playwright
-PORT = sys.argv[1] if len(sys.argv) > 1 else '8765'
+PORT = sys.argv[1] if len(sys.argv) > 1 else os.environ.get('PORT','8765')
 ONLY = sys.argv[2].split(',') if len(sys.argv) > 2 else None
 OUT = os.path.join(os.path.dirname(__file__), 'out'); os.makedirs(OUT, exist_ok=True)
 async def main():

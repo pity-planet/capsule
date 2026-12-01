@@ -930,9 +930,16 @@ const FXM={
    let fv=p.filt;if(p.wob>0){this.wph+=(p.bpm/60)*2*ISR;fv=cl(fv+Math.sin(this.wph*6.2832)*p.wob*0.6,-1,1);}
    if(Math.abs(fv)>0.02){const hp=fv<0;const fc=hp?20*Math.pow(400,-fv):18000*Math.pow(0.012,fv);const g=gtan(fc),k=2-2*p.res*0.95;this.fl.run(a,g,k);this.fr.run(b,g,k);a=hp?this.fl.hp:this.fl.lp;b=hp?this.fr.hp:this.fr.lp;}
    if(p.crush>0){const dn=1+p.crush*30;if(++this.hc>=dn){this.hc=0;this.hl=a;this.hr=b;}a=this.hl;b=this.hr;}L[i]=a;R[i]=b;}}},
- cap:class{constructor(){this.p={};this.on=false;this.buf=[];this.n=0;this.max=SR*30;this.pk=0;this.pc=0;}msg(m,port){if(m.t==='cap'){if(m.on){this.on=true;this.buf=[];this.bufR=[];this.st=!!m.st;this.n=0;this.max=(m.max||30)*SR;}else{this.on=false;const o=new Float32Array(this.n);let off=0;for(const c of this.buf){o.set(c,off);off+=c.length;}
-   if(this.st){const r=new Float32Array(this.n);off=0;for(const c of this.bufR){r.set(c,off);off+=c.length;}this.port.postMessage({t:'cap',d:o,r,id:m.id},[o.buffer,r.buffer]);}else this.port.postMessage({t:'cap',d:o,id:m.id},[o.buffer]);this.buf=[];this.bufR=[];}}}
-  run(iL,iR,L,R,n){let pk=0;for(let i=0;i<n;i++){L[i]=iL[i];R[i]=iR[i];const a=Math.abs(iL[i]);if(a>pk)pk=a;}if(this.on&&this.n<this.max){if(this.st){this.buf.push(Float32Array.from(iL.subarray(0,n)));this.bufR.push(Float32Array.from(iR.subarray(0,n)));}else{const c=new Float32Array(n);for(let i=0;i<n;i++)c[i]=(iL[i]+iR[i])*0.5;this.buf.push(c);}this.n+=n;}
+ cap:class{constructor(){this.p={};this.on=false;this.buf=[];this.n=0;this.max=SR*30;this.pk=0;this.pc=0;}
+  /* at(초): 그 시각의 표본부터 담기 시작, len(표본): 그만큼 담으면 저절로 끝내고 보냄(리샘플이 마디에 맞물리게) */
+  msg(m,port){if(m.t==='cap'){if(m.on){this.on=true;this.buf=[];this.bufR=[];this.st=!!m.st;this.n=0;this.max=(m.max||30)*SR;this.at=m.at||0;this.len=m.len||0;this.id=m.id;}else if(this.on||this.buf.length){this.on=false;this.fin(m.id);}}}
+  fin(id){const o=new Float32Array(this.n);let off=0;for(const c of this.buf){o.set(c,off);off+=c.length;}
+   if(this.st){const r=new Float32Array(this.n);off=0;for(const c of this.bufR){r.set(c,off);off+=c.length;}this.port.postMessage({t:'cap',d:o,r,id},[o.buffer,r.buffer]);}else this.port.postMessage({t:'cap',d:o,id},[o.buffer]);this.buf=[];this.bufR=[];}
+  run(iL,iR,L,R,n){let pk=0;for(let i=0;i<n;i++){L[i]=iL[i];R[i]=iR[i];const a=Math.abs(iL[i]);if(a>pk)pk=a;}
+   if(this.on&&this.n<this.max){let o=0,e=n;if(this.at){const ct=currentTime;if(ct+n/SR<=this.at)e=0;else{o=Math.min(n,Math.max(0,Math.round((this.at-ct)*SR)));this.at=0;}}
+    if(this.len)e=Math.min(e,o+this.len-this.n);
+    if(e>o){if(this.st){this.buf.push(Float32Array.from(iL.subarray(o,e)));this.bufR.push(Float32Array.from(iR.subarray(o,e)));}else{const c=new Float32Array(e-o);for(let i=o;i<e;i++)c[i-o]=(iL[i]+iR[i])*0.5;this.buf.push(c);}this.n+=e-o;}
+    if(this.len&&this.n>=this.len){this.on=false;this.fin(this.id);}}
    this.pk=Math.max(pk,this.pk*0.9);if(++this.pc%10===0&&this.port)this.port.postMessage({t:'lvl',v:this.pk});}},
 };
 /* NaN 복구: 객체의 숫자 필드, 타입 배열, 한 단계 아래 객체까지 NaN·무한대를 0으로 */

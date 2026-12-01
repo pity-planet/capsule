@@ -1,7 +1,7 @@
 # 테이프 녹음 검사: 스테레오 보존, 녹음 전후 레벨, 트랙별 동시 녹음, 바운스(되먹임 고리) 무음 여부. 서버 8765
 import os,asyncio,json
 from playwright.async_api import async_playwright
-BASE=os.environ.get('BASE','http://localhost:8765')
+BASE=os.environ.get('BASE','http://localhost:'+os.environ.get('PORT','8765'))
 JS=r"""
 async()=>{const sleep=ms=>new Promise(r=>setTimeout(r,ms));const out={};
  const rms=(an)=>{const b=new Float32Array(an.fftSize);an.getFloatTimeDomainData(b);let s=0;for(const x of b)s+=x*x;return Math.sqrt(s/b.length);};

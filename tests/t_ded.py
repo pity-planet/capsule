@@ -1,7 +1,7 @@
 # 전용 엔진 6종 화면 캡처와 오류 확인: python3 tests/t_ded.py (localhost:8765 필요). 결과는 tests/out/ded_*.png
 import os, asyncio, json
 from playwright.async_api import async_playwright
-BASE=os.environ.get('BASE','http://localhost:8765')
+BASE=os.environ.get('BASE','http://localhost:'+os.environ.get('PORT','8765'))
 IDS=['tb303','mini','juno','sh101','ms20','dx7']
 async def main():
     os.makedirs('tests/out',exist_ok=True)
