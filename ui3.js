@@ -21,6 +21,7 @@ function renderPerf(){const m=App.rack[App.sel];const dv=$('dev');const fm=UI.pe
   if(m.seqType===6)b+=`<div class="pb" data-a="hclr">release all</div>`;}
  if(UI.perf==='roll'&&m)b+=prBarHtml(m);
  if(UI.perf==='smp')b+=chopBarHtml(m);
+ if(UI.perf==='tedit')b+=teBarHtml();
  if(UI.perf==='chord')b+=`<div class="pb sep" data-a="key">key ${NOTE[App.key]}</div><div class="pb" data-a="scale">${sc}</div><div class="pb o" data-a="chq">${['triad','7th','sus4','add9','power'][UI.chq]}</div><div class="pb" data-a="cinv">inv ${UI.cinv}</div><div class="pb ${UI.cbass?'on':''}" data-a="cbass">bass</div><div class="pb ${UI.strum?'on':''}" data-a="strum">strum</div><div class="pb sep ${CP.add?'on':''}" data-a="cadd">+ prog</div><div class="pb" data-a="crh">${CRH[CP.rh]}</div><div class="pb" data-a="cpre">presets</div>`;
  if(UI.perf==='song')b+=`<div class="pb sep ${SONG.on?'on':''}" data-a="son">song ${SONG.on?'on':'off'}</div><div class="pb ${SONG.brush<0?'on':''}" data-a="br:-1">✕</div>`+[0,1,2,3,4,5,6,7,SCH].map(i=>`<div class="pb ${SONG.brush===i?'on':''}" data-a="br:${i}">${i===SCH?'ch':i+1}</div>`).join('')+`<div class="pb o" data-a="slen">${SONG.len} bar ${SONG.end?'■':'↻'}</div><div class="pb" data-a="sscr">bars ${UI.sscroll+1}–${UI.sscroll+16}</div><div class="pb" data-a="sdice">dice</div>`;
  pb.innerHTML=b;foldBtn();pb.querySelectorAll('[data-a]').forEach(el=>{if(PICK[el.dataset.a.split(':')[0]])el.classList.add('pk');});buildSurface();}
@@ -42,7 +43,7 @@ function perfAction(a){const m=App.rack[App.sel];const[c,v]=a.split(':');switch(
  case 'chq':UI.chq=(UI.chq+1)%5;break;case 'cinv':UI.cinv=(UI.cinv+1)%3;break;case 'cbass':UI.cbass^=1;break;case 'strum':UI.strum^=1;break;case 'cadd':CP.add^=1;break;case 'crh':CP.rh=(CP.rh+1)%CRH.length;break;case 'cpre':openPick('cpre');return;case 'cdice':cpSetDeg(diceChords());break;
  case 'son':SONG.on=!SONG.on;if(SONG.on&&!isRunning())seqFree(true);break;case 'br':SONG.brush=+v;break;case 'slen-':SONG.len=Math.max(1,SONG.len-1);break;case 'slen+':SONG.len=Math.min(SMAX,SONG.len+1);break;case 'slen':openPick('slen');return;case 'sscr':{/* 쪽은 곡 길이 + 한 쪽(최소 4쪽, SMAX까지) */const n=Math.min(SMAX/16,Math.max(4,Math.ceil(SONG.len/16)+1));UI.sscroll=(UI.sscroll+16)%(n*16);break;}
  case 'sdice':{for(let s=0;s<8;s++){for(let b=0;b<SONG.len;b++)songSet(s,b,Math.random()<(s<2?.85:.45)?(Math.random()<.5?0:1):-1);}break;}
- default:if(c==='sqtools'){openPick('sqtools');return;}if(c==='prseq'&&m){if(m.seqType!==0){m.seqType=0;m.soft();}setSeq(m,!m.seqOn);break;}if(CHA[c]){CHA[c](m,v);break;}if(PRA[c]&&m){PRA[c](m,v);break;}if(DMA[c]&&m){DMA[c](m,v);break;}if(SQA[c]&&m)SQA[c](m,v);}
+ default:if(TEA[c]){TEA[c](v);break;}if(c==='sqtools'){openPick('sqtools');return;}if(c==='prseq'&&m){if(m.seqType!==0){m.seqType=0;m.soft();}setSeq(m,!m.seqOn);break;}if(CHA[c]){CHA[c](m,v);break;}if(PRA[c]&&m){PRA[c](m,v);break;}if(DMA[c]&&m){DMA[c](m,v);break;}if(SQA[c]&&m)SQA[c](m,v);}
  renderPerf();}
 /* 입력 면 높이: 줄 높이가 움직이는 중(접기, roll 전환)에도 도착할 크기로 짓는다 */
 function surfH(s){const d=$('dev');if(UI.fold||matchMedia('(orientation:portrait)').matches)return s.clientHeight;const cs=getComputedStyle(d);const A=d.clientHeight-parseFloat(cs.paddingTop)-parseFloat(cs.paddingBottom)-2*(parseFloat(cs.rowGap)||0);const pf=d.classList.contains('fac')?.495:.385;return Math.max(0,A*pf-$('ptop').offsetHeight-(parseFloat(getComputedStyle($('perf')).rowGap)||0));}
@@ -59,6 +60,7 @@ function buildSurface(){const s=$('surf');s.innerHTML='';const W=s.clientWidth,H
    const bands=UI.pmode==='roll'?'<span class="bands"><i>1/32</i><i>1/24</i><i>1/16</i><i>1/8</i></span>':'';add('pad'+(dr&&App.selPad===i?' sel':''),c*(cw+gap),r*(ch+gap),cw,ch,`${bands}<span>${i+1}</span><b>${lab}</b>`,{n,pad:i});}}
  else if(UI.perf==='audio'){audioBuild(s,W,H);}
  else if(UI.perf==='smp'){chopBuild(add,W,H,m);}
+ else if(UI.perf==='tedit'){teBuild(s,W,H);}
  else if(UI.perf==='launch'){const dr=isDrum(m);const cols=W>700?16:8,rows=4;const cw=(W-gap*(cols-1))/cols,ch=(H-gap*(rows-1))/rows;const sc=SCALES[App.scale][1];
   for(let r=0;r<rows;r++)for(let c=0;c<cols;c++){const y=(rows-1-r)*(ch+gap),x=c*(cw+gap);let n,cls='lp',lab='',v;
    if(dr){n=gmNote(m,c%16);v=[.42,.62,.82,1][r];lab=r===0?(m.model.samp==='drum'?String(c+1):padName(m,c%16)):'';cls+=r===3?' rt':' sc';}

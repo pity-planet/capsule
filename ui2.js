@@ -123,13 +123,16 @@ function drawTape(g,W,H,Ly){const p=tapePos(),sr=X.sampleRate,Lt=T.len,prog=Math
   if(T.arm[t]){g.fillStyle='#e0362a';Ci(g,W*.004+lh*.16,mid,lh*.14,1);}g.font=FONT(Math.min(lh*.72,(UI.dpr||1)*12));g.fillStyle=T.track===t?'#fff':'#6a5848';g.fillText(String(t+1),W*.008+(T.arm[t]?lh*.35:0),yy+lh*.78);UI.hits.push({x:0,y:yy,w:W,h:lh,lane:t});}
  g.fillStyle=recNow?'#e0362a':'#ff6c30';g.fillRect(hx-1,yg+tw*.5+hh,Math.max(2,H*.004),y0+lh*8-(yg+tw*.5+hh));}
 /* ---------- board ---------- */
-function drawBoard(g,W,H,Ly){const n=17,sw=Ly.sw/n,x0=Ly.sx,top=Ly.sy,hh=Ly.sh;const tb=UI._tb||(UI._tb=new Float32Array(256));
- for(let i=0;i<n;i++){const x=x0+i*sw;let lbl,lv=0,vol=0,pan=0,mute=0,solo=0,col='#888';
-  if(i<8){const m=App.rack[i];lbl=m.model.code;lv=m.level*1.5;vol=m.st.vol/1.5;pan=m.st.pan;mute=m.st.mute;solo=m.st.solo;col=LC[i%4];}
-  else if(i<16){const t=i-8;lbl=String(t+1);App.ta[t].getFloatTimeDomainData(tb);let pk=0;for(const q of tb)pk=Math.max(pk,Math.abs(q));lv=pk;vol=T.tr[t].vol/1.2;pan=T.tr[t].pan;mute=T.tr[t].mute;solo=T.tr[t].solo;col=TCOL[t];}
-  else{lbl='mst';const b=UI._mb||(UI._mb=new Float32Array(2048));App.mAn.getFloatTimeDomainData(b);let pk=0;for(const q of b)pk=Math.max(pk,Math.abs(q));lv=pk;vol=App.mVol.gain.value/1.2;col='#fff';}
+/* 미터: 굵은 막대는 피크, 옆의 가는 막대는 RMS(평균 제곱을 화면 프레임마다 평활, 약 0.3초). 같은 선형 눈금이라 둘 사이 간격이 크레스트 팩터 */
+function msq(b){let e=0;for(let k=0;k<b.length;k++)e+=b[k]*b[k];return e/b.length;}
+function drawBoard(g,W,H,Ly){const n=17,sw=Ly.sw/n,x0=Ly.sx,top=Ly.sy,hh=Ly.sh;const tb=UI._tb||(UI._tb=new Float32Array(256)),mb=UI._mb1||(UI._mb1=new Float32Array(1024)),RM=UI._rm||(UI._rm=new Float32Array(17));
+ for(let i=0;i<n;i++){const x=x0+i*sw;let lbl,lv=0,vol=0,pan=0,mute=0,solo=0,col='#888',ms=0;
+  if(i<8){const m=App.rack[i];lbl=m.model.code;lv=m.level*1.5;vol=m.st.vol/1.5;pan=m.st.pan;mute=m.st.mute;solo=m.st.solo;col=LC[i%4];m.an.getFloatTimeDomainData(mb);ms=msq(mb);}
+  else if(i<16){const t=i-8;lbl=String(t+1);App.ta[t].getFloatTimeDomainData(tb);let pk=0;for(const q of tb)pk=Math.max(pk,Math.abs(q));lv=pk;ms=msq(tb);vol=T.tr[t].vol/1.2;pan=T.tr[t].pan;mute=T.tr[t].mute;solo=T.tr[t].solo;col=TCOL[t];}
+  else{lbl='mst';const b=UI._mb||(UI._mb=new Float32Array(2048));App.mAn.getFloatTimeDomainData(b);let pk=0;for(const q of b)pk=Math.max(pk,Math.abs(q));lv=pk;ms=msq(b);vol=App.mVol.gain.value/1.2;col='#fff';}
+  RM[i]+=(ms-RM[i])*.06;if(!(RM[i]>1e-12))RM[i]=0;const rv=Math.min(1,Math.sqrt(RM[i]));
   if(UI.bsel===i){g.fillStyle='#181818';g.fillRect(x+1,top,sw-2,hh);}if(i===8||i===16){g.fillStyle='#2a2a2a';g.fillRect(x-1,top,1,hh);}
-  const ft=top+hh*.13,fh=hh*.66;g.fillStyle='#141414';g.fillRect(x+sw*.18,ft,sw*.16,fh);const l=Math.min(1,lv);g.fillStyle=lv>.98?'#e0362a':col;g.fillRect(x+sw*.18,ft+fh*(1-l),sw*.16,fh*l);
+  const ft=top+hh*.13,fh=hh*.66;g.fillStyle='#141414';g.fillRect(x+sw*.18,ft,sw*.16,fh);const l=Math.min(1,lv);g.fillStyle=lv>.98?'#e0362a':col;g.fillRect(x+sw*.18,ft+fh*(1-l),sw*.16,fh*l);g.fillStyle='#141414';g.fillRect(x+sw*.355,ft,sw*.045,fh);g.fillStyle='#9a9a9a';g.fillRect(x+sw*.355,ft+fh*(1-rv),sw*.045,fh*rv);
   g.fillStyle='#2e2e2e';g.fillRect(x+sw*.6,ft,2,fh);g.fillStyle=mute?'#555':'#ececec';g.fillRect(x+sw*.44,ft+fh*(1-Math.min(1,vol))-H*.008,sw*.34,H*.016);
   g.fillStyle='#2e2e2e';g.fillRect(x+sw*.15,top+hh*.86,sw*.7,2);g.fillStyle=col;g.fillRect(x+sw*.15+(pan+1)/2*sw*.7-2,top+hh*.84,4,hh*.05);
   T_(g,lbl,x+sw/2,top+hh*.08,Math.min(sw*.3,H*.03),UI.bsel===i?'#fff':'#6a6a6a','center');if(mute)T_(g,'m',x+sw*.3,top+hh*.98,H*.028,'#e0362a','center');if(solo)T_(g,'s',x+sw*.7,top+hh*.98,H*.028,'#ff6c30','center');
@@ -425,7 +428,7 @@ function updateChrome(now){wfUtil();wfChrome();document.querySelectorAll('#modes
  const m=App.rack[App.sel];if(UI.perf==='seq'&&m&&m.seqType===0&&isRunning()){const pat=m.pats[m.cur];const idx=m.playIdx!=null&&m.playPat===m.cur?m.playIdx:(m.playPat>=0&&m.playPat!==m.cur?-1:UI.step%pat.len);/* 속도·방향·체인을 따른 실제 재생 칸 */if(UI._ph!==idx){UI._ph=idx;document.querySelectorAll('#surf .cell.ph').forEach(e=>e.classList.remove('ph'));document.querySelectorAll(`#surf [data-st="${idx}"]`).forEach(e=>e.classList.add('ph'));}}
  if(UI.perf==='pads'||UI.perf==='keys'||UI.perf==='launch'){document.querySelectorAll('#surf [data-n]').forEach(el=>{if(el._held)return;const f=UI.flash[+el.dataset.n];el.classList.toggle('on',!!(f&&now-f<110)||(UI.lat.has(+el.dataset.n)));});}
  if(UI.perf==='seq'&&m&&m.seqType===6)document.querySelectorAll('#surf [data-n]').forEach(el=>el.classList.toggle('on',m.sq.hold.has(+el.dataset.n)));
- const sc=$('scv');if(sc&&m)drawSeqCanvas(sc,m);const prc=$('prc');if(prc&&m)drawRoll(prc,m);if(UI.perf==='pads'&&UI.pmode==='step'&&m)dmTick(m);if(UI.perf==='audio')ainTick();}
+ const sc=$('scv');if(sc&&m)drawSeqCanvas(sc,m);const prc=$('prc');if(prc&&m)drawRoll(prc,m);if(UI.perf==='pads'&&UI.pmode==='step'&&m)dmTick(m);if(UI.perf==='audio')ainTick();if(UI.perf==='tedit')teTick();}
 
 /* ---------- knob feedback: the screen answers the knob ---------- */
 const KFX={adsr:/^(a|d|s|r|fa|fd|fs|fr|aa|ad|as|ar|atk|dec|sus|rel)$/,filt:/^(cut|res|cutoff|reso|lp|hp|hc|lc|tone|fc|freq|flt)/,rate:/(rate|lfo|vib|speed|spd|wow|flut|lr|ar$)/,wave:/^(o1pw|o2pw|pw|pwm|wav|o1w|o2w|wave|shape)/,pan:/^(pan|spr|width|wid)/,tune:/(tune|semi|o2s|o2f|shift|trans|oct|ta|tb)/};

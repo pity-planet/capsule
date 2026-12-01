@@ -15,13 +15,14 @@ Object.assign(FXM,{
   앞먹임: GR = -(1-1/R)*over(입력 레벨)
   되먹임: 직전 출력 레벨을 보고 GR = -(R-1)*over(출력 레벨). 고리가 진동하지 않게 공격 계수를 1.6/R 아래로 묶는다
   옵토: 목표 감소량을 빠른 몫(60%, 해제 약 rel)과 느린 몫(40%, 공격 0.8초, 해제 rel*25)으로 나눠 두 단계 해제
-  색: FET·트랜스 고조파를 감소량에 비례해 조금 더한다 */
- cmp:class{constructor(){this.p={model:0,th:-20,ratio:4,atk:5,rel:120,mk:0,knee:-1,schp:0,mix:1};this.gs=new FzGS();this.g=0;this.g2=0;this.ms=0;this.yl=0;this.sl=new FzBQ();this.sr=new FzBQ();this.dl=new FzOP().set(8);this.dr=new FzOP().set(8);this.gr=0;}
-  run(iL,iR,L,R,n){const p=this.p,M=FZ_CM[p.model|0]||FZ_CM[0],fbk=M[0]===1,rms=M[1]===1,W=p.knee>=0?p.knee:M[2],col=M[3],opto=M[4]===1;const T=p.th,Rt=Math.max(1,p.ratio);
+  색: FET·트랜스 고조파를 감소량에 비례해 조금 더한다
+  사이드체인(p.sc>0이고 두 번째 입력이 있을 때): 검출만 외부 신호로 하고, 되먹임 회로도 이때는 앞먹임으로 계산한다(외부 신호에는 되먹임 고리가 없으므로) */
+ cmp:class{constructor(){this.p={model:0,th:-20,ratio:4,atk:5,rel:120,mk:0,knee:-1,schp:0,mix:1,sc:0};this.gs=new FzGS();this.g=0;this.g2=0;this.ms=0;this.yl=0;this.sl=new FzBQ();this.sr=new FzBQ();this.dl=new FzOP().set(8);this.dr=new FzOP().set(8);this.gr=0;}
+  run(iL,iR,L,R,n){const p=this.p,M=FZ_CM[p.model|0]||FZ_CM[0],S=p.sc>0&&this.sc&&this.sc.length?this.sc:null,sL=S?S[0]:null,sR=S?(S[1]||S[0]):null,fbk=M[0]===1&&!S,rms=M[1]===1,W=p.knee>=0?p.knee:M[2],col=M[3],opto=M[4]===1;const T=p.th,Rt=Math.max(1,p.ratio);
    let aA=fzK(Math.max(.01,p.atk)/1000),aR=fzK(Math.max(1,p.rel)/1000);if(fbk)aA=Math.min(aA,1.6/Math.max(1.6,Rt));const hp=p.schp>25;if(hp){this.sl.set('hp',p.schp,.707);this.sr.set('hp',p.schp,.707);}
    const kr=fzK(.01),mk=fzDb(p.mk||0),sl=fbk?Math.min(Rt-1,30):1-1/Rt,o1A=fzK(.8),o1R=fzK(Math.max(1,p.rel)*25/1000);let gmin=0;
    for(let i=0;i<n;i++){let a=iL[i],b=iR[i];let lv;
-    if(fbk){lv=this.yl;}else{let sa=a,sb=b;if(hp){sa=this.sl.run(a);sb=this.sr.run(b);}if(rms){this.ms+=((sa*sa+sb*sb)*.5-this.ms)*kr;lv=10*Math.log10(this.ms+1e-12);}else lv=20*Math.log10(Math.max(Math.abs(sa),Math.abs(sb))+1e-9);}
+    if(fbk){lv=this.yl;}else{let sa=S?sL[i]:a,sb=S?sR[i]:b;if(hp){sa=this.sl.run(a);sb=this.sr.run(b);}if(rms){this.ms+=((sa*sa+sb*sb)*.5-this.ms)*kr;lv=10*Math.log10(this.ms+1e-12);}else lv=20*Math.log10(Math.max(Math.abs(sa),Math.abs(sb))+1e-9);}
     const tg=-sl*fzOver(lv,T,W);
     if(opto){const t1=tg*.6,t2=tg*.4;this.g=-this.gs.run(-t1,aA,aR);this.g2+=(t2-this.g2)*(t2<this.g2?o1A:o1R);}else this.g=-this.gs.run(-tg,aA,aR);
     const gd=this.g+this.g2;const gl=fzDb(gd);a*=gl;b*=gl;if(gd<gmin)gmin=gd;

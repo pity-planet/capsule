@@ -20,7 +20,7 @@ function curve(kind,a){const n=2048,c=new Float32Array(n);a=a??0.5;const k=1+a*3
 const sp=(prm,v,t=0.02)=>{try{prm.setTargetAtTime(v,X.currentTime,t);}catch(e){prm.value=v;}};
 /* 워크릿 이펙트가 보내는 게인 감소량(dB)을 받아 DynamicsCompressorNode처럼 .reduction으로 내준다 */
 function WKGR(w){const g={reduction:0};w.port.onmessage=e=>{const d=e.data;if(d&&d.t==='gr')g.reduction=d.v;};return g;}
-function WK(mode,init){const n=new AWN(X,'fxp',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[2],processorOptions:{mode}});if(init)n.port.postMessage({t:'ps',p:init});n.set=(k,v)=>n.port.postMessage({t:'p',k,v});return n;}
+function WK(mode,init,nin){const n=new AWN(X,'fxp',{numberOfInputs:nin||1,numberOfOutputs:1,outputChannelCount:[2],processorOptions:{mode}});if(init)n.port.postMessage({t:'ps',p:init});n.set=(k,v)=>n.port.postMessage({t:'p',k,v});return n;}
 function chain(...ns){for(let i=0;i<ns.length-1;i++)ns[i].connect(ns[i+1]);return ns;}
 function lfoTo(rate,depth,targets,type='sine'){const o=OS(type,rate),g=G(depth);o.connect(g);targets.forEach(t=>g.connect(t));return{o,g};}
 const SYNC=['free','1/2','1/4','1/8','1/8d','1/16','1/4t'];const SYNCB=[0,2,1,.5,.75,.25,2/3];
@@ -113,8 +113,15 @@ fx('pdist','phase distortion','distortion',[['amt','intensity',0,1,.5],['cut','c
 /* ---- dynamics ---- */
 const CM=[['platinum digital',3,.003,.1,0],['studio vca',6,.005,.1,.05],['studio fet',2,.0008,.08,.15],['classic vca',4,.004,.12,.08],['vintage vca',8,.003,.15,.12],['vintage fet',1,.0003,.06,.2],['vintage opto',12,.01,.4,.1]];
 /* 컴프레서 (eng/fx_dyn.js cmp): 회로마다 앞먹임/되먹임, 피크/RMS, 니, 고조파, 옵토 두 단계 해제가 다르다 */
-function bComp(x){const w=WK('cmp',{model:0});const S={model:v=>w.set('model',v|0)};['th','ratio','atk','rel','mk'].forEach(k=>S[k]=v=>w.set(k,v));return{i:w,o:w,s:S,gr:WKGR(w)};}
-const COMPP=[['model','circuit',0,6,1,'sel',CM.map(c=>c[0])],['th','threshold',-60,0,-20],['ratio','ratio',1,20,4,'exp'],['atk','attack ms',.1,200,5,'exp'],['rel','release ms',10,2000,120,'exp'],['mk','make up',0,24,3],MIX];
+/* 사이드체인: 고른 소스를 워크릿 두 번째 입력으로 보낸다. 랙 슬롯은 악기 출력 바로 뒤(이펙트·페이더 앞),
+   테이프 트랙은 재생 출력을 한 블록(128표본) 지연해서 받는다. 그 트랙에 같은 머신을 녹음하는 고리가 생겨도 Web Audio가 고리를 막지 않게 하려는 것 */
+const SCSRC=['none','mach 1','mach 2','mach 3','mach 4','mach 5','mach 6','mach 7','mach 8','tape 1','tape 2','tape 3','tape 4','tape 5','tape 6','tape 7','tape 8'];const SCL=new Set();
+function scRefresh(){SCL.forEach(f=>f.scw&&f.scw(f.P.sc|0));}
+function bComp(x){const w=WK('cmp',{model:0},2);const S={model:v=>w.set('model',v|0)};['th','ratio','atk','rel','mk'].forEach(k=>S[k]=v=>w.set(k,v));
+ const sg=G(1);sg.connect(w._ins?w._ins[1]:w,0,w._ins?0:1);let src=null,so=0,dl=null;const cut=()=>{if(src){try{src.disconnect(dl&&src===App.tape?dl:sg,so);}catch(e){}src=null;}};
+ const wire=v=>{v=v|0;cut();w.set('sc',v);if(!v||!App.started)return;if(v<=8){const m=App.rack[v-1];if(m){src=m.node;so=0;src.connect(sg);}}else if(App.tape){if(!dl){dl=X.createDelay(.01);dl.delayTime.value=128/X.sampleRate;dl.connect(sg);}src=App.tape;so=v-9;src.connect(dl,so);}};
+ S.sc=wire;x.scw=wire;SCL.add(x);return{i:w,o:w,s:S,gr:WKGR(w),kill:()=>{cut();SCL.delete(x);}};}
+const COMPP=[['model','circuit',0,6,1,'sel',CM.map(c=>c[0])],['th','threshold',-60,0,-20],['ratio','ratio',1,20,4,'exp'],['atk','attack ms',.1,200,5,'exp'],['rel','release ms',10,2000,120,'exp'],['mk','make up',0,24,3],MIX,['sc','sidechain',0,16,0,'sel',SCSRC]];
 fx('comp','compressor','dynamics',COMPP,bComp,{viz:'gr'});
 fx('scomp','surround compressor (linked)','dynamics',COMPP.slice(1),bComp,{viz:'gr'});
 fx('alim','adaptive limiter','dynamics',[['gain','input gain',0,24,3],['ceil','out ceiling',-12,0,-.3]],x=>{/* 룩어헤드 5 ms 부드러운 리미터 */const w=WK('lim',{la:5,soft:1,rel:80});return{i:w,o:w,s:{gain:v=>w.set('gain',v),ceil:v=>w.set('ceil',v)},gr:WKGR(w)};},{viz:'gr'});
@@ -272,6 +279,6 @@ function makeFx(id,P){const d=FXD[id];if(!d)return null;const inst={id,d,P:{},by
  if(hasMix){inst.dry=G(1-inst.P.mix);inst.wet=G(inst.P.mix);i.connect(inst.dry);inst.dry.connect(o);i.connect(inst.core.i);inst.core.o.connect(inst.wet);inst.wet.connect(o);}else{i.connect(inst.core.i);inst.core.o.connect(o);}
  d.p.forEach(q=>{if(q.k!=='mix'&&q.k!=='run'&&q.k!=='learn'){const f=inst.core.s[q.k];if(f)try{f(inst.P[q.k]);}catch(e){}}});
  inst.ready=true;inst.an=inst.core.an;inst.gr=inst.core.gr;inst.st=inst.core.st;inst.aL=inst.core.aL;inst.aR=inst.core.aR;inst.kw=inst.core.kw;
- inst.bpm=()=>{inst.core.bpm&&inst.core.bpm();};inst.sync=()=>{inst.core.sync&&inst.core.sync();};
+ inst.kill=()=>{inst.core.kill&&inst.core.kill();};inst.bpm=()=>{inst.core.bpm&&inst.core.bpm();};inst.sync=()=>{inst.core.sync&&inst.core.sync();};
  if(inst.core.onmsg)inst.core.onmsg.port.onmessage=e=>{if(e.data.t==='pc')inst.pc=e.data;};
  return inst;}

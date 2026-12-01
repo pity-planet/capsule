@@ -13,11 +13,11 @@ function slS(){return 60/App.bpm/4;}
 class Chain{constructor(name){this.name=name;this.in=G();this.out=G();this.fx=[];this.rebuild();}
  rebuild(){try{this.in.disconnect();}catch(e){}this.fx.forEach(f=>{try{f.out.disconnect();}catch(e){}});let p=this.in;for(const f of this.fx){if(f.byp)continue;p.connect(f.in);p=f.out;}p.connect(this.out);}
  add(id,P,at){const f=makeFx(id,P);if(!f)return null;if(at==null)this.fx.push(f);else this.fx.splice(at,0,f);this.rebuild();return f;}
- remove(i){const f=this.fx.splice(i,1)[0];this.rebuild();if(f){try{f.in.disconnect();f.out.disconnect();}catch(e){}}}
+ remove(i){const f=this.fx.splice(i,1)[0];this.rebuild();if(f){try{f.in.disconnect();f.out.disconnect();}catch(e){}f.kill&&f.kill();}}
  move(i,d){const j=i+d;if(j<0||j>=this.fx.length)return i;const t=this.fx[i];this.fx[i]=this.fx[j];this.fx[j]=t;this.rebuild();return j;}
- replace(i,id,P){const old=this.fx[i];const f=makeFx(id,P||(old&&old.id===id?old.P:null));if(!f)return;f.byp=old?old.byp:false;this.fx[i]=f;this.rebuild();try{old.in.disconnect();old.out.disconnect();}catch(e){}return f;}
+ replace(i,id,P){const old=this.fx[i];const f=makeFx(id,P||(old&&old.id===id?old.P:null));if(!f)return;f.byp=old?old.byp:false;this.fx[i]=f;this.rebuild();try{old.in.disconnect();old.out.disconnect();}catch(e){}old&&old.kill&&old.kill();return f;}
  save(){return this.fx.map(f=>({id:f.id,P:Object.assign({},f.P),byp:f.byp}));}
- load(a){this.fx.forEach(f=>{try{f.out.disconnect();}catch(e){}});this.fx=[];(a||[]).forEach(q=>{const f=makeFx(q.id,q.P);if(f){f.byp=!!q.byp;this.fx.push(f);}});this.rebuild();}}
+ load(a){this.fx.forEach(f=>{try{f.out.disconnect();}catch(e){}f.kill&&f.kill();});this.fx=[];(a||[]).forEach(q=>{const f=makeFx(q.id,q.P);if(f){f.byp=!!q.byp;this.fx.push(f);}});this.rebuild();}}
 /* ---------- patterns ---------- */
 function newPat(len){return{len:len||spb(),st:[...Array(64)].map(()=>({n:[],a:0,s:0}))};}
 /* ---------- machine ---------- */
@@ -72,7 +72,7 @@ class Machine{constructor(slot,id){this.slot=slot;this.uid=++MID;this.node=new A
   if(o.sq){Object.assign(this.sq,o.sq);this.sq.hold=new Set();this.sq.tom.balls=[];}this.lmute=new Set(o.lmute||[]);if(!o.gm&&isDrum(this))drumMigrate(this);
   /* 예전 m1(롬플러 시절) 곡: 저장된 prog 번호를 이름이 같은 전용 엔진 프리셋으로 옮긴다. 없는 이름(piano 16')은 house piano */
   if(this.model.id==='m1'&&this.model.ded&&o.p&&o.p.prog!=null&&!('om' in o.p)){const nm=M1N[o.p.prog|0];const i=Math.max(0,this.model.pre.findIndex(q=>q[0]===nm));const vol=o.p.vol;this.applyPreset(i);if(vol!=null)this.setP('vol',vol);}this.sendMods();if(this.reg)this.node.port.postMessage({t:'reg',r:this.reg});if(this.song)this.node.port.postMessage({t:'song',s:this.song});}
- dispose(){this.panic();try{this.node.disconnect();this.out.disconnect();this.chain.out.disconnect();}catch(e){}}}
+ dispose(){this.panic();this.chain.fx.forEach(f=>f.kill&&f.kill());try{this.node.disconnect();this.out.disconnect();this.chain.out.disconnect();}catch(e){}}}
 const MODT=['off','value','tremolo','random','element','bend','midi','crank'];
 function updateSolo(){const any=App.rack.some(m=>m&&m.st.solo);App.rack.forEach(m=>{if(!m)return;const on=!m.st.mute&&(!any||m.st.solo);sp(m.mute.gain,on?1:0,.01);});const ta=T.tr&&T.tr.some(t=>t.solo);(T.tr||[]).forEach((t,i)=>sp(App.tm[i].gain,(!t.mute&&(!ta||t.solo))?1:0,.01));}
 /* ---------- default sounds ---------- */
@@ -106,7 +106,8 @@ async function audioInit(){X=new (window.AudioContext||window.webkitAudioContext
  /* 바운스는 테이프 출력이 다시 테이프 입력으로 들어가는 고리라 한 블록(128표본) 지연이 있어야 한다. 그만큼 앞당겨 쓴다 */
  App.bDly=X.createDelay(.1);App.bDly.delayTime.value=128/X.sampleRate;App.mIn.connect(App.bDly);
  /* 재생 레벨은 녹음한 그대로(트랙 볼륨 1, 스테레오 팬은 밸런스라 가운데에서 감쇠 없음) */
- App.tg=[];App.tp=[];App.tm=[];App.ta=[];T.tr=[];for(let i=0;i<8;i++){const g=G(1),p=PAN(),m=G(1),a=AN(256);App.tape.connect(g,i);chain(g,p,m,App.tapeSum);m.connect(a);App.tg.push(g);App.tp.push(p);App.tm.push(m);App.ta.push(a);T.tr.push({vol:1,pan:0,mute:0,solo:0});}
+ /* 트랙 스트립: 3밴드 EQ(Machine과 같은 BiquadFilter: 저역 셸프 120 Hz, 중역 피킹(주파수 조절), 고역 셸프 6 kHz) → 볼륨 → 팬 → 뮤트 → 센드 A/B(페이더 뒤) */
+ App.tg=[];App.tp=[];App.tm=[];App.ta=[];App.teq=[];App.tsa=[];App.tsb=[];T.tr=[];for(let i=0;i<8;i++){const g=G(1),p=PAN(),m=G(1),a=AN(256),q=[BQ('lowshelf',120),BQ('peaking',1000,.8),BQ('highshelf',6000)],sa=G(0),sb=G(0);App.tape.connect(q[0],i);chain(...q,g,p,m,App.tapeSum);m.connect(a);m.connect(sa);sa.connect(App.sendA.in);m.connect(sb);sb.connect(App.sendB.in);App.tg.push(g);App.tp.push(p);App.tm.push(m);App.ta.push(a);App.teq.push(q);App.tsa.push(sa);App.tsb.push(sb);T.tr.push(Object.assign({},TRD));}
  setStyle(0);
  const np=Math.ceil(App.tapeSec*X.sampleRate/4096);T.peaks=[...Array(8)].map(()=>new Float32Array(np*8));T.len=Math.floor(X.sampleRate*App.tapeSec);
  App.tape.port.onmessage=e=>tapeMsg(e.data);
@@ -155,9 +156,17 @@ function locate(p){p=Math.max(0,Math.min(T.len-1,Math.round(p)));T.stopPos=p;App
 /* 한 마디 길이(샘플, 지금 템포). 마디 위치 자체는 timing.js의 템포 맵(barStartPos, snapBar, addBars)으로 */
 function barLen(){return sl()*spb();}
 function snapPos(p){return T.snap?snapBar(p):p;}
-function tapeOp(op){const L=T.loop,i=L.o>L.i?L.i:Math.round(barStartPos(tapePos())),o=L.o>L.i?L.o:Math.round(addBars(i,1));const t=T.track;
+/* 편집 범위: 루프 in/out이 있으면 그 구간, 없으면 지금 마디 */
+function tapeRange(){const L=T.loop,i=L.o>L.i?L.i:Math.round(barStartPos(tapePos())),o=L.o>L.i?L.o:Math.round(addBars(i,1));return[Math.round(i),Math.round(o)];}
+function tapeOp(op){const[i,o]=tapeRange();const t=T.track;
  switch(op){case 'lift':App.tape.port.postMessage({t:'lift',tr:t,i,o,cut:true});break;case 'copy':App.tape.port.postMessage({t:'lift',tr:t,i,o,cut:false});break;case 'drop':App.tape.port.postMessage({t:'drop',tr:t,pos:Math.round(snapPos(tapePos()))});break;
   case 'erase':App.tape.port.postMessage({t:'erase',tr:t,i,o});break;case 'rev':App.tape.port.postMessage({t:'rev',tr:t,i,o});break;case 'undo':App.tape.port.postMessage({t:'undo'});break;case 'redo':App.tape.port.postMessage({t:'redo'});break;}}
+/* 구간 편집(wk.js TapeP.edit). TE.all이면 8트랙 모두, 아니면 지금 트랙. 되돌리기는 테이프 undo와 같은 스택 */
+const TE={all:0,db:-3,sh:0,nt:-.3};
+function tapeEdit(op,v){const[i,o]=tapeRange();const trs=TE.all?[0,1,2,3,4,5,6,7]:[T.track];App.tape.port.postMessage({t:'ed',op,trs,i,o,v:v??(op==='gain'?TE.db:op==='norm'?TE.nt:0),sh:TE.sh});markDirty();}
+const TRD={vol:1,pan:0,mute:0,solo:0,lo:0,mid:0,mf:1000,hi:0,sa:0,sb:0};
+/* 테이프 트랙 스트립 값 바꾸기(v 없이 부르면 저장된 값을 다시 건다) */
+function tapeStrip(t,k,v){const tr=T.tr[t];if(v!=null)tr[k]=v;v=tr[k];const q=App.teq[t];switch(k){case 'vol':sp(App.tg[t].gain,v);break;case 'pan':sp(App.tp[t].pan,v);break;case 'lo':sp(q[0].gain,v);break;case 'mid':sp(q[1].gain,v);break;case 'mf':sp(q[1].frequency,v);break;case 'hi':sp(q[2].gain,v);break;case 'sa':sp(App.tsa[t].gain,v);break;case 'sb':sp(App.tsb[t].gain,v);break;case 'mute':case 'solo':updateSolo();break;}}
 function setSpeed(v){T.tspd=v;const wow=T.style===1?1:T.style===2?.4:0;App.tape&&App.tape.port.postMessage({t:'spd',v,wow});}
 function setStyle(v){T.style=v;/* studio는 테이프 색 입히기를 아예 거치지 않는다(예전에는 여기서도 tanh가 걸려 있었음) */try{App.tapeSum.disconnect();}catch(e){}App.tapeSum.connect(v?App.tapeStyle:App.mIn);const S=[[0,20000,0,1],[.35,11000,-14,2.5],[.2,8500,-20,4],[.15,14000,-8,1.5]][v]||[0,20000,0,1];App.tsA.curve=curve('tape',S[0]);App.tsL.frequency.value=S[1];App.tsC.threshold.value=S[2];App.tsC.ratio.value=S[3];setSpeed(T.tspd);}
 /* ---------- scheduler ---------- */
@@ -254,9 +263,9 @@ async function saveProject(slot){const o=await projectObj();
 async function listSlots(){try{const db=await idb();return await Promise.all([1,2,3,4,'auto'].map(s=>new Promise(res=>{const r=db.transaction('p').objectStore('p').get('slot'+s);r.onsuccess=()=>res(r.result?{s,date:r.result.date,bpm:r.result.bpm}:{s});r.onerror=()=>res({s});})));}catch(e){return[1,2,3,4,'auto'].map(s=>({s}));}}
 async function loadProject(slot){const db=await idb();const o=await new Promise(res=>{const r=db.transaction('p').objectStore('p').get('slot'+slot);r.onsuccess=()=>res(r.result);r.onerror=()=>res(null);});if(!o)return false;return applyProject(o);}
 function applyProject(o){stop();
- App.bpm=o.bpm;App.swing=o.swing;App.key=o.key;App.scale=o.scale;Object.assign(T,{loop:o.T.loop,track:o.T.track,rmode:o.T.rmode,snap:o.T.snap,lat:o.T.lat||0});T.arm.fill(0);if(o.T.src)T.src=o.T.src.slice();o.T.tr.forEach((t,i)=>{T.tr[i]=t;sp(App.tg[i].gain,t.vol);sp(App.tp[i].pan,t.pan);});setStyle(o.T.style||0);updateSolo();
+ App.bpm=o.bpm;App.swing=o.swing;App.key=o.key;App.scale=o.scale;Object.assign(T,{loop:o.T.loop,track:o.T.track,rmode:o.T.rmode,snap:o.T.snap,lat:o.T.lat||0});T.arm.fill(0);if(o.T.src)T.src=o.T.src.slice();o.T.tr.forEach((t,i)=>{T.tr[i]=Object.assign({},TRD,t);['vol','pan','lo','mid','mf','hi','sa','sb'].forEach(k=>tapeStrip(i,k));});setStyle(o.T.style||0);updateSolo();
  o.rack.forEach((q,i)=>{if(!q)return;if(App.rack[i])App.rack[i].dispose();App.rack[i]=new Machine(i,q.id);App.rack[i].load(q);});App.sendA.load(o.sa);App.sendB.load(o.sb);App.master.load(o.ms);App.mVol.gain.value=o.mvol??.9;Object.assign(SONG,{end:0},o.song||{});SONG.cells=[...Array(8)].map((_,i)=>{const c=(SONG.cells[i]||[]).slice(0,SMAX).map(v=>v==null?-1:v);while(c.length<64)c.push(-1);return c;});SONG.len=Math.max(1,Math.min(SMAX,SONG.len|0||16));App.ts=o.ts||[4,4];App.tmap=o.tm||[];App.tb=o.tb||o.bpm;
- App.tape.port.postMessage({t:'set',tr:o.tape});sendLoop();sendRec();bpmChanged();return true;}
+ App.tape.port.postMessage({t:'set',tr:o.tape});sendLoop();sendRec();bpmChanged();scRefresh();return true;}
 function bpmChanged(){App.rack.forEach(m=>{if(!m)return;m.syncLfo();if(m.model.e!=='rom')m.node.port.postMessage({t:'p',k:'bpm',v:App.bpm});m.chain.fx.forEach(f=>f.bpm());m.midi.forEach(f=>{if(f.obj.apply)f.obj.apply(m);});});[App.master,App.sendA,App.sendB].forEach(c=>c.fx.forEach(f=>f.bpm()));}
 /* 16비트 스테레오 wav. 넘치면 0.98에 맞춰 줄인다 */
 function wavBlob(L,R,sr){const last=L.length;let pk=0;for(let i=0;i<last;i++)pk=Math.max(pk,Math.abs(L[i]),Math.abs(R[i]));const g=pk>0.98?0.98/pk:1;const buf=new ArrayBuffer(44+last*4),v=new DataView(buf);const ws=(o,s)=>{for(let i=0;i<s.length;i++)v.setUint8(o+i,s.charCodeAt(i));};
@@ -285,8 +294,17 @@ try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist();}c
 async function exportWav(){const tr=await getTracks();const sr=X.sampleRate;let last=0;tr.forEach(list=>list.forEach(([i])=>last=Math.max(last,(i+1)*4096)));if(!last)return null;const L=new Float32Array(last),R=new Float32Array(last);const any=T.tr.some(t=>t.solo);
  /* 스테레오 페이지(L R 번갈아). 팬은 StereoPannerNode의 스테레오 입력 식과 같게(가운데에서 그대로) */
  tr.forEach((list,t)=>{const st=T.tr[t];if(st.mute||(any&&!st.solo))return;const pn=st.pan,x=(pn<=0?pn+1:pn)*Math.PI/2,gl=Math.cos(x),gr=Math.sin(x),v=st.vol;
+  /* EQ가 걸린 트랙은 이어진 버퍼로 펼쳐 바이쿼드를 돌린다(센드와 테이프 스타일은 내보내기에 들어가지 않음) */
+  if(st.lo||st.mid||st.hi){const a=new Float32Array(last),b=new Float32Array(last);list.forEach(([i,d])=>{const o=i*4096,st2=d.length>=8192;for(let k=0;k<4096;k++){a[o+k]=st2?d[2*k]:d[k];b[o+k]=st2?d[2*k+1]:d[k];}});
+   [a,b].forEach(x=>{if(st.lo)bqRun(x,'ls',120,.707,st.lo,sr);if(st.mid)bqRun(x,'pk',st.mf||1000,.8,st.mid,sr);if(st.hi)bqRun(x,'hs',6000,.707,st.hi,sr);});
+   for(let k=0;k<last;k++){const l=a[k],r=b[k];if(pn<=0){L[k]+=(l+r*gl)*v;R[k]+=r*gr*v;}else{L[k]+=l*gl*v;R[k]+=(r+l*gr)*v;}}return;}
   list.forEach(([i,d])=>{const o=i*4096,st2=d.length>=8192;for(let k=0;k<4096;k++){const l=st2?d[2*k]:d[k],r=st2?d[2*k+1]:d[k];if(pn<=0){L[o+k]+=(l+r*gl)*v;R[o+k]+=r*gr*v;}else{L[o+k]+=l*gl*v;R[o+k]+=(r+l*gr)*v;}}});});
  return wavBlob(L,R,sr);}
+/* RBJ 바이쿼드(Web Audio BiquadFilterNode와 같은 식, 셸프는 기울기 S=1), 제자리 처리 */
+function bqRun(x,t,f,q,gd,sr){const w=2*Math.PI*f/sr,cs=Math.cos(w),sn=Math.sin(w),A=Math.pow(10,gd/40);let b0,b1,b2,a0,a1,a2;
+ if(t==='pk'){const al=sn/(2*q);b0=1+al*A;b1=-2*cs;b2=1-al*A;a0=1+al/A;a1=-2*cs;a2=1-al/A;}
+ else{const s=2*Math.sqrt(A)*sn/2*Math.SQRT2,u=t==='ls'?1:-1;b0=A*((A+1)-u*(A-1)*cs+s);b1=u*2*A*((A-1)-u*(A+1)*cs);b2=A*((A+1)-u*(A-1)*cs-s);a0=(A+1)+u*(A-1)*cs+s;a1=-u*2*((A-1)+u*(A+1)*cs);a2=(A+1)+u*(A-1)*cs-s;}
+ b0/=a0;b1/=a0;b2/=a0;a1/=a0;a2/=a0;let z1=0,z2=0;for(let i=0;i<x.length;i++){const xi=x[i],y=b0*xi+z1;z1=b1*xi-a1*y+z2;z2=b2*xi-a2*y;x[i]=y;}}
 function crc32(u){let c,t=crc32.t;if(!t){t=crc32.t=new Uint32Array(256);for(let n=0;n<256;n++){c=n;for(let k=0;k<8;k++)c=c&1?0xedb88320^(c>>>1):c>>>1;t[n]=c>>>0;}}let crc=0xffffffff;for(let i=0;i<u.length;i++)crc=t[(crc^u[i])&255]^(crc>>>8);return(crc^0xffffffff)>>>0;}
 async function zipOne(name,blob){const d=new Uint8Array(await blob.arrayBuffer());const nm=new TextEncoder().encode(name);const crc=crc32(d);const lh=new DataView(new ArrayBuffer(30));lh.setUint32(0,0x04034b50,true);lh.setUint16(4,20,true);lh.setUint32(14,crc,true);lh.setUint32(18,d.length,true);lh.setUint32(22,d.length,true);lh.setUint16(26,nm.length,true);
  const ch=new DataView(new ArrayBuffer(46));ch.setUint32(0,0x02014b50,true);ch.setUint16(4,20,true);ch.setUint16(6,20,true);ch.setUint32(16,crc,true);ch.setUint32(20,d.length,true);ch.setUint32(24,d.length,true);ch.setUint16(28,nm.length,true);ch.setUint32(42,0,true);
