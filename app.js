@@ -63,7 +63,7 @@ class Machine{constructor(slot,id){this.slot=slot;this.uid=++MID;this.node=new A
   if(this.seqType===4&&this.seqOn){arpInput(this,n,on);return;}
   if(this.seqType===2&&this.seqOn&&on){tomAdd(this,n,v);}
   if(this.seqType===1&&this.precord&&on&&!T.running){this.sq.endless.push(n);}
-  if(on){if(FAC.on&&this.slot===App.sel&&facIn()>=0)facFeed(this,n,v,true);else this.noteOn(n,v);this.held.add(n);if(this.precord&&isRunning()&&this.seqType===0)recordStep(this,n,v);if(this.precord&&isRunning()&&this.seqType===1)this.sq.endless.push(n);}else{if(FAC.srcN.has(n))facFeed(this,n,0,false);else this.noteOff(n);this.held.delete(n);if(this.precord&&isRunning()&&this.seqType===0)recordEnd(this,n);}}
+  if(on){this.noteOn(n,v);this.held.add(n);if(this.precord&&isRunning()&&this.seqType===0)recordStep(this,n,v);if(this.precord&&isRunning()&&this.seqType===1)this.sq.endless.push(n);}else{this.noteOff(n);this.held.delete(n);if(this.precord&&isRunning()&&this.seqType===0)recordEnd(this,n);}}
  panic(){this.node.port.postMessage({t:'panic'});this.held.clear();this.arpHeld=[];}
  soft(){this.node.port.postMessage({t:'soft'});}
  save(){return{id:this.id,p:Object.assign({},this.p),st:Object.assign({},this.st),fx:this.chain.save(),midi:this.midi.map(f=>({id:f.id,P:Object.assign({},f.P),byp:f.byp})),mods:this.mods,pats:this.pats,cur:this.cur,seqOn:this.seqOn,seqType:this.seqType,sq:Object.assign({},this.sq,{hold:[],undo:[],/* 되돌리기 기록은 저장하지 않음 */tom:Object.assign({},this.sq.tom,{balls:[]})}),reg:this.reg,song:this.song,preset:this.preset};}
@@ -146,7 +146,7 @@ function startClock(at,clock,pos){T.clock=clock;T.aPos=pos;T.aTime=at;T.sUp=at-1
 function play(at0){if(!App.started)return;if(T.playing)return;T.ended=false;const at=at0||X.currentTime+0.06;T.playing=true;T.startAt=at;T.spd=T.tspd;App.tape.port.postMessage({t:'play',at,pos:Math.round(T.stopPos)});startClock(at,'tape',T.stopPos);T.free=false;}
 function stop(){if(T.playing){App.tape.port.postMessage({t:'stop',brake:T.style===3});if(T.style===3&&X.currentTime>=(T.startAt||0)){T.brakeWait=true;}else{T.playing=false;T.stopPos=X.currentTime<(T.startAt||0)?T.aPos:posAt(X.currentTime);}}(T.cinN||[]).forEach(o=>{try{o.stop(0);}catch(e){}});T.cinN=null;T.free=false;stopAll();}
 function stopAll(){App.rack.forEach(m=>{if(!m)return;m.soft();if(m.model.trk)m.node.port.postMessage({t:'ev',k:'tstop',at:0});m.slideNext=false;});}
-function setSeq(m,on){m.seqOn=on;if(on){if(!isRunning())seqFree(true);}else{m.soft();if(T.free&&!App.rack.some(x=>x&&x.seqOn)&&!SONG.on&&!FAC.run)seqFree(false);}}
+function setSeq(m,on){m.seqOn=on;if(on){if(!isRunning())seqFree(true);}else{m.soft();if(T.free&&!App.rack.some(x=>x&&x.seqOn)&&!SONG.on)seqFree(false);}}
 function seqFree(on){if(on===undefined)on=!isRunning();if(on){if(T.playing)return;T.free=true;startClock(X.currentTime+0.05,'free',0);}else{if(T.playing)stop();T.free=false;stopAll();}}
 function locate(p){p=Math.max(0,Math.min(T.len-1,Math.round(p)));T.stopPos=p;App.tape.port.postMessage({t:'loc',pos:p});if(T.playing){T.aPos=p;T.aTime=X.currentTime;T.sUp=X.currentTime;}}
 function barLen(){return sl()*16;}
@@ -163,7 +163,7 @@ function sched(){if(!App.started||!isRunning())return;const now=X.currentTime,en
   if(T.clock==='tape'&&lp.on&&lp.o>lp.i&&p<lp.o&&nb>=lp.o){const tw=t+(lp.o-p)/rate;if(tw>end)break;t=tw;p=lp.i;const k=lp.i/L;typeof beatRef==='function'&&beatRef(tw,lp.i/(L*4));if(Math.abs(k-Math.round(k))<1e-6)fireStep(Math.round(k),tw);continue;}
   if(tb>end)break;fireStep(Math.round(nb/L),tb);t=tb;p=nb;}
  T.sUp=end;}
-function fireStep(g,t){const dur=slS()/(T.clock==='tape'?Math.max(.1,T.spd):1);if(T.metro&&(!(typeof CFG!=='undefined'&&CFG.mRec)||T.armed)&&g%4===0)click(t,g%16===0);App.rack.forEach(m=>{if(m)stepMachine(m,g,t,dur);});try{facStep(g,t,dur);}catch(e){console.error(e);}UI.step=g;}
+function fireStep(g,t){const dur=slS()/(T.clock==='tape'?Math.max(.1,T.spd):1);if(T.metro&&(!(typeof CFG!=='undefined'&&CFG.mRec)||T.armed)&&g%4===0)click(t,g%16===0);App.rack.forEach(m=>{if(m)stepMachine(m,g,t,dur);});UI.step=g;}
 function click(t,acc){const o=X.createOscillator(),g=X.createGain();o.frequency.value=acc?1800:1100;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.5,t+.001);g.gain.exponentialRampToValueAtTime(.001,t+.04);o.connect(g);g.connect(App.click);o.start(t);o.stop(t+.05);return o;}
 function songPat(m,bar){if(bar<0||bar>=64)return -1;return SONG.cells[m.slot][bar];}
 function stepMachine(m,g,t,dur){let tt=t;if(g%2===1)tt+=App.swing*dur*0.6;
@@ -241,13 +241,13 @@ function parseMod(ab){const u=new Uint8Array(ab);const str=(o,n)=>String.fromCha
 /* ---------- save / load / export ---------- */
 function idb(){return new Promise((res,rej)=>{try{const r=indexedDB.open('or4',1);r.onupgradeneeded=()=>r.result.createObjectStore('p');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);}catch(e){rej(e);}});}
 function getTracks(){return new Promise(res=>{const id=Math.random();App.onTracks=m=>{if(m.id===id)res(m.tr);};App.tape.port.postMessage({t:'get',id});});}
-async function saveProject(slot){const tr=await getTracks();const o={v:1,bpm:App.bpm,swing:App.swing,key:App.key,scale:App.scale,T:{loop:T.loop,track:T.track,rmode:T.rmode,src:T.src,tr:T.tr,style:T.style,snap:T.snap,lat:T.lat},rack:App.rack.map(m=>m?m.save():null),sa:App.sendA.save(),sb:App.sendB.save(),ms:App.master.save(),mvol:App.mVol.gain.value,song:{on:SONG.on,cells:SONG.cells,len:SONG.len},tape:tr,fac:facSave(),date:Date.now()};
+async function saveProject(slot){const tr=await getTracks();const o={v:1,bpm:App.bpm,swing:App.swing,key:App.key,scale:App.scale,T:{loop:T.loop,track:T.track,rmode:T.rmode,src:T.src,tr:T.tr,style:T.style,snap:T.snap,lat:T.lat},rack:App.rack.map(m=>m?m.save():null),sa:App.sendA.save(),sb:App.sendB.save(),ms:App.master.save(),mvol:App.mVol.gain.value,song:{on:SONG.on,cells:SONG.cells,len:SONG.len},tape:tr,date:Date.now()};
  const db=await idb();return new Promise((res,rej)=>{const tx=db.transaction('p','readwrite');tx.objectStore('p').put(o,'slot'+slot);tx.oncomplete=()=>res(true);tx.onerror=()=>rej(tx.error);});}
 async function listSlots(){try{const db=await idb();return await Promise.all([1,2,3,4].map(s=>new Promise(res=>{const r=db.transaction('p').objectStore('p').get('slot'+s);r.onsuccess=()=>res(r.result?{s,date:r.result.date,bpm:r.result.bpm}:{s});r.onerror=()=>res({s});})));}catch(e){return[1,2,3,4].map(s=>({s}));}}
 async function loadProject(slot){const db=await idb();const o=await new Promise(res=>{const r=db.transaction('p').objectStore('p').get('slot'+slot);r.onsuccess=()=>res(r.result);r.onerror=()=>res(null);});if(!o)return false;stop();
  App.bpm=o.bpm;App.swing=o.swing;App.key=o.key;App.scale=o.scale;Object.assign(T,{loop:o.T.loop,track:o.T.track,rmode:o.T.rmode,snap:o.T.snap,lat:o.T.lat||0});T.arm.fill(0);if(o.T.src)T.src=o.T.src.slice();o.T.tr.forEach((t,i)=>{T.tr[i]=t;sp(App.tg[i].gain,t.vol);sp(App.tp[i].pan,t.pan);});setStyle(o.T.style||0);updateSolo();
  o.rack.forEach((q,i)=>{if(!q)return;if(App.rack[i])App.rack[i].dispose();App.rack[i]=new Machine(i,q.id);App.rack[i].load(q);});App.sendA.load(o.sa);App.sendB.load(o.sb);App.master.load(o.ms);App.mVol.gain.value=o.mvol??.9;Object.assign(SONG,o.song||{});
- if(o.fac)facLoad(o.fac);App.tape.port.postMessage({t:'set',tr:o.tape});sendLoop();sendRec();bpmChanged();return true;}
+ App.tape.port.postMessage({t:'set',tr:o.tape});sendLoop();sendRec();bpmChanged();return true;}
 function bpmChanged(){App.rack.forEach(m=>{if(!m)return;m.syncLfo();if(m.model.e!=='rom')m.node.port.postMessage({t:'p',k:'bpm',v:App.bpm});m.chain.fx.forEach(f=>f.bpm());m.midi.forEach(f=>{if(f.obj.apply)f.obj.apply(m);});});[App.master,App.sendA,App.sendB].forEach(c=>c.fx.forEach(f=>f.bpm()));}
 async function exportWav(){const tr=await getTracks();const sr=X.sampleRate;let last=0;tr.forEach(list=>list.forEach(([i])=>last=Math.max(last,(i+1)*4096)));if(!last)return null;const L=new Float32Array(last),R=new Float32Array(last);const any=T.tr.some(t=>t.solo);
  /* 스테레오 페이지(L R 번갈아). 팬은 StereoPannerNode의 스테레오 입력 식과 같게(가운데에서 그대로) */

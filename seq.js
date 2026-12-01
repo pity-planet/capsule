@@ -25,7 +25,7 @@ function sqPlayStep(m,st,it,tt,sdur){
  if(pl)for(const k in pl){m.node.port.postMessage({t:'pa',k,v:pl[k],at:t0});m._pl[k]=1;}
  const sl2=m.slideNext;const r=Math.max(1,Math.min(4,st.r|0||1));const vel=st.v!=null?st.v:(st.a?1:.78);
  const d=st.l?sdur*st.l*.96:st.s?sdur*1.05+.01:sdur*(m.gate||.55);
- if(r===1)st.n.forEach(n=>m.play(n,vel,t0,d,{sl:sl2,ac:st.a}));
+ if(r===1)st.n.forEach(n=>m.play(n,vel,t0,st.nl&&st.nl[n]?sdur*st.nl[n]*.96:d,{sl:sl2,ac:st.a}));
  else for(let j=0;j<r;j++){const tj=t0+j*sdur/r;st.n.forEach(n=>m.play(n,Math.max(.1,vel*(1-.12*j)),tj,sdur/r*.8,{ac:st.a&&j===0}));}
  m.slideNext=!!st.s;}
 /* 격자 한 칸(g)에 해당하는 이 기기의 스텝들. 패턴 속도가 1이 아니면 한 칸에 0개, 1개 또는 여러 개 */
@@ -49,7 +49,7 @@ function recordEnd(m,n){const r=m._rec&&m._rec[n];if(!r)return;delete m._rec[n];
 /* ---- 패턴 도구 ---- */
 function sqRange(m){const p=m.pats[m.cur];return{p,s:p.st.slice(0,p.len)};}
 function sqShift(m,d){sqSnap(m);const{p,s}=sqRange(m);if(d>0)s.unshift(s.pop());else s.push(s.shift());p.st.splice(0,p.len,...s);}
-function sqTrans(m,d){sqSnap(m);const{s}=sqRange(m);const dr=isDrum(m);s.forEach(st=>{st.n=st.n.map(n=>dr?n:Math.max(0,Math.min(127,n+d)));});}
+function sqTrans(m,d){sqSnap(m);const{s}=sqRange(m);const dr=isDrum(m);s.forEach(st=>{const f=n=>dr?n:Math.max(0,Math.min(127,n+d));if(st.nl){const o={};for(const k in st.nl)o[f(+k)]=st.nl[k];st.nl=o;}st.n=st.n.map(f);});}
 function sqRev(m){sqSnap(m);const{p,s}=sqRange(m);s.reverse();p.st.splice(0,p.len,...s);}
 function sqDouble(m){sqSnap(m);const p=m.pats[m.cur];const L=p.len;if(L>32){toast('64칸이 최대');return;}for(let i=0;i<L;i++)p.st[i+L]=JSON.parse(JSON.stringify(p.st[i]));p.len=L*2;}
 function sqHuman(m){sqSnap(m);const{s}=sqRange(m);s.forEach(st=>{if(!st.n.length)return;st.o=Math.round((Math.random()-.5)*.16*100)/100;st.v=Math.round(Math.max(.3,Math.min(1,(st.v??.78)+(Math.random()-.5)*.25))*100)/100;});}
