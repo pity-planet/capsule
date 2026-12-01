@@ -191,7 +191,7 @@ function toast(s){UI.toastS=s;UI.toastT=performance.now();$('toast').textContent
 /* 컴퓨터 키보드: 가운데 줄 a s d f g h j k l = 흰 건반, 윗줄 w e t y u o = 검은 건반(DAW에서 흔한 배치), z x 옥타브, c v 세기.
    드럼 모델은 a부터 차례로 패드 1–15. 누른 키가 낸 음을 기억해서, 누른 채로 옥타브를 바꿔도 음이 남지 않는다 */
 const KMAP={a:0,w:1,s:2,e:3,d:4,f:5,t:6,g:7,y:8,h:9,u:10,j:11,k:12,o:13,l:14,p:15,';':16};const KHELD={};UI.kvel=UI.kvel||.8;
-function kbdNote(m,k){return isDrum(m)?36+KMAP[k]:App.oct*12+KMAP[k];}
+function kbdNote(m,k){return isDrum(m)?gmNote(m,KMAP[k]):App.oct*12+KMAP[k];}
 function kbd(e){if(e.target.tagName==='TEXTAREA'||e.target.tagName==='INPUT')return;const k=e.key.toLowerCase();const m=App.rack[App.sel];
  if(e.type==='keydown'){if(e.repeat||e.metaKey||e.ctrlKey||e.altKey)return;if(k===' '){e.preventDefault();if(T.playing||T.free)stop();else play();return;}if(k==='r'){recKey();return;}if(k==='['||k===']'){modelStep(k==='['?-1:1);return;}if(k==='arrowleft'||k==='arrowright'){e.preventDefault();tabStep(k==='arrowleft'?-1:1);return;}
   if(k==='z'){App.oct=Math.max(1,App.oct-1);toast('octave '+(App.oct-1));renderPerf();return;}if(k==='x'){App.oct=Math.min(8,App.oct+1);toast('octave '+(App.oct-1));renderPerf();return;}

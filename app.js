@@ -55,7 +55,7 @@ class Machine{constructor(slot,id){this.slot=slot;this.uid=++MID;this.node=new A
    const sh=tp==='tremolo'?0:tp==='random'?(m.sh>0?5:4):m.sh;L.push({k:m.k,d:m.d,rate:tp==='tremolo'?m.rate*2:m.rate,div:m.div>0?m.div:0,/* 음표 길이는 표시 그대로가 한 주기 */sh,min:s.c==='exp'?Math.max(1e-4,mn):mn,max:mx,c:s.c==='exp'?'exp':'lin',src,v:0,slot:i});});this.modsL=L;this.node.port.postMessage({t:'mods',m:L});const B=App.bref;if(B)this.node.port.postMessage({t:'beat',at:B.t,b:B.b,bpm:B.bpm});}
  /* note path */
  input(ev){let evs=[ev];for(const f of this.midi){if(f.byp)continue;const out=[];for(const e of evs){const r=f.proc(e,this);if(r)out.push(...r);}evs=out;}evs.forEach(e=>this.raw(e));}
- raw(e){const at=e.at||0;this.node.port.postMessage({t:'ev',k:e.k,n:e.n,v:e.v,at,sl:e.sl,ac:e.ac});if(e.k==='on'){const pad=this.model.drum||this.model.samp==='drum'?((e.n-36)%16+16)%16:((e.n%16)+16)%16;const d=Math.max(0,(at-X.currentTime)*1000);setTimeout(()=>{this.act[pad]=1;},d);UI.flashNote&&UI.flashNote(this,e.n,d);UI.noteEv&&UI.noteEv(this,e.n,e.v??.8,d);}}
+ raw(e){const at=e.at||0;const dr=isDrum(this);let n=e.n,pd=-1;if(dr){/* GM 음 → 패드 */pd=gmPad(this,e.n);if(pd<0)return;n=36+pd;}this.node.port.postMessage({t:'ev',k:e.k,n,v:e.v,at,sl:e.sl,ac:e.ac});if(e.k==='on'){const pad=dr?pd:((e.n%16)+16)%16;const d=Math.max(0,(at-X.currentTime)*1000);setTimeout(()=>{this.act[pad]=1;},d);UI.flashNote&&UI.flashNote(this,e.n,d);UI.noteEv&&UI.noteEv(this,e.n,e.v??.8,d);}}
  noteOn(n,v,at,o){o=o||{};this.input({k:'on',n,v:v??.8,at:at||0,sl:o.sl,ac:o.ac});}
  noteOff(n,at){this.input({k:'off',n,at:at||0});}
  play(n,v,t,dur,o){this.noteOn(n,v,t,o);this.noteOff(n,t+dur);}
@@ -66,10 +66,10 @@ class Machine{constructor(slot,id){this.slot=slot;this.uid=++MID;this.node=new A
   if(on){this.noteOn(n,v);this.held.add(n);if(this.precord&&isRunning()&&this.seqType===0)recordStep(this,n,v);if(this.precord&&isRunning()&&this.seqType===1)this.sq.endless.push(n);}else{this.noteOff(n);this.held.delete(n);if(this.precord&&isRunning()&&this.seqType===0)recordEnd(this,n);}}
  panic(){this.node.port.postMessage({t:'panic'});this.held.clear();this.arpHeld=[];}
  soft(){this.node.port.postMessage({t:'soft'});}
- save(){return{id:this.id,p:Object.assign({},this.p),st:Object.assign({},this.st),fx:this.chain.save(),midi:this.midi.map(f=>({id:f.id,P:Object.assign({},f.P),byp:f.byp})),mods:this.mods,pats:this.pats,cur:this.cur,seqOn:this.seqOn,seqType:this.seqType,sq:Object.assign({},this.sq,{hold:[],undo:[],/* 되돌리기 기록은 저장하지 않음 */tom:Object.assign({},this.sq.tom,{balls:[]})}),reg:this.reg,song:this.song,preset:this.preset};}
+ save(){return{id:this.id,p:Object.assign({},this.p),st:Object.assign({},this.st),fx:this.chain.save(),midi:this.midi.map(f=>({id:f.id,P:Object.assign({},f.P),byp:f.byp})),mods:this.mods,pats:this.pats,cur:this.cur,seqOn:this.seqOn,seqType:this.seqType,sq:Object.assign({},this.sq,{hold:[],undo:[],/* 되돌리기 기록은 저장하지 않음 */tom:Object.assign({},this.sq.tom,{balls:[]})}),reg:this.reg,song:this.song,preset:this.preset,gm:1,lmute:this.lmute?[...this.lmute]:[]};}
  load(o){this.reg=o.reg||null;this.song=o.song||null;this.setModel(o.id,false);this.p=Object.assign(this.p,o.p);if(this.model.e==='rom')this.applyRom();else this.node.port.postMessage({t:'eng',e:this.e,p:this.full()});this.preset=o.preset??-1;
   for(const k in o.st)this.setStrip(k,o.st[k]);this.chain.load(o.fx);this.midi=(o.midi||[]).map(q=>makeMfx(q.id,q.P,q.byp)).filter(Boolean);this.mods=o.mods||this.mods;this.pats=o.pats||this.pats;this.cur=o.cur||0;this.seqOn=!!o.seqOn;this.seqType=o.seqType||0;
-  if(o.sq){Object.assign(this.sq,o.sq);this.sq.hold=new Set();this.sq.tom.balls=[];}this.sendMods();if(this.reg)this.node.port.postMessage({t:'reg',r:this.reg});if(this.song)this.node.port.postMessage({t:'song',s:this.song});}
+  if(o.sq){Object.assign(this.sq,o.sq);this.sq.hold=new Set();this.sq.tom.balls=[];}this.lmute=new Set(o.lmute||[]);if(!o.gm&&isDrum(this))drumMigrate(this);this.sendMods();if(this.reg)this.node.port.postMessage({t:'reg',r:this.reg});if(this.song)this.node.port.postMessage({t:'song',s:this.song});}
  dispose(){this.panic();try{this.node.disconnect();this.out.disconnect();this.chain.out.disconnect();}catch(e){}}}
 const MODT=['off','value','tremolo','random','element','bend','midi','crank'];
 function updateSolo(){const any=App.rack.some(m=>m&&m.st.solo);App.rack.forEach(m=>{if(!m)return;const on=!m.st.mute&&(!any||m.st.solo);sp(m.mute.gain,on?1:0,.01);});const ta=T.tr&&T.tr.some(t=>t.solo);(T.tr||[]).forEach((t,i)=>sp(App.tm[i].gain,(!t.mute&&(!ta||t.solo))?1:0,.01));}
@@ -115,7 +115,7 @@ async function audioInit(){X=new (window.AudioContext||window.webkitAudioContext
  routeRec();setInterval(sched,25);setInterval(modTick,33);
  X.addEventListener&&X.addEventListener('statechange',()=>{});
  initMidi();App.started=true;}
-function demoBeat(){const p=newPat(16);[0,4,8,12].forEach(i=>p.st[i].n.push(36));[4,12].forEach(i=>p.st[i].n.push(38));[2,6,10,14].forEach(i=>p.st[i].n.push(41));p.st[15].n.push(40);return p;}
+function demoBeat(){const p=newPat(16);[0,4,8,12].forEach(i=>p.st[i].n.push(36));[4,12].forEach(i=>p.st[i].n.push(38));[2,6,10,14].forEach(i=>p.st[i].n.push(42));p.st[15].n.push(39);return p;}
 function demoBass(){const p=newPat(16);[[0,36],[3,36],[6,43],[8,39],[11,41],[14,43]].forEach(([i,n])=>p.st[i].n.push(n));return p;}
 /* 녹음 배선: 대기 중인 트랙(과 지금 고른 트랙, 입력 미터용)만 소스를 연결한다. 바뀐 연결만 끊고 잇는다(녹음 중인 다른 트랙이 끊기지 않게) */
 function routeRec(){if(!App.tape)return;const want=[];
@@ -265,8 +265,8 @@ function rnd(a,b){return a+Math.random()*(b-a);}
 function diceSpec(s,cur,amt){if(!s)return cur;amt=amt??1;if(s.c==='sel'||s.c==='int'){if(Math.random()>amt*0.7)return cur;return Math.round(rnd(s.mn,s.mx));}const n=norm(s,cur);const t=Math.max(0,Math.min(1,n+(Math.random()*2-1)*amt*0.6));return denorm(s,amt>=1?rnd(.12,.88):t);}
 const NODICE=new Set(['vol','tune','root','smp','prog','bits','mode','kit','em','chip','clk','con','alg','sync2','interp','st','en']);
 function diceMachine(m,keys,amt){if(m.model.e==='rom'){m.setP('prog',Math.floor(Math.random()*(m.model.rom==='gm'?128:20)));return;}keys.forEach(k=>{if(!k||NODICE.has(k)&&amt>=1&&keys.length>4)return;const s=m.spec(k);if(!s)return;m.setP(k,diceSpec(s,m.p[k],amt));});}
-function dicePattern(m){const pat=m.pats[m.cur];const drum=m.model.drum||m.model.samp==='drum';const base=App.oct*12;for(let i=0;i<pat.len;i++){const st=pat.st[i];st.n=[];st.a=0;st.s=0;
-  if(drum){if(i%4===0&&Math.random()<.85)st.n.push(36);if(i%8===4&&Math.random()<.9)st.n.push(38);if(i%2===0&&Math.random()<.7)st.n.push(41);if(Math.random()<.12)st.n.push(36+[3,4,6,8,9,12,13][Math.floor(Math.random()*7)]);st.a=Math.random()<.15?1:0;}
+function dicePattern(m){const pat=m.pats[m.cur];const drum=isDrum(m);const base=App.oct*12;const G=i=>gmNote(m,i);for(let i=0;i<pat.len;i++){const st=pat.st[i];st.n=[];st.a=0;st.s=0;
+  if(drum){if(i%4===0&&Math.random()<.85)st.n.push(G(0));if(i%8===4&&Math.random()<.9)st.n.push(G(2));if(i%2===0&&Math.random()<.7)st.n.push(G(5));if(Math.random()<.12)st.n.push(G([3,4,6,8,9,12,13][Math.floor(Math.random()*7)]));st.a=Math.random()<.15?1:0;}
   else if(Math.random()<.5){const deg=Math.floor(Math.random()*8)-(Math.random()<.3?7:0);st.n.push(scaleNote(deg,base));st.a=Math.random()<.2?1:0;st.s=m.model.acc&&Math.random()<.25?1:0;}}}
 function diceChords(){const L=[[0,3,4,4],[0,5,3,4],[0,4,5,3],[5,3,0,4],[1,4,0,0],[0,5,1,4],[0,2,5,4],[3,4,2,5]];return L[Math.floor(Math.random()*L.length)];}
 function norm(s,v){if(s.c==='exp')return Math.log(v/s.mn)/Math.log(s.mx/s.mn);if(s.c==='pow')return Math.cbrt(Math.max(0,(v-s.mn)/(s.mx-s.mn)));return(v-s.mn)/(s.mx-s.mn);}

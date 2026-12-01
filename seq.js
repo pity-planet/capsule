@@ -19,14 +19,15 @@ function sqPlayStep(m,st,it,tt,sdur){
  for(const k in had)if(!pl||!(k in pl)){m.node.port.postMessage({t:'pa',k,v:m.p[k],at:Math.max(now,tt)});}
  m._pl={};
  if(!st||!st.n.length){m.slideNext=false;return;}
+ const ns=m.lmute&&m.lmute.size?st.n.filter(n=>!m.lmute.has(n)):st.n;if(!ns.length){m.slideNext=false;return;}
  if(st.c){const ok=sqCond(m,st.c,it);const s=SQCOND[st.c];if(s!=='prev'&&s!=='not prev')m._prev=ok;if(!ok){m.slideNext=false;return;}}
  if(st.p!=null&&st.p<1&&Math.random()>=st.p){m.slideNext=false;if(st.c)m._prev=false;return;}
  let t0=tt+(st.o||0)*sdur;if(t0<now)t0=now;
  if(pl)for(const k in pl){m.node.port.postMessage({t:'pa',k,v:pl[k],at:t0});m._pl[k]=1;}
  const sl2=m.slideNext;const r=Math.max(1,Math.min(4,st.r|0||1));const vel=st.v!=null?st.v:(st.a?1:.78);
  const d=st.l?sdur*st.l*.96:st.s?sdur*1.05+.01:sdur*(m.gate||.55);
- if(r===1)st.n.forEach(n=>m.play(n,vel,t0,st.nl&&st.nl[n]?sdur*st.nl[n]*.96:d,{sl:sl2,ac:st.a}));
- else for(let j=0;j<r;j++){const tj=t0+j*sdur/r;st.n.forEach(n=>m.play(n,Math.max(.1,vel*(1-.12*j)),tj,sdur/r*.8,{ac:st.a&&j===0}));}
+ if(r===1)ns.forEach(n=>m.play(n,vel,t0,st.nl&&st.nl[n]?sdur*st.nl[n]*.96:d,{sl:sl2,ac:st.a}));
+ else for(let j=0;j<r;j++){const tj=t0+j*sdur/r;ns.forEach(n=>m.play(n,Math.max(.1,vel*(1-.12*j)),tj,sdur/r*.8,{ac:st.a&&j===0}));}
  m.slideNext=!!st.s;}
 /* 격자 한 칸(g)에 해당하는 이 기기의 스텝들. 패턴 속도가 1이 아니면 한 칸에 0개, 1개 또는 여러 개 */
 function sqTick(m,g,t,dur,fixed,gBase){
@@ -55,7 +56,7 @@ function sqDouble(m){sqSnap(m);const p=m.pats[m.cur];const L=p.len;if(L>32){toas
 function sqHuman(m){sqSnap(m);const{s}=sqRange(m);s.forEach(st=>{if(!st.n.length)return;st.o=Math.round((Math.random()-.5)*.16*100)/100;st.v=Math.round(Math.max(.3,Math.min(1,(st.v??.78)+(Math.random()-.5)*.25))*100)/100;});}
 /* 유클리드 리듬(Bjorklund): len 칸에 k번을 고르게. 드럼은 고른 패드 줄, 선율은 으뜸음 줄에 */
 function euclid(k,n){const out=[];for(let i=0;i<n;i++)out.push(((i*k)%n)<k?1:0);return out;}
-function sqEuclid(m,k){sqSnap(m);const{s}=sqRange(m);const n=isDrum(m)?36+App.selPad:scaleNote(0,App.oct*12);const e=euclid(k,s.length);s.forEach((st,i)=>{st.n=st.n.filter(x=>x!==n);if(e[i])st.n.push(n);});}
+function sqEuclid(m,k){sqSnap(m);const{s}=sqRange(m);const n=isDrum(m)?gmNote(m,App.selPad):scaleNote(0,App.oct*12);const e=euclid(k,s.length);s.forEach((st,i)=>{st.n=st.n.filter(x=>x!==n);if(e[i])st.n.push(n);});}
 /* ---- 스텝 편집 페이지(노브 4개 × 2): 고른 스텝의 벨로시티·확률·래칫·마이크로, 길이·조건·패턴 속도·방향 ---- */
 function sqSel(m){const p=m.pats[m.cur];const i=Math.max(0,Math.min(p.len-1,UI.selStep|0));return{p,i,st:p.st[i]};}
 function seqPages(m){if(!m||m.seqType!==0)return[];const S_=(l,mn,mx,d,c,o)=>S(l,mn,mx,d,c,o);const g=()=>sqSel(m);

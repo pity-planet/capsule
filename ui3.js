@@ -11,7 +11,7 @@ function renderPerf(){const m=App.rack[App.sel];const dv=$('dev');const fm=UI.pe
  const kk=`<div class="pb sep" data-a="oct-">oct −</div><div class="pb" data-a="oct+">${App.oct-1} +</div><div class="pb" data-a="key">key ${NOTE[App.key]}</div><div class="pb" data-a="scale">${sc}</div>`;
  if(UI.perf==='keys')b+=kk+`<div class="pb sep ${UI.kfold?'on':''}" data-a="kfold">fold</div><div class="pb ${UI.kglide?'on':''}" data-a="kglide">glide</div><div class="pb ${UI.klatch?'on':''}" data-a="klatch">latch</div>`;
  if(UI.perf==='launch')b+=kk+`<div class="pb sep" data-a="grow">rows +${UI.grow||3}</div>`;
- if(UI.perf==='pads')b+=['play','roll','xy'].map(p=>`<div class="pb ${UI.pmode===p?'on o':''} ${p==='play'?'sep':''}" data-a="pmode:${p}">${p}</div>`).join('')+kk;
+ if(UI.perf==='pads')b+=['play','step','roll','xy'].map(p=>`<div class="pb ${UI.pmode===p?'on o':''} ${p==='play'?'sep':''}" data-a="pmode:${p}">${p}</div>`).join('')+(UI.pmode==='step'&&m?dmBarHtml(m):kk);
  if(UI.perf==='seq'&&m){b+=`<div class="pb sep o" data-a="stype">${SQT[m.seqType]} ▾</div><div class="pb ${m.seqOn?'on':''}" data-a="seqon">seq ${m.seqOn?'on':'off'}</div>`;
   if(m.seqType===0)b+=seqBarHtml(m);
   if(m.seqType===1)b+=`<div class="pb ${m.precord?'on':''}" data-a="prec">● rec</div><div class="pb" data-a="erest">rest</div><div class="pb" data-a="edel">del</div><div class="pb" data-a="erate">${['1/16','1/8','1/4'][m.sq.erate]}</div><div class="pb" data-a="edice">dice</div><div class="pb" data-a="eclr">clear</div>`;
@@ -41,7 +41,7 @@ function perfAction(a){const m=App.rack[App.sel];const[c,v]=a.split(':');switch(
  case 'chq':UI.chq=(UI.chq+1)%5;break;case 'cinv':UI.cinv=(UI.cinv+1)%3;break;case 'cbass':UI.cbass^=1;break;case 'strum':UI.strum^=1;break;case 'cadd':CP.add^=1;break;case 'crh':CP.rh=(CP.rh+1)%CRH.length;break;case 'cpre':openPick('cpre');return;case 'cdice':cpSetDeg(diceChords());break;
  case 'son':SONG.on=!SONG.on;if(SONG.on&&!isRunning())seqFree(true);break;case 'br':SONG.brush=+v;break;case 'slen-':SONG.len=Math.max(1,SONG.len-1);break;case 'slen+':SONG.len=Math.min(64,SONG.len+1);break;case 'sscr':UI.sscroll=(UI.sscroll+16)%64;break;
  case 'sdice':{for(let s=0;s<8;s++){for(let b=0;b<SONG.len;b++)SONG.cells[s][b]=Math.random()<(s<2?.85:.45)?(Math.random()<.5?0:1):-1;}break;}
- default:if(c==='sqtools'){openPick('sqtools');return;}if(c==='prseq'&&m){if(m.seqType!==0){m.seqType=0;m.soft();}setSeq(m,!m.seqOn);break;}if(PRA[c]&&m){PRA[c](m,v);break;}if(SQA[c]&&m)SQA[c](m,v);}
+ default:if(c==='sqtools'){openPick('sqtools');return;}if(c==='prseq'&&m){if(m.seqType!==0){m.seqType=0;m.soft();}setSeq(m,!m.seqOn);break;}if(PRA[c]&&m){PRA[c](m,v);break;}if(DMA[c]&&m){DMA[c](m,v);break;}if(SQA[c]&&m)SQA[c](m,v);}
  renderPerf();}
 /* 입력 면 높이: 줄 높이가 움직이는 중(접기, roll 전환)에도 도착할 크기로 짓는다 */
 function surfH(s){const d=$('dev');if(UI.fold||matchMedia('(orientation:portrait)').matches)return s.clientHeight;const cs=getComputedStyle(d);const A=d.clientHeight-parseFloat(cs.paddingTop)-parseFloat(cs.paddingBottom)-2*(parseFloat(cs.rowGap)||0);const pf=d.classList.contains('fac')?.495:.385;return Math.max(0,A*pf-$('ptop').offsetHeight-(parseFloat(getComputedStyle($('perf')).rowGap)||0));}
@@ -53,13 +53,13 @@ function buildSurface(){const s=$('surf');s.innerHTML='';const W=s.clientWidth,H
   for(let i=0;i<nw;i++){const n=base+Math.floor(i/7)*12+WH[i%7];add('ky'+mark(n),x0+i*kw+gap/2,y0+uh+gap,kw-gap,lh,n%12===0?nn(n):'',{n});}
   for(let i=0;i<nw-1;i++){const d=i%7;if(d===2||d===6)continue;const n=base+Math.floor(i/7)*12+WH[d]+1;add('ky bl'+mark(n),x0+(i+.5)*kw+gap/2,y0,kw-gap,uh,'',{n});}};
  if(UI.perf==='keys'){const rw=Math.max(34,W*.04);const e=add('rib',0,0,rw,H,'<i></i><span>bend</span>',{rib:'bend'});e.querySelector('i').style.top=(H/2-2)+'px';keyboard(rw+gap,0,W-rw-gap,H,App.oct,W>900?15:10);}
- else if(UI.perf==='pads'){if(UI.pmode==='xy'){const cv=h('canvas');cv.id='scv';cv.dataset.xy=1;cv.style.cssText='left:0;top:0;width:100%;height:100%';cv.width=W*2;cv.height=H*2;s.appendChild(cv);return;}
-  const dr=isDrum(m);const cw=(W-gap*3)/4,ch=(H-gap*3)/4;for(let i=0;i<16;i++){const c=i%4,r=3-Math.floor(i/4);const n=dr?36+i:scaleNote(i,App.oct*12);const lab=dr?padName(m,i):nn(n);
+ else if(UI.perf==='pads'){if(UI.pmode==='step'&&m){dmBuild(add,W,H,m);return;}if(UI.pmode==='xy'){const cv=h('canvas');cv.id='scv';cv.dataset.xy=1;cv.style.cssText='left:0;top:0;width:100%;height:100%';cv.width=W*2;cv.height=H*2;s.appendChild(cv);return;}
+  const dr=isDrum(m);const cw=(W-gap*3)/4,ch=(H-gap*3)/4;for(let i=0;i<16;i++){const c=i%4,r=3-Math.floor(i/4);const n=dr?gmNote(m,i):scaleNote(i,App.oct*12);const lab=dr?padName(m,i):nn(n);
    const bands=UI.pmode==='roll'?'<span class="bands"><i>1/32</i><i>1/24</i><i>1/16</i><i>1/8</i></span>':'';add('pad'+(dr&&App.selPad===i?' sel':''),c*(cw+gap),r*(ch+gap),cw,ch,`${bands}<span>${i+1}</span><b>${lab}</b>`,{n,pad:i});}}
  else if(UI.perf==='audio'){audioBuild(s,W,H);}
  else if(UI.perf==='launch'){const dr=isDrum(m);const cols=W>700?16:8,rows=4;const cw=(W-gap*(cols-1))/cols,ch=(H-gap*(rows-1))/rows;const sc=SCALES[App.scale][1];
   for(let r=0;r<rows;r++)for(let c=0;c<cols;c++){const y=(rows-1-r)*(ch+gap),x=c*(cw+gap);let n,cls='lp',lab='',v;
-   if(dr){n=36+c%16;v=[.42,.62,.82,1][r];lab=r===0?(m.model.samp==='drum'?String(c+1):padName(m,c%16)):'';cls+=r===3?' rt':' sc';}
+   if(dr){n=gmNote(m,c%16);v=[.42,.62,.82,1][r];lab=r===0?(m.model.samp==='drum'?String(c+1):padName(m,c%16)):'';cls+=r===3?' rt':' sc';}
    else{n=scaleNote(c+r*(UI.grow||3),(App.oct-1)*12);const pc=((n-App.key)%12+12)%12;cls+=pc===0?' rt':sc.includes(pc)?' sc':'';lab=pc===0?nn(n):'';}
    add(cls,x,y,cw,ch,`<b>${lab}</b>`,v?{n,v}:{n});}}
  else if(UI.perf==='chord'){chordBuild(s,W,H,gap,add);}
@@ -67,7 +67,7 @@ function buildSurface(){const s=$('surf');s.innerHTML='';const W=s.clientWidth,H
  else if(UI.perf==='roll'&&m){const cv=h('canvas');cv.id='prc';cv.style.cssText='left:0;top:0;width:100%;height:100%';s.appendChild(cv);}
  else if(UI.perf==='seq'&&m){const t=m.seqType;
   if(t===0){const pat=m.pats[m.cur],dr=isDrum(m);const lw=W*.08,acc=dr?1:2,rows=8,ch=H/(rows+acc*.55+.2),cw=(W-lw)/16;const off=UI.spg*16;
-   for(let r=0;r<rows;r++){const yy=(rows-1-r)*ch;let n,lab;if(dr){n=36+(UI.sv>=8?8:0)+r;lab=padName(m,n-36);}else{n=scaleNote(r+UI.sv,App.oct*12);lab=nn(n);}add('rl',0,yy,lw,ch,lab);
+   for(let r=0;r<rows;r++){const yy=(rows-1-r)*ch;let n,lab;if(dr){const pi=(UI.sv>=8?8:0)+r;n=gmNote(m,pi);lab=padName(m,pi);}else{n=scaleNote(r+UI.sv,App.oct*12);lab=nn(n);}add('rl',0,yy,lw,ch,lab);
     for(let c=0;c<16;c++){const i=off+c;const q=pat.st[i];const on=q&&q.n.includes(n);const mk=on&&q?((q.p!=null&&q.p<1?' pr':'')+((q.r|0)>1?' rt':'')+(q.pl?' lk':'')+(q.c?' cd':'')):'';add('cell'+(on?' on':'')+mk+(UI.sqEdit&&UI.selStep===i?' sel':'')+(c%4===0?' b4':'')+(i>=pat.len?' out':''),lw+c*cw+1,yy+1,cw-2,ch-2,on&&q&&(q.r|0)>1?'<i>'+'·'.repeat(q.r)+'</i>':'',{st:i,n});}}
    const yA=rows*ch+ch*.1;['acc','sld'].slice(0,acc).forEach((k,j)=>{add('rl',0,yA+j*ch*.55,lw,ch*.5,k==='acc'?'accent':'slide');for(let c=0;c<16;c++){const i=off+c;const on=pat.st[i]&&(k==='acc'?pat.st[i].a:pat.st[i].s);add('cell '+k+(on?' on':''),lw+c*cw+1,yA+j*ch*.55,cw-2,ch*.5-2,'',{[k]:i});}});}
   else if(t===1){const E=m.sq.endless;const cw=Math.max(40,W/16),chh=Math.min(40,H*.18);E.forEach((n,i)=>{add('chip',(i%16)*cw+2,Math.floor(i/16)*(chh+4),cw-4,chh,n<0?'—':nn(n),{ei:i});});keyboard(0,H*.42,W,H*.58,App.oct);}
@@ -144,7 +144,7 @@ function foldBtn(){const f=$('pfold');if(!f)return;f.classList.toggle('on',!!UI.
 function setFold(v){UI.fold=!!v;PREF.set('fold',UI.fold);$('dev').classList.toggle('fold',UI.fold);document.querySelectorAll('.slot b').forEach(b=>b.textContent='');UI.lastSoft='';renderPerf();}
 /* touch */
 function bindSurface(){const s=$('surf');const P=new Map();
- const hit=(x,y)=>{const e=document.elementFromPoint(x,y);return e&&e.closest('#surf [data-cd],#surf [data-ps],#surf [data-cb],#surf [data-ab],#surf [data-n],#surf [data-ch],#surf [data-st],#surf [data-acc],#surf [data-sld],#surf [data-sc],#surf [data-rib],#surf [data-fg],#surf [data-ei],#surf canvas');};
+ const hit=(x,y)=>{const e=document.elementFromPoint(x,y);return e&&e.closest('#surf [data-cd],#surf [data-ps],#surf [data-cb],#surf [data-ab],#surf [data-n],#surf [data-ch],#surf [data-st],#surf [data-acc],#surf [data-sld],#surf [data-sc],#surf [data-rib],#surf [data-fg],#surf [data-ei],#surf [data-dmi],#surf [data-dms],#surf canvas');};
  const rel=(el,e)=>{const r=el.getBoundingClientRect();return[(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height];};
  s.addEventListener('pointerdown',e=>{e.preventDefault();ensure();const el=hit(e.clientX,e.clientY);const st={el,paint:null,id:e.pointerId};P.set(e.pointerId,st);press(st,el,e);});
  s.addEventListener('pointermove',e=>{const st=P.get(e.pointerId);if(!st)return;const m=App.rack[App.sel];if(st.el&&st.el.dataset.rib){ribbon(st.el,e);return;}if(st.el&&st.el.tagName==='CANVAS'){if(st.el.id==='prc'){prMove(st,st.el,e);return;}canvasDraw(st,st.el,e,false);return;}
@@ -153,7 +153,7 @@ function bindSurface(){const s=$('surf');const P=new Map();
   if(el===st.el&&st.note!=null&&st.key){const[,ry]=rel(el,e);const mw=Math.max(0,Math.min(1,.5+(st.ry0-ry)*1.4));m.node.port.postMessage({t:'mw',v:mw});el.querySelector('i.mw')||el.insertAdjacentHTML('beforeend','<i class="mw"></i>');el.querySelector('i.mw').style.height=(mw*100)+'%';return;}
   if(el!==st.el){if(st.note!=null&&el&&el.dataset.n!=null&&st.key&&!UI.klatch&&UI.kglide){const n2=+el.dataset.n;if(n2!==st.note){{m.noteOn(n2,st.v,0,{sl:true});m.noteOff(st.note);m.held.delete(st.note);m.held.add(n2);}st.el._held=false;st.el.classList.remove('on');st.note=n2;st.el=el;el._held=true;el.classList.add('on');}return;}
    if(st.el&&st.el.dataset.n!=null&&!st.el.dataset.st)release(st);st.el=el;if(el&&(el.dataset.n!=null||el.dataset.st!=null||el.dataset.acc!=null||el.dataset.sld!=null||el.dataset.sc!=null))press(st,el,e,true);}});
- const up=e=>{const st=P.get(e.pointerId);if(!st)return;release(st);if(st.el&&st.el.dataset.rib)ribbonUp(st.el);if(st.el&&st.el.dataset.fg!=null){const m=App.rack[App.sel];m.sq.finger=-1;m.soft();st.el.classList.remove('on');}if(st.el&&st.el.tagName==='CANVAS'){if(st.el.id==='prc')prUp(st);else canvasUp(st);}P.delete(e.pointerId);};
+ const up=e=>{const st=P.get(e.pointerId);if(!st)return;if(st.dmi){clearTimeout(st.dmi.t);P.delete(e.pointerId);renderPerf();return;}release(st);if(st.el&&st.el.dataset.rib)ribbonUp(st.el);if(st.el&&st.el.dataset.fg!=null){const m=App.rack[App.sel];m.sq.finger=-1;m.soft();st.el.classList.remove('on');}if(st.el&&st.el.tagName==='CANVAS'){if(st.el.id==='prc')prUp(st);else canvasUp(st);}P.delete(e.pointerId);};
  s.addEventListener('pointerup',up);s.addEventListener('pointercancel',up);
  function press(st,el,e,moving){if(!el)return;const m=App.rack[App.sel];if(!m)return;const d=el.dataset;
   if(d.ab){const b=ABT.find(q=>q.id===d.ab);if(b)b.f();setTimeout(ainTick,60);return;}
@@ -168,6 +168,8 @@ function bindSurface(){const s=$('surf');const P=new Map();
   if(d.ps!=null){cpSlot(+d.ps);return;}
   if(d.cb){cpBtn(d.cb);return;}
   if(d.ch!=null){const ns=chordNotes(+d.ch);st.notes=ns;ns.forEach((n,k)=>{if(UI.strum)setTimeout(()=>m.live(n,.75,true),k*30);else m.live(n,.75,true);});el.classList.add('on');return;}
+  if(d.dmi!=null){const i=+d.dmi,n=+d.n;App.selPad=i;m.play(n,.85,0,.15);el.classList.add('on');st.dmi={t:setTimeout(()=>{dmMute(m,n);st.dmi.long=1;el.classList.toggle('mu',m.lmute.has(n));},450)};return;}
+  if(d.dms!=null){const i=+d.dms;dmStep(m,i);const q=m.pats[m.cur].st[i],on=q.n.includes(dmLane(m));el.classList.toggle('on',on);el.classList.toggle('ac',on&&!!q.a);return;}
   if(d.pad!=null&&isDrum(m))App.selPad=+d.pad;
   if(d.n!=null){const n=+d.n;const isKey=el.classList.contains('ky');const[rx,ry]=rel(el,e);
    if(UI.perf==='pads'&&UI.pmode==='roll'&&d.pad!=null){st.roll=1;rollStart(st.id,m,n,.5+rx*.5,rollDiv(ry));el.classList.add('on');el._held=true;return;}

@@ -396,7 +396,7 @@ function bindLcd(){const cv=$('cv');let drag=null;const pt=e=>{const r=cv.getBou
   if(UI.mode==='fx'){if(hit&&hit.devOn!=null){devToggle(hit.devOn);return;}if(hit&&hit.dev!=null){if(UI.dv!==hit.dev){UI.dv=hit.dev;UI.page.fx=0;}drag={k:'dev',x0:px};return;}if(hit&&hit.devAdd){fxBrowser(false);return;}if(hit&&hit.devAct){devSpecial();return;}
    else if(hit&&hit.ped!=null){const f=pbFx();if(!f)return;const s=hit.ped;UI.page.fx=s;if(hit.kn!=null){const k='abc'[hit.kn]+s;drag={k:'pk',f,key:k,y0:py,v0:f.P[k]};return;}
     drag={k:'ped',f,s,x0:px,y0:py};drag.lp=setTimeout(()=>{if(drag&&drag.k==='ped'){drag.done=1;pbPick(f,s);}},480);}return;}
-  if(UI.mode==='rack'&&m){if(hit&&hit.pad!=null){App.selPad=hit.pad;m.raw({k:'on',n:36+hit.pad,v:.9,at:0});setTimeout(()=>m.raw({k:'off',n:36+hit.pad,at:0}),150);return;}
+  if(UI.mode==='rack'&&m){if(hit&&hit.pad!=null){App.selPad=hit.pad;m.raw({k:'on',n:gmNote(m,hit.pad),v:.9,at:0});setTimeout(()=>m.raw({k:'off',n:gmNote(m,hit.pad),at:0}),150);return;}
    if(hit&&hit.dxsel!=null){UI.dxSel=hit.dxsel;return;}if(hit&&hit.dxop!=null){UI.dxOp=hit.dxop-1;const m=App.rack[App.sel];if(m){const pg=m.model.pages,cur=pg[Math.min(UI.page.rack,pg.length-1)];if(!cur||!cur[1]||!cur[1].some(k=>k&&k.includes('#'))){const k=pg.findIndex(p=>p[1]&&p[1].some(q=>q&&q.includes('#')));if(k>=0)UI.page.rack=k;}}renderPerf&&renderPerf();return;}if(hit&&hit.dxslider){drag={k:'dx',y0:py,h:hit};return;}
    if(hit&&hit.ctl){const[tp,k]=hit.ctl;const s=m.spec(k);if(!s)return;if(tp==='w'){const v=m.p[k]>=s.mx?s.mn:Math.round(m.p[k])+1;m.setP(k,v);m.preset=-1;return;}drag={k:'ctl',key:k,s,y0:py,n0:norm(s,m.p[k]),hh:hit.h};return;}
    if(py>=Ly.sy&&py<=Ly.sy+Ly.sh&&m.model.xy){drag={k:'xy',Ly};xyMove(m,px,py,Ly);}}});
@@ -425,7 +425,7 @@ function updateChrome(now){wfUtil();wfChrome();document.querySelectorAll('#modes
  const m=App.rack[App.sel];if(UI.perf==='seq'&&m&&m.seqType===0&&isRunning()){const pat=m.pats[m.cur];const idx=m.playIdx!=null&&m.playPat===m.cur?m.playIdx:(m.playPat>=0&&m.playPat!==m.cur?-1:UI.step%pat.len);/* 속도·방향·체인을 따른 실제 재생 칸 */if(UI._ph!==idx){UI._ph=idx;document.querySelectorAll('#surf .cell.ph').forEach(e=>e.classList.remove('ph'));document.querySelectorAll(`#surf [data-st="${idx}"]`).forEach(e=>e.classList.add('ph'));}}
  if(UI.perf==='pads'||UI.perf==='keys'||UI.perf==='launch'){document.querySelectorAll('#surf [data-n]').forEach(el=>{if(el._held)return;const f=UI.flash[+el.dataset.n];el.classList.toggle('on',!!(f&&now-f<110)||(UI.lat.has(+el.dataset.n)));});}
  if(UI.perf==='seq'&&m&&m.seqType===6)document.querySelectorAll('#surf [data-n]').forEach(el=>el.classList.toggle('on',m.sq.hold.has(+el.dataset.n)));
- const sc=$('scv');if(sc&&m)drawSeqCanvas(sc,m);const prc=$('prc');if(prc&&m)drawRoll(prc,m);if(UI.perf==='audio')ainTick();}
+ const sc=$('scv');if(sc&&m)drawSeqCanvas(sc,m);const prc=$('prc');if(prc&&m)drawRoll(prc,m);if(UI.perf==='pads'&&UI.pmode==='step'&&m)dmTick(m);if(UI.perf==='audio')ainTick();}
 
 /* ---------- knob feedback: the screen answers the knob ---------- */
 const KFX={adsr:/^(a|d|s|r|fa|fd|fs|fr|aa|ad|as|ar|atk|dec|sus|rel)$/,filt:/^(cut|res|cutoff|reso|lp|hp|hc|lc|tone|fc|freq|flt)/,rate:/(rate|lfo|vib|speed|spd|wow|flut|lr|ar$)/,wave:/^(o1pw|o2pw|pw|pwm|wav|o1w|o2w|wave|shape)/,pan:/^(pan|spr|width|wid)/,tune:/(tune|semi|o2s|o2f|shift|trans|oct|ta|tb)/};

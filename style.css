@@ -2,7 +2,7 @@
  --gap:min(1vh,1vw);--r:4px;--f9:clamp(9px,1.15vh,12px);--f11:clamp(10px,1.45vh,14px);--f14:clamp(12px,1.9vh,17px);--f18:clamp(14px,2.4vh,21px);--ff:"Inter Tight","Noto Sans KR",-apple-system,"Helvetica Neue",Arial,sans-serif;}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;min-width:0;}
 html,body{margin:0;height:100%;background:#b9b7b1;overflow:hidden;font-family:var(--ff);font-weight:400;color:var(--ink);font-variant-numeric:tabular-nums;letter-spacing:0;font-feature-settings:"tnum","ss01";touch-action:none;overscroll-behavior:none;-webkit-font-smoothing:antialiased;}
-#dev{position:fixed;inset:0;background:var(--body);display:grid;--tf:.5;--pf:.385;--ph:clamp(30px,4.8vh,42px);--A:calc(100% - var(--gap)*3.2);grid-template-rows:calc(var(--A)*var(--tf)) calc(var(--A)*(1 - var(--tf) - var(--pf))) calc(var(--A)*var(--pf));overflow:hidden;transition:grid-template-rows .34s cubic-bezier(.32,.72,.24,1);gap:calc(var(--gap)*1.6);padding:calc(var(--gap)*1.8) calc(var(--gap)*2);padding-left:max(calc(var(--gap)*2),env(safe-area-inset-left));padding-right:max(calc(var(--gap)*2),env(safe-area-inset-right));}
+#dev{position:fixed;inset:0;background:var(--body);display:grid;--tf:.5;--pf:.385;--ph:clamp(30px,4.8vh,42px);--A:calc(100% - var(--gap)*3.2);grid-template-rows:calc(var(--A)*var(--tf)) calc(var(--A)*(1 - var(--tf) - var(--pf))) calc(var(--A)*var(--pf));overflow:hidden;transition:grid-template-rows .34s cubic-bezier(.32,.72,.24,1);gap:calc(var(--gap)*1.6);--pt:max(calc(var(--gap)*1.8),env(safe-area-inset-top));--pbt:max(calc(var(--gap)*1.8),env(safe-area-inset-bottom));padding:var(--pt) calc(var(--gap)*2) var(--pbt);padding-left:max(calc(var(--gap)*2),env(safe-area-inset-left));padding-right:max(calc(var(--gap)*2),env(safe-area-inset-right));}
 /* ---- top ---- */
 #top{display:grid;grid-template-columns:60% 1fr;gap:calc(var(--gap)*2);min-height:0;}
 #lcdcol{display:grid;grid-template-columns:clamp(46px,5.2vw,62px) 1fr clamp(56px,6.4vw,76px);grid-template-rows:1fr auto;gap:var(--gap);min-height:0;}
@@ -52,12 +52,12 @@ html,body{margin:0;height:100%;background:#b9b7b1;overflow:hidden;font-family:va
 #trans .tc{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:0;}
 #trans .tl{font-size:var(--f9);color:var(--g7);letter-spacing:.02em;line-height:1;}
 #trans .tc{container-type:size;}
-.k.round{border-radius:50%;aspect-ratio:1;width:min(calc(100cqh - var(--f9) - 6px),100cqw);height:auto;flex:0 0 auto;background:radial-gradient(circle at 50% 38%,#fbfaf7 0,#efeee9 62%,#e2e0da 100%);box-shadow:0 2px 0 var(--keyb),0 4px 8px rgba(0,0,0,.12),inset 0 1px 0 #fff;}
-.k.round:active,.k.round.dn{box-shadow:0 .5px 0 var(--keyb),inset 0 2px 4px rgba(0,0,0,.08);}
-.k.round svg{width:38%;}
+.k.round{border-radius:var(--r);width:min(100cqw,calc((100cqh - var(--f9) - 6px)*1.25));height:calc(100cqh - var(--f9) - 6px);flex:0 0 auto;background:var(--key);box-shadow:0 1.5px 0 var(--keyb),0 2px 3px rgba(0,0,0,.1),inset 0 1px 0 #fff;}
+.k.round:active,.k.round.dn{box-shadow:0 .5px 0 var(--keyb),inset 0 1px 0 #fff;}
+.k.round svg{width:min(34%,26px);}
 #t_rec{color:var(--red);} #t_play{color:var(--green);}
-#t_rec.on{background:var(--red);color:#fff;box-shadow:0 2px 0 #9c2018,inset 0 1px 0 #ff7a6e;}
-#t_play.on{background:var(--green);color:#fff;box-shadow:0 2px 0 #13683f,inset 0 1px 0 #5fd49b;}
+#t_rec.on{background:var(--red);color:#fff;box-shadow:0 1.5px 0 #9c2018;}
+#t_play.on{background:var(--green);color:#fff;box-shadow:0 1.5px 0 #13683f;}
 #t_loop.on,#t_metro.on{background:var(--dk);color:#fff;}
 .grille{border-radius:6px;background-color:var(--body);background-image:radial-gradient(circle,#8f8d86 1.6px,transparent 2px);background-size:9px 9px;box-shadow:inset 0 1px 2px rgba(0,0,0,.12);}
 /* perf */
@@ -120,7 +120,7 @@ html,body{margin:0;height:100%;background:#b9b7b1;overflow:hidden;font-family:va
 #power .pw svg{width:40px;stroke:var(--orange);fill:none;stroke-width:1.8;stroke-linecap:round;}
 #power .code{font-size:46px;font-weight:300;letter-spacing:-.01em;} #power small{color:var(--g7);font-size:14px;}
 @media (orientation:portrait){
- #trans .tc .tl{display:none;} .k.round{height:100%;}
+ #trans .tc .tl{display:none;} .k.round{height:100%;width:100%;}
  #dev,#dev.fac{grid-template-rows:auto 9fr 40fr;transition:none;}
  #dev.fold,#dev.fold.fac{grid-template-rows:minmax(0,1fr) 11.2vh auto;}
  #dev.fold #surf{display:none;}
@@ -180,7 +180,7 @@ html,body{margin:0;height:100%;background:#b9b7b1;overflow:hidden;font-family:va
 #dev.fold #surf{opacity:0;transform:translateY(24px);visibility:hidden;pointer-events:none;transition:opacity .2s ease,transform .34s cubic-bezier(.32,.72,.24,1),visibility 0s .34s;}
 @media (orientation:landscape){
  #ctrl{--U:calc((var(--A0)*var(--tf) - var(--gap)*3)/4.25);grid-template-rows:minmax(0,1fr) calc(var(--U)*.78) calc(var(--U)*.95) calc(var(--U)*.62);}
- #dev{--A0:calc(var(--vh) - var(--gap)*6.8);}
+ #dev{--A0:calc(var(--vh) - var(--pt) - var(--pbt) - var(--gap)*3.2);}
  #modes{grid-template-rows:repeat(5,minmax(0,calc((var(--A0)*var(--tf) - var(--gap)*5 - clamp(30px,5vh,44px))/5)));align-content:start;}
 }
 @media (prefers-reduced-motion:reduce){#dev,#surf,#dev.fold #surf{transition:none;}}
@@ -225,3 +225,28 @@ html,body{margin:0;height:100%;background:#b9b7b1;overflow:hidden;font-family:va
 .k.soft.off{background:#e6e4de;box-shadow:inset 0 0 0 1px #d6d4cd;cursor:default;}
 
 @supports (height:100dvh){:root{--vh:100dvh;}}
+
+/* ---- 휴대폰 ---- */
+/* 가로로 눕힌 휴대폰: 높이가 낮으니 글자 라벨을 빼고 아이콘만, 모니터 창은 숨긴다 */
+@media (orientation:landscape) and (max-height:520px){
+ #trans .tc .tl{display:none;} .k.round{height:100%;width:min(100cqw,calc(100cqh*1.25));}
+ #modes .k .lab{display:none;} #modes .k svg{margin-top:0;}
+ #trans{grid-template-columns:1.2fr 1.2fr 1.2fr .2fr 1fr 1fr 1fr .2fr 1fr 1fr 1fr 1fr 1fr .2fr 1fr 1.6fr;}
+ .enc .kl{display:none;}
+ #pbar,#pfold{height:clamp(26px,7.5vh,34px);} #dev{--ph:clamp(26px,7.5vh,34px);}
+ .pb{padding:0 9px;min-width:34px;} .pb.tab{min-width:44px;}
+}
+/* 세로로 든 휴대폰: 트랜스포트를 두 줄(6칸씩)로, 손가락 크기에 맞춘다 */
+@media (orientation:portrait) and (max-width:520px){
+ #dev,#dev.fac{grid-template-rows:auto 13fr 36fr;}
+ #trans{grid-template-columns:repeat(6,1fr);grid-template-rows:1fr 1fr;} #trans .k.round{width:100%;height:100%;}
+ #top{grid-template-rows:30vh auto;}
+ #ctrl{grid-template-rows:10vh 4.6vh 5.4vh 4.2vh;}
+ #lcdcol{grid-template-columns:clamp(40px,11vw,52px) 1fr clamp(44px,13vw,60px);}
+ .pb{padding:0 8px;min-width:32px;} .pb.tab{min-width:42px;font-size:var(--f11);}
+}
+
+/* 드럼 머신 스텝 모드 */
+.pad.dmi span{font-size:var(--f9);color:var(--g5);white-space:nowrap;overflow:hidden;text-overflow:clip;} .pad.dmi.mu{opacity:.4;} .pad.dmi.mu b{text-decoration:line-through;}
+.cell.dms{display:flex;align-items:flex-start;justify-content:flex-start;} .cell.dms i{font-style:normal;font-size:var(--f9);color:var(--g5);padding:4px 5px;} .cell.dms.on i{color:#9a9894;}
+.cell.dms.ac{background:var(--orange);} .cell.dms.ph{box-shadow:inset 0 0 0 2px var(--orange);}

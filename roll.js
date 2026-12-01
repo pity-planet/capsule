@@ -8,7 +8,7 @@ const PR={top:0,rows:18,len:1,g:null,hov:null};
 const prLen=(st,n)=>(st.nl&&st.nl[n])||st.l||1;
 const prMono=m=>!isDrum(m)&&(m.p.mode===1||m.p.mode===2||m.model.acc);
 /* 줄 목록: 드럼은 패드 16개(위가 높은 번호), 선율은 반음 단위로 top부터 아래로 */
-function prRows(m){if(isDrum(m))return[...Array(16)].map((_,i)=>51-i);if(!PR.top){const ns=[];m.pats[m.cur].st.forEach(s=>s.n.forEach(n=>ns.push(n)));const c=ns.length?Math.round((Math.max(...ns)+Math.min(...ns))/2):App.oct*12+6;PR.top=Math.min(127,Math.max(PR.rows-1,c+(PR.rows>>1)));}return[...Array(PR.rows)].map((_,i)=>PR.top-i);}
+function prRows(m){if(isDrum(m))return[...Array(16)].map((_,i)=>gmNote(m,15-i));if(!PR.top){const ns=[];m.pats[m.cur].st.forEach(s=>s.n.forEach(n=>ns.push(n)));const c=ns.length?Math.round((Math.max(...ns)+Math.min(...ns))/2):App.oct*12+6;PR.top=Math.min(127,Math.max(PR.rows-1,c+(PR.rows>>1)));}return[...Array(PR.rows)].map((_,i)=>PR.top-i);}
 function prGeo(cv,m){const W=cv.clientWidth,H=cv.clientHeight,pat=m.pats[m.cur];const kw=Math.max(40,Math.min(64,W*.055)),rh=14;const rows=prRows(m);const cols=Math.max(16,pat.len);return{W,H,kw,rh,rows,cols,cw:(W-kw)/cols,rH:(H-rh)/rows.length,pat};}
 function prAt(G,x,y){const c=Math.floor((x-G.kw)/G.cw),r=Math.floor((y-G.rh)/G.rH);return{c,r,n:G.rows[r]};}
 /* 그 자리를 덮고 있는 음(시작 스텝 i, 음 n) */
@@ -41,7 +41,7 @@ function drawRoll(cv,m){const d=2;const G=prGeo(cv,m);if(cv.width!==Math.round(G
   g.fillStyle=dr?(r%2?'#e4e2dc':'#eae8e3'):(!sc.includes(rel)?'#d6d4ce':blk?'#e0ded8':'#ecebe6');g.fillRect(kw,y,W-kw,rH);
   g.fillStyle=dr?'#f3f2ee':blk?'#2a2a2c':'#f3f2ee';g.fillRect(0,y+.5,kw-3,rH-1);
   g.fillStyle=dr||!blk?'#66645f':'#bdbbb5';g.font=`${Math.min(11,rH*.62)}px ${getComputedStyle(document.body).fontFamily}`;g.textBaseline='middle';g.textAlign='right';
-  const lab=dr?padName(m,n-36):(pc===0||rH>=13?nn(n):'');if(lab)g.fillText(lab,kw-8,y+rH/2);
+  const lab=dr?padName(m,gmPad(m,n))+' '+n:(pc===0||rH>=13?nn(n):'');if(lab)g.fillText(lab,kw-8,y+rH/2);
   if(!dr&&rel===0){g.fillStyle='#ef5a22';g.fillRect(kw-3,y,2,rH);}});
  /* 세로선: 스텝, 박(4스텝), 마디(16스텝) */
  for(let c=0;c<=cols;c++){const x=kw+c*cw;g.fillStyle=c%16===0?'#9c9a94':c%4===0?'#bdbbb5':'#d3d1cb';g.fillRect(Math.round(x)-(c%16===0?.5:0),rh,c%16===0?1.2:.6,H-rh);}
