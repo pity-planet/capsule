@@ -120,7 +120,7 @@ function drawSetup(g,W,H,Ly){const x0=Ly.sx,y0=Ly.sy,w=Ly.sw,h=Ly.sh,u=Ly.u;cons
  di('out',(DEV.out[devIdx(DEV.out,CFG.outDev)]||{n:'?'}).n+(DEV.sink?'':'  (fixed)'));
  di('in',(DEV.in[devIdx(DEV.in,CFG.inDev)]||{n:'?'}).n+(CFG.mon?'  ·  monitor':''));
  di('midi',(DEV.midi[devIdx(DEV.midi,CFG.midiIn)]||{n:'?'}).n+'  ·  '+(CFG.midiCh===17?'multi (ch 1–8 → slot 1–8)':CFG.midiCh?'ch '+CFG.midiCh:'omni')+(Object.keys(CFG.ccmap||{}).length?'  ·  cc '+Object.keys(CFG.ccmap).length:'')+(CFG.clk?'  ·  clock out':'')+(CFG.clkIn?'  ·  clock in':''));
- if(X){const lat=((X.baseLatency||0)+(X.outputLatency||0))*1000;di('engine',(X.sampleRate/1000).toFixed(1)+' kHz  ·  '+(lat>0?lat.toFixed(0)+' ms':'—')+(App.cpu!=null?'  ·  cpu '+Math.round(App.cpu*100)+'% (peak '+Math.round((App.cpuPk||0)*100)+'%, 근사)':''),App.cpu>.7?'#ff6c30':null);}}
+ if(X){const lat=((X.baseLatency||0)+(X.outputLatency||0))*1000;di('engine',(App.shim?'fallback (main thread, slow)  ·  ':'')+(X.sampleRate/1000).toFixed(1)+' kHz  ·  '+(lat>0?lat.toFixed(0)+' ms':'—')+(App.cpu!=null?'  ·  cpu '+Math.round(App.cpu*100)+'% (peak '+Math.round((App.cpuPk||0)*100)+'%, 근사)':''),App.shim||App.cpu>.7?'#ff6c30':null);}}
 
 /* ---------- 악기 LFO 박자 동기 ----------
    mod 1, 2의 rate 노브를 왼쪽으로 돌리면 음표 길이(8마디 ~ 1/32, 점, 셋잇단), 오른쪽 끝을 넘기면 자유 Hz.

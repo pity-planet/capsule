@@ -92,9 +92,12 @@ App.getMic=function(){if(App.mic)return Promise.resolve(App.mic);if(App.micP)ret
 /* ---------- graph ---------- */
 async function audioInit(){X=new (window.AudioContext||window.webkitAudioContext)({latencyHint:'interactive'});FRQ=new Float32Array(200);for(let i=0;i<200;i++)FRQ[i]=20*Math.pow(1000,i/199);
  try{if(navigator.audioSession)navigator.audioSession.type='playback';}catch(e){}
- const src=document.getElementById('wk').textContent;let ok=false;const tryM=u=>Promise.race([X.audioWorklet.addModule(u),new Promise((_,r)=>setTimeout(()=>r(new Error('timeout')),2500))]);
+ const src=document.getElementById('wk').textContent;let ok=false;/* 시간 제한: 아티팩트 같은 iframe 안에서는 addModule이 끝나지 않고 멈출 수 있어 2.5초. 일반 페이지에서는 아이패드가 느린 망에서 660KB를 받고 컴파일하는 데 몇 초 걸릴 수 있어 20초
+   (예전에는 어디서나 2.5초라, 느리면 화면 스레드 대체 엔진으로 넘어가 연주를 많이 할수록 소리가 늦어졌다) */
+ let inFrame=true;try{inFrame=window.top!==window;}catch(e){}const TMO=inFrame?2500:20000;
+ const tryM=u=>Promise.race([X.audioWorklet.addModule(u),new Promise((_,r)=>setTimeout(()=>r(new Error('timeout')),TMO))]);
  if(X.audioWorklet&&window.AudioWorkletNode&&!/[?&#]sp\b/.test(location.href)){if(location.protocol.startsWith('http')){try{await tryM('worklet.js?v=/*WKV*/');ok=true;}catch(e){}/* worklet.js = build.py가 wk.js와 eng/*.js를 합친 파일. ?v는 build.py가 내용 해시로 채워, 캐시에 남은 예전 worklet.js와 새 index.html이 섞이지 않게 한다 */}if(!ok){try{await tryM(URL.createObjectURL(new Blob([src],{type:'application/javascript'})));ok=true;}catch(e){}}if(!ok){try{await tryM('data:application/javascript;charset=utf-8,'+encodeURIComponent(src));ok=true;}catch(e){}}}
- if(ok)AWN=window.AudioWorkletNode;else{AWN=awShim(X);App.shim=true;console.warn('audio worklet blocked, main-thread engine');}
+ if(ok)AWN=window.AudioWorkletNode;else{AWN=awShim(X);App.shim=true;console.warn('audio worklet blocked, main-thread engine');setTimeout(()=>{try{toast('오디오 엔진을 대체 모드로 돌립니다  ·  소리가 늦을 수 있어 새로 고침을 권함');}catch(e){}},2500);}
  App.rackBus=G();App.tapeSum=G();App.mIn=G();App.rackBus.connect(App.mIn);
  App.tapeStyle=G();App.tsA=SH('tape',.0);App.tsL=BQ('lowpass',20000);App.tsC=CMP({threshold:0,ratio:1,attack:.01,release:.2,knee:6});chain(App.tapeStyle,App.tsA,App.tsL,App.tsC,App.mIn);
  App.sendA=new Chain('send a');App.sendB=new Chain('send b');App.sendA.out.connect(App.rackBus);App.sendB.out.connect(App.rackBus);App.sendA.load([{id:'stdel',P:{mix:1,fb:.4}}]);App.sendB.load([{id:'cverb',P:{mix:1,room:2,decay:2.8}}]);
